@@ -222,7 +222,7 @@ export function insertSquadron(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[PILOTS_KEY]);
   if (!arr) {
-    return { ok: false, error: "SquadronPilots ausente neste save." };
+    return { ok: false, error: "Nenhum piloto neste save." };
   }
   const index = arr.findIndex(isEmptySquadronSlot);
   if (index < 0) return { ok: false, error: FULL_ERROR };
@@ -258,10 +258,10 @@ export function clearSquadron(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[PILOTS_KEY]);
   if (!arr) {
-    return { ok: false, error: "SquadronPilots ausente neste save." };
+    return { ok: false, error: "Nenhum piloto neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const template = arr.find((slot, i) => i !== index && isEmptySquadronSlot(slot));
   arr[index] = structuredClone(template ?? blankPilot(arr[index]));
@@ -304,5 +304,5 @@ export const squadronAdapter: CategoryAdapter = {
     return squadronShipSeed(unpackSquadronPayload(payload).pilot);
   },
   missingMessage:
-    "Este save não tem SquadronPilots. A categoria fica indisponível.",
+    "Nenhum piloto neste save.",
 };

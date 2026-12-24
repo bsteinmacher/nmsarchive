@@ -50,7 +50,6 @@ export function ArchiveFilters({
   const classId = `${idPrefix}-class`;
   const typeId = `${idPrefix}-type`;
   const tagsId = `${idPrefix}-tags`;
-  const tagsHintId = `${idPrefix}-tags-hint`;
   const classOptions = classFilterOptions(category);
   const typeGroups = options.typeGroups ?? [];
   const flatTypes = typeGroups.flatMap((group) => group.types);
@@ -132,15 +131,8 @@ export function ArchiveFilters({
               value={state.tags}
               onChange={(tags) => onChange({ ...state, tags })}
               placeholder={t("tagPlaceholder")}
-              describedBy={tagsHintId}
             />
           </div>
-          <p
-            id={tagsHintId}
-            className="text-pretty text-xs leading-snug text-muted-foreground sm:col-span-2 lg:col-span-1 lg:col-start-3"
-          >
-            {t("tagsHint")}
-          </p>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">

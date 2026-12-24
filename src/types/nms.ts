@@ -130,3 +130,9 @@ export function saveHref(category: Category): `/${Category}` {
   if (category === "deepspace" || category === "spacestation") return "/base";
   return CATEGORY_META[category].href;
 }
+
+export function isSavePath(pathname: string): boolean {
+  if (pathname === "/save" || pathname.startsWith("/save/")) return true;
+  const slug = pathname.startsWith("/") ? pathname.slice(1).split("/")[0] : "";
+  return isCategory(slug);
+}

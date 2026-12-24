@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -113,7 +112,6 @@ export function CurrencyEditDialog({
           <DialogTitle>
             {t("currencyTitle", { label: label ?? t("currencyFallback") })}
           </DialogTitle>
-          <DialogDescription>{t("currencyBody")}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={onSubmit} noValidate>
           <div className="grid gap-2">

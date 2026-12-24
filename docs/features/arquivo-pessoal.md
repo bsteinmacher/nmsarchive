@@ -4,7 +4,7 @@ O produto. A home `/` lista o que foi guardado no SQLite. O save aberto não é 
 
 ## Como usar
 
-Abrir o app mostra o arquivo. Cada categoria tem grade ou tabela. A escolha permanece ao trocar de categoria (cookie `nmsarchive-view`). Clicar no card abre o detalhe; o botão Ver detalhes também abre. Exportar gera um `.nmsitem` ou devolve o item a um save aberto.
+Abrir o app mostra o arquivo. Cada categoria tem grade ou tabela. A escolha permanece ao trocar de categoria (cookie `nmsarchive-view`). Clicar no card abre o detalhe; o botão Ver detalhes também abre. O detalhe mostra foto, tags, descrição e ações. Editar troca o título para “Editar {nome}” e deixa só os campos. Sem save aberto, a ação principal é “Abrir um save”. Com save, Aplicar confirma o destino.
 
 ## Arquivos
 
@@ -14,7 +14,7 @@ Abrir o app mostra o arquivo. Cada categoria tem grade ou tabela. A escolha perm
 
 ## Decisões
 
-Um item é uma linha no banco e um arquivo `.nmsitem`. Seed e galaxy não são colunas da tabela. A tabela do arquivo e a do save usam o mesmo visual.
+Um item é uma linha no banco e um arquivo `.nmsitem`. Seed e galaxy não são colunas da tabela. A tabela do arquivo e a do save usam o mesmo visual. Payload e comparação com o save não aparecem na tela.
 
 ## Armadilhas
 

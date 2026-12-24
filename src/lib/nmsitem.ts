@@ -90,9 +90,7 @@ export function gameVersionMismatch(
 ): string | null {
   const version = summarizePlayer(saveJson).gameVersion;
   if (item.gameVersion !== version) {
-    return archiveMessages.versionDiffers
-      .replace("{item}", String(item.gameVersion))
-      .replace("{save}", String(version));
+    return archiveMessages.versionBody;
   }
   return null;
 }

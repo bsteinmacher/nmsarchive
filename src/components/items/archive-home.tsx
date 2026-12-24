@@ -35,11 +35,7 @@ import {
   mergeArchiveFilterOptions,
 } from "@/lib/type-groups";
 import { trpc } from "@/lib/trpc";
-import {
-  archiveHref,
-  SIDEBAR_CATEGORIES,
-  type Category,
-} from "@/types/nms";
+import { type Category } from "@/types/nms";
 
 function ArchiveHomeInner({
   category,
@@ -168,53 +164,13 @@ function ArchiveHomeInner({
     router.replace(archiveSearchHref(pathname, next), { scroll: false });
   }
 
-  const qs = searchParams.toString();
-  const withQuery = (href: string) => (qs ? `${href}?${qs}` : href);
-
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div>
         <h1 className="font-heading text-2xl font-medium tracking-tight">
-          {t("title")}
+          {category ? categories.label(category) : t("title")}
         </h1>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          {t("intro")}
-        </p>
       </div>
-
-      <nav aria-label={t("filterByCategory")} className="flex flex-wrap gap-2">
-        <Link
-          href={withQuery("/")}
-          className={cn(
-            buttonVariants({
-              variant: category == null ? "default" : "outline",
-              size: "sm",
-            }),
-          )}
-        >
-          {common("all")}
-          {totalAll ? ` (${totalAll})` : ""}
-        </Link>
-        {SIDEBAR_CATEGORIES.map((slug) => {
-          const count = counts.data?.[slug] ?? 0;
-          const active = category === slug;
-          return (
-            <Link
-              key={slug}
-              href={withQuery(archiveHref(slug))}
-              className={cn(
-                buttonVariants({
-                  variant: active ? "default" : "outline",
-                  size: "sm",
-                }),
-              )}
-            >
-              {categories.label(slug)}
-              {count ? ` (${count})` : ""}
-            </Link>
-          );
-        })}
-      </nav>
 
       <ArchiveFilters
         idPrefix={filterId}
@@ -270,14 +226,9 @@ function ArchiveHomeInner({
               <div>
                 <CardTitle>
                   {category
-                    ? t("emptyCategory", { label: categories.label(category) })
+                    ? t("emptyCategory")
                     : t("emptyArchive")}
                 </CardTitle>
-                <CardDescription>
-                  {category
-                    ? t("emptyCategoryHint", { label: categories.label(category) })
-                    : t("emptyArchiveHint")}
-                </CardDescription>
               </div>
             </div>
           </CardHeader>

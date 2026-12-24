@@ -32,6 +32,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -43,6 +44,7 @@ import {
   saveHref,
   type Category,
 } from "@/types/nms";
+import { trpc } from "@/lib/trpc";
 import { useSaveSession } from "@/stores/save-session";
 
 const CATEGORY_ICONS: Record<Category, ComponentType<{ className?: string }>> = {
@@ -65,8 +67,16 @@ export function AppSidebar() {
   const categories = useCategoryCopy();
   const pathname = usePathname();
   const saveReady = useSaveSession((s) => s.status === "ready");
+  const counts = trpc.items.counts.useQuery();
   const active = (href: string) => pathname === href;
   const archiveHome = pathname === "/" || pathname === "/archive";
+  const totalAll = Object.values(counts.data ?? {}).reduce((a, b) => a + b, 0);
+  const categoryCount = (category: Category) =>
+    category === "base"
+      ? (counts.data?.base ?? 0) +
+        (counts.data?.deepspace ?? 0) +
+        (counts.data?.spacestation ?? 0)
+      : (counts.data?.[category] ?? 0);
 
   return (
     <Sidebar collapsible="icon">
@@ -91,10 +101,14 @@ export function AppSidebar() {
                   <LayoutGrid />
                   <span>{common("all")}</span>
                 </SidebarMenuButton>
+                {totalAll > 0 ? (
+                  <SidebarMenuBadge>{totalAll}</SidebarMenuBadge>
+                ) : null}
               </SidebarMenuItem>
               {SIDEBAR_CATEGORIES.map((category) => {
                 const Icon = CATEGORY_ICONS[category];
                 const href = archiveHref(category);
+                const count = categoryCount(category);
                 return (
                   <SidebarMenuItem key={`archive-${category}`}>
                     <SidebarMenuButton
@@ -104,6 +118,9 @@ export function AppSidebar() {
                       <Icon />
                       <span>{categories.label(category)}</span>
                     </SidebarMenuButton>
+                    {count > 0 ? (
+                      <SidebarMenuBadge>{count}</SidebarMenuBadge>
+                    ) : null}
                   </SidebarMenuItem>
                 );
               })}

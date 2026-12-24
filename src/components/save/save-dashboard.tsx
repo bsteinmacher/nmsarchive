@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useIntegerFormat } from "@/i18n/format";
-import { Download, FileJson, Pencil, Trash2 } from "lucide-react";
+import { Download, FileJson, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -84,10 +84,6 @@ function CurrencyStat({
   );
 }
 
-function code(chunks: ReactNode) {
-  return <code>{chunks}</code>;
-}
-
 export function SaveDashboard() {
   const t = useTranslations("save");
   const common = useTranslations("common");
@@ -97,7 +93,6 @@ export function SaveDashboard() {
   const status = useSaveSession((s) => s.status);
   const summary = useSaveSession((s) => s.summary);
   const fileName = useSaveSession((s) => s.fileName);
-  const mappingVersion = useSaveSession((s) => s.mappingVersion);
   const unknownKeys = useSaveSession((s) => s.unknownKeys);
   const error = useSaveSession((s) => s.error);
   const clear = useSaveSession((s) => s.clear);
@@ -121,7 +116,6 @@ export function SaveDashboard() {
   const newerMapping = mappingAvailability.data?.updateAvailable === true;
   const importRef = useRef<HTMLInputElement>(null);
   const [pendingItem, setPendingItem] = useState<NmsItemFile | null>(null);
-  const [versionWarning, setVersionWarning] = useState<string | null>(null);
   const [choiceFile, setChoiceFile] = useState<NmsItemFile | null>(null);
   const [editingCurrency, setEditingCurrency] = useState<CurrencyField | null>(
     null,
@@ -163,7 +157,6 @@ export function SaveDashboard() {
       toast.error(err instanceof Error ? err.message : common("failImport"));
     } finally {
       setPendingItem(null);
-      setVersionWarning(null);
     }
   }
 
@@ -184,7 +177,6 @@ export function SaveDashboard() {
     const warning = json ? gameVersionMismatch(item, json) : null;
     if (warning) {
       setPendingItem(item);
-      setVersionWarning(warning);
       return;
     }
     try {
@@ -201,17 +193,15 @@ export function SaveDashboard() {
         <h1 className="font-heading text-2xl font-medium tracking-tight">
           {t("title")}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("intro")}</p>
       </div>
 
       {status === "ready" && summary ? (
         <Card>
           <CardHeader className="border-b">
             <CardTitle>{summary.saveName || fileName || t("fallbackName")}</CardTitle>
-            <CardDescription>
-              {summary.saveSummary || t("noSummary")} ·{" "}
-              {t("mapping", { version: mappingVersion ?? "" })}
-            </CardDescription>
+            {summary.saveSummary ? (
+              <CardDescription>{summary.saveSummary}</CardDescription>
+            ) : null}
             {expeditionAvailable ? (
               <CardAction>
                 <SaveContextSwitch />
@@ -247,11 +237,11 @@ export function SaveDashboard() {
               value={`${summary.shipCount} / ${summary.shipSlots}`}
             />
             <Stat label={t("platform")} value={summary.platform || "—"} />
-            <Stat label={t("version")} value={String(summary.gameVersion)} />
           </CardContent>
           <CardFooter className="flex-wrap gap-2">
             <Button
               type="button"
+              variant="outline"
               onClick={() => {
                 try {
                   const items = exportAllShips();
@@ -293,7 +283,7 @@ export function SaveDashboard() {
               className="sm:ml-auto"
               onClick={requestClose}
             >
-              <Trash2 />
+              <X />
               {t("closeSave")}
             </Button>
           </CardFooter>
@@ -311,62 +301,49 @@ export function SaveDashboard() {
         </Card>
       )}
 
-      {unknownKeys.length > 0 ? (
+      {unknownKeys.length > 0 && newerMapping ? (
         <Card>
           <CardHeader>
-            <CardTitle>{t("unknownKeys")}</CardTitle>
-            <CardDescription>
-              {newerMapping
-                ? t("newerMapping", {
-                    remote: mappingAvailability.data?.remoteVersion ?? "",
-                    local: mappingAvailability.data?.localVersion ?? "",
-                  })
-                : t("uncoveredKeys", { count: unknownKeys.length })}
-            </CardDescription>
+            <CardTitle>{t("compatUpdate")}</CardTitle>
           </CardHeader>
-          <CardContent className="font-mono text-xs">
-            {unknownKeys.join(", ")}
-          </CardContent>
-          {newerMapping ? (
-            <CardFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={updateMapping.isPending}
-                onClick={() => {
-                  void (async () => {
+          <CardFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={updateMapping.isPending}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const result = await updateMapping.mutateAsync();
+                    let reparsed = false;
                     try {
-                      const result = await updateMapping.mutateAsync();
-                      let reparsed = false;
-                      try {
-                        reparsed = await reparseOpenSave();
-                      } catch {
-                        reparsed = false;
-                      }
-                      toast.success(
-                        reparsed
-                          ? t("mappingReparsed", { version: result.libMBIN_version })
-                          : settings("mappingUpdated", { version: result.libMBIN_version }),
-                      );
-                      await Promise.all([
-                        utils.settings.get.invalidate(),
-                        utils.logs.list.invalidate(),
-                        utils.settings.mappingAvailability.invalidate(),
-                      ]);
-                    } catch (err) {
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : settings("mappingFailed"),
-                      );
+                      reparsed = await reparseOpenSave();
+                    } catch {
+                      reparsed = false;
                     }
-                  })();
-                }}
-              >
-                {updateMapping.isPending ? settings("downloading") : settings("updateMapping")}
-              </Button>
-            </CardFooter>
-          ) : null}
+                    toast.success(
+                      reparsed
+                        ? t("compatUpdated")
+                        : settings("mappingUpdated", { version: result.libMBIN_version }),
+                    );
+                    await Promise.all([
+                      utils.settings.get.invalidate(),
+                      utils.logs.list.invalidate(),
+                      utils.settings.mappingAvailability.invalidate(),
+                    ]);
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : settings("mappingFailed"),
+                    );
+                  }
+                })();
+              }}
+            >
+              {updateMapping.isPending ? settings("downloading") : settings("updateMapping")}
+            </Button>
+          </CardFooter>
         </Card>
       ) : null}
 
@@ -377,7 +354,6 @@ export function SaveDashboard() {
 
       <CollapsibleCard
         title={t("looseTitle")}
-        description={t.rich("looseDescription", { code })}
         expandLabel={t("looseExpand")}
         collapseLabel={t("looseCollapse")}
         expanded={sourcePanel === "loose"}
@@ -468,23 +444,19 @@ export function SaveDashboard() {
         onOpenChange={(open) => {
           if (!open) {
             setPendingItem(null);
-            setVersionWarning(null);
           }
         }}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{archive("versionTitle")}</DialogTitle>
-            <DialogDescription>
-              {archive("versionImport", { warning: versionWarning ?? "" })}
-            </DialogDescription>
+            <DialogDescription>{archive("versionBody")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => {
                 setPendingItem(null);
-                setVersionWarning(null);
               }}
             >
               {common("cancel")}

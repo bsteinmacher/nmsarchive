@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMediumDateTime, useShortDateTime } from "@/i18n/format";
 import { FolderOpen, RefreshCw, Save, X } from "lucide-react";
@@ -28,10 +28,6 @@ import { useSaveSession } from "@/stores/save-session";
 
 const selectClass =
   "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
-
-function code(chunks: ReactNode) {
-  return <code>{chunks}</code>;
-}
 
 async function run(action: () => Promise<void>) {
   try {
@@ -70,9 +66,6 @@ function UnselectedFolder() {
         void run(() => selectLocalFolder(next));
       }}
     >
-      <p className="text-sm text-muted-foreground">
-        {t.rich("folderHint", { code })}
-      </p>
       <Button
         type="button"
         className="justify-self-start"
@@ -180,7 +173,6 @@ export function SaveLocationPanel({
     <>
     <CollapsibleCard
       title={t("folderTitle")}
-      description={t("folderDescription")}
       expandLabel={t("folderExpand")}
       collapseLabel={t("folderCollapse")}
       expanded={expanded}
@@ -396,7 +388,6 @@ export function SaveFolderSettings() {
   return (
     <CollapsibleCard
       title={t("folderTitle")}
-      description={t("folderSettingsDescription")}
       expandLabel={t("folderExpand")}
       collapseLabel={t("folderCollapse")}
       contentClassName="grid gap-3 text-sm"

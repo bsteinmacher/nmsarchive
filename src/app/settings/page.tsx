@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { CollapsibleCard } from "@/components/layout/collapsible-card";
@@ -24,10 +24,6 @@ function formatBytes(size: number) {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
-function code(chunks: ReactNode) {
-  return <code>{chunks}</code>;
 }
 
 export default function SettingsPage() {
@@ -57,7 +53,6 @@ export default function SettingsPage() {
         <h1 className="font-heading text-2xl font-medium tracking-tight">
           {t("title")}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("intro")}</p>
       </div>
 
       <LocaleSelect />
@@ -67,30 +62,7 @@ export default function SettingsPage() {
       <TagsPanel />
 
       <CollapsibleCard
-        title={t("databaseTitle")}
-        description={t("databaseDescription")}
-        expandLabel={t("databaseExpand")}
-        collapseLabel={t("databaseCollapse")}
-        contentClassName="grid gap-2 text-sm"
-      >
-        <p>
-          <span className="text-muted-foreground">DATABASE_URL · </span>
-          <code>{settings.data?.databaseUrl ?? "…"}</code>
-        </p>
-        <p>
-          <span className="text-muted-foreground">{t("databaseFile")}</span>
-          <code className="break-all">
-            {settings.data?.databasePath ?? "…"}
-          </code>
-          {settings.data?.databaseSize != null
-            ? ` · ${formatBytes(settings.data.databaseSize)}`
-            : null}
-        </p>
-      </CollapsibleCard>
-
-      <CollapsibleCard
         title={t("backupTitle")}
-        description={t.rich("backupDescription", { code })}
         expandLabel={t("backupExpand")}
         collapseLabel={t("backupCollapse")}
         contentClassName="grid gap-4"
@@ -217,13 +189,12 @@ export default function SettingsPage() {
 
       <CollapsibleCard
         title={t("mappingTitle")}
-        description={t.rich("mappingDescription", { code })}
         expandLabel={t("mappingExpand")}
         collapseLabel={t("mappingCollapse")}
         contentClassName="flex flex-wrap items-center gap-3"
       >
         <p className="text-sm text-muted-foreground">
-          {t("mappingLib", {
+          {t("mappingVersion", {
             version: settings.data?.mappingVersion ?? t("mappingLoading"),
           })}
         </p>
@@ -255,7 +226,6 @@ export default function SettingsPage() {
 
       <CollapsibleCard
         title={t("logTitle")}
-        description={t("logDescription")}
         expandLabel={t("logExpand")}
         collapseLabel={t("logCollapse")}
       >

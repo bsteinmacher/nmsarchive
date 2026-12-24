@@ -9,11 +9,11 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { previewDirectApply } from "@/lib/apply-preview";
 import {
   APPLY_OVERLAY_MODES,
   applyPartOptions,
@@ -21,6 +21,7 @@ import {
   defaultApplyParts,
   payloadTypeLabel,
   usesApplyDepth,
+  usesSlotPicker,
   type ApplyDepth,
   type ApplyParts,
 } from "@/lib/nms/extract/apply-depth";
@@ -102,7 +103,6 @@ export function ApplyToSaveDialog({
     pickedId: null,
   });
   const [pending, setPending] = useState(false);
-  const [mismatch, setMismatch] = useState<string | null>(null);
   const [queued, setQueued] = useState<NmsItemFile | null>(null);
 
   const needsPicker = destSlot != null && sourceFile == null;
@@ -133,6 +133,7 @@ export function ApplyToSaveDialog({
   const category = file?.category ?? destSlot?.category ?? null;
   const slots =
     category && isCategory(category) ? (sessionItems[category] ?? []) : [];
+  const picker = category != null && usesSlotPicker(category);
   const targets =
     category && isCategory(category)
       ? applyTargetSlots(category, slots)
@@ -140,6 +141,10 @@ export function ApplyToSaveDialog({
   const filled = targets.filter((slot) => !slot.empty);
   const emptySlot = targets.find((slot) => slot.empty) ?? null;
   const canCreate = emptySlot != null;
+  const preview =
+    category && isCategory(category) && file && !picker
+      ? previewDirectApply(category, slots, file.seed)
+      : null;
 
   if (draft.key !== formKey) {
     const overlayIndex =
@@ -167,11 +172,13 @@ export function ApplyToSaveDialog({
       : "";
   const destType = overlaySlot?.itemType ?? destSlot?.itemType ?? "";
   const typeChanges =
+    picker &&
     draft.target === "overlay" &&
     destType !== "" &&
     sourceType !== "" &&
     destType !== sourceType;
   const roleError =
+    picker &&
     draft.target === "overlay" &&
     (overlaySlot?.category === "freighter" || destSlot?.category === "freighter") &&
     file
@@ -183,19 +190,21 @@ export function ApplyToSaveDialog({
         )
       : null;
 
+  const previewBlocked = preview?.kind === "blocked";
   const confirmDisabled =
     !file ||
     pending ||
     roleError != null ||
+    previewBlocked ||
     (needsPicker && !detail.data) ||
-    (draft.target === "new" && !canCreate) ||
-    (draft.target === "overlay" && overlaySlot == null);
+    (picker && draft.target === "new" && !canCreate) ||
+    (picker && draft.target === "overlay" && overlaySlot == null);
 
   async function commit(item: NmsItemFile) {
     setPending(true);
     try {
-      const options =
-        draft.target === "new"
+      const options = picker
+        ? draft.target === "new"
           ? undefined
           : {
               index: overlaySlot?.index,
@@ -205,20 +214,20 @@ export function ApplyToSaveDialog({
               draft.depth === "model"
                 ? { parts: draft.parts }
                 : {}),
-            };
+            }
+        : undefined;
       const index = await importItem(item, options);
       const destName = overlaySlot?.name ?? destSlot?.name;
       const slotName = destName ?? t("slotRef", { slot: index + 1 });
       toast.success(
-        draft.target === "new"
+        picker && draft.target === "new"
           ? t("createdInSlot", { slot: index + 1 })
-          : category && usesApplyDepth(category) && draft.depth === "model"
+          : picker && category && usesApplyDepth(category) && draft.depth === "model"
             ? t("reskinApplied", { slot: slotName })
-            : category && usesApplyDepth(category)
+            : picker && category && usesApplyDepth(category)
               ? t("swappedAt", { slot: slotName })
               : t("appliedAt", { slot: slotName }),
       );
-      setMismatch(null);
       setQueued(null);
       onOpenChange(false);
       onApplied?.(index);
@@ -235,7 +244,6 @@ export function ApplyToSaveDialog({
     const warning = json ? gameVersionMismatch(file, json) : null;
     if (warning) {
       setQueued(file);
-      setMismatch(warning);
       return;
     }
     await commit(file);
@@ -244,15 +252,30 @@ export function ApplyToSaveDialog({
   const pickingArchive = needsPicker;
   const title = destSlot && sourceFile == null ? t("importModel") : t("applyTitle");
 
+  function previewText() {
+    if (!preview) return null;
+    if (preview.kind === "exosuit") return t("applyConfirmExosuit");
+    if (preview.kind === "slot") {
+      return t("applyConfirmSlot", { slot: preview.slot });
+    }
+    if (preview.kind === "replace") {
+      return t("applyConfirmReplace", {
+        name: preview.name,
+        slot: preview.slot,
+      });
+    }
+    if (preview.kind === "append") return t("applyConfirmAppend");
+    if (preview.reason === "stationLimit") return t("applyConfirmStationLimit");
+    if (preview.reason === "frigateLimit") return t("applyConfirmFrigateLimit");
+    return t("applyConfirmNoSlot");
+  }
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>
-              {category === "squadron" ? t("squadronApply") : t("defaultApply")}
-            </DialogDescription>
           </DialogHeader>
           <DialogBody className="grid gap-4">
             {pickingArchive ? (
@@ -319,6 +342,11 @@ export function ApplyToSaveDialog({
               )
             ) : null}
 
+            {!picker && file ? (
+              <p className="text-sm">{previewText()}</p>
+            ) : null}
+
+            {picker ? (
             <fieldset className="grid gap-2">
               <legend className="text-sm font-medium">{t("destination")}</legend>
               <button
@@ -362,8 +390,9 @@ export function ApplyToSaveDialog({
                 </span>
               </button>
             </fieldset>
+            ) : null}
 
-            {draft.target === "overlay" && filled.length > 0 ? (
+            {picker && draft.target === "overlay" && filled.length > 0 ? (
               <div className="grid gap-2">
                 <label htmlFor="apply-overlay-slot" className="text-sm font-medium">
                   {common("slot")}
@@ -488,10 +517,8 @@ export function ApplyToSaveDialog({
       </Dialog>
       <VersionMismatchDialog
         open={queued != null}
-        warning={mismatch}
         onCancel={() => {
           setQueued(null);
-          setMismatch(null);
         }}
         onConfirm={() => {
           if (queued) void commit(queued);

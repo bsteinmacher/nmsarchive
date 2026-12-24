@@ -5,9 +5,10 @@ Blocos em cards retráteis que começam fechados. O cabeçalho inteiro abre e fe
 ## O que tem
 
 - Tags: criar, renomear e apagar, com confirmação na exclusão.
-- Pasta do jogo e backups do SQLite.
+- Pasta do jogo e backup do arquivo pessoal.
+- Compatibilidade com o jogo, com a versão e o botão Atualizar.
 - Histórico permanente de operações. A coluna da sessão, no save aberto, não é este histórico.
-- Idioma. Hoje só existe `pt-BR`. O seletor ainda está solto acima dos cards; a decisão é colocá-lo num card fechado, como os outros.
+- Idioma, num card fechado como os outros. Hoje só existe `pt-BR`.
 
 ## Arquivos
 

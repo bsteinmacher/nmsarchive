@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { setLocale } from "@/i18n/actions";
 import { localeLabels, locales } from "@/i18n/locales";
+import { CollapsibleCard } from "@/components/layout/collapsible-card";
 import { Label } from "@/components/ui/label";
 import { cn } from "cn";
 
@@ -21,7 +22,12 @@ export function LocaleSelect() {
   const [pending, setPending] = useState(false);
 
   return (
-    <div className="grid max-w-xs gap-1.5">
+    <CollapsibleCard
+      title={t("localeLabel")}
+      expandLabel={t("localeExpand")}
+      collapseLabel={t("localeCollapse")}
+      contentClassName="grid max-w-xs gap-1.5"
+    >
       <Label htmlFor="app-locale">{t("localeLabel")}</Label>
       <select
         id="app-locale"
@@ -44,6 +50,6 @@ export function LocaleSelect() {
           </option>
         ))}
       </select>
-    </div>
+    </CollapsibleCard>
   );
 }

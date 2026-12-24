@@ -37,10 +37,10 @@ const BASE_COLUMNS = [
 ] as const;
 
 const EMPTY_BASE =
-  "Não há slot vazio de base. O arquivo não expande PersistentPlayerBases.";
+  "Não há slot vazio de base.";
 
 const MISSING_BASES =
-  "Este save não tem PersistentPlayerBases. A categoria fica indisponível.";
+  "Nenhuma base neste save.";
 
 export function basePersistentType(slot: unknown): string {
   return nestedEnum(asRecord(slot)?.BaseType, "PersistentBaseTypes");
@@ -256,7 +256,7 @@ function insertBaseOfType(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.PersistentPlayerBases);
   if (!arr) {
-    return { ok: false, error: "PersistentPlayerBases ausente neste save." };
+    return { ok: false, error: "Nenhuma base neste save." };
   }
   const payloadType = basePersistentType(payload);
   if (payloadType !== type) {
@@ -273,7 +273,7 @@ function insertBaseOfType(
   if (limit != null && filled >= limit) {
     return {
       ok: false,
-      error: `Este save já tem ${limit} Space Stations. Remova uma no jogo ou substitua um slot existente antes de aplicar outra.`,
+      error: `Este save já tem ${limit} estações espaciais.`,
     };
   }
   const emptyIndex = arr.findIndex(
@@ -307,10 +307,10 @@ export function clearPersistentBase(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.PersistentPlayerBases);
   if (!arr) {
-    return { ok: false, error: "PersistentPlayerBases ausente neste save." };
+    return { ok: false, error: "Nenhuma base neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const rec = asRecord(arr[index]) ?? {};
   const typeNested = rec.BaseType;

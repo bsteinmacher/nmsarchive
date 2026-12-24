@@ -156,7 +156,7 @@ export function reorderCompanions(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const pets = asArray(cloned.player.Pets);
   if (!pets) {
-    return { ok: false, error: "Pets ausente neste save." };
+    return { ok: false, error: "Nenhum companheiro neste save." };
   }
   try {
     cloned.player.Pets = reorderSlots(pets, from, to);
@@ -189,7 +189,7 @@ export function reorderCompanions(
 }
 
 const EMPTY_PET =
-  "Não há slot vazio de companion. O jogo limita o array; o arquivo não expande Pets.";
+  "Não há slot vazio de companheiro.";
 
 export function insertCompanion(
   json: unknown,
@@ -245,5 +245,5 @@ export const companionsAdapter: CategoryAdapter = {
   },
   seedFromPayload: companionSeedFromPayload,
   missingMessage:
-    "Este save não tem Pets. A categoria fica indisponível até o jogo criar os slots.",
+    "Nenhum companheiro neste save.",
 };

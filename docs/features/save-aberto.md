@@ -4,7 +4,7 @@
 
 ## Como usar
 
-A pasta do jogo é escolhida uma vez. O app abre o arquivo mais recente. O resumo vem primeiro. Pasta do jogo e arquivo avulso são acordeões que começam fechados; um aberto esconde o outro. O cabeçalho inteiro do card abre e fecha.
+A pasta do jogo é escolhida uma vez. O app abre o arquivo mais recente. O resumo vem primeiro. Pasta do jogo e arquivo avulso são acordeões que começam fechados; um aberto esconde o outro. O cabeçalho inteiro do card abre e fecha. O card do save usa o nome do item, com o slot abaixo. O detalhe mostra a foto da cópia arquivada, as tags e o selo “Já está no arquivo”. Arquivar é a ação principal. A escolha grade/tabela permanece ao trocar de categoria.
 
 Salvar grava neste arquivo, depois de copiar um backup para `Documentos/NMS Archive`. Também dá para baixar “Arquivo editado” ou “Arquivo original”. Fechar com alteração pendente: Voltar é a ação em destaque; Fechar mesmo assim fica à esquerda.
 

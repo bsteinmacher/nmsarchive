@@ -21,6 +21,10 @@ Constante no código: `NMSITEM_SCHEMA_VERSION` em `src/lib/nmsitem.ts`.
 
 ## Unreleased
 
+### Changed
+
+- As telas do arquivo e do save mostram menos texto técnico. O detalhe deixa de exibir payload e comparação com o save. No save, o card usa o nome do item. Aplicar confirma o destino. Settings perde o card do banco local e o seletor de idioma entra num card.
+
 ### Fixed
 
 - Companion no arquivo pessoal: o selo **No save · slot** (e o apply quando a lista está cheia) não usa mais só `CreatureSeed`. Vários pets vêm `0x0` ou repetem a mesma semente; a identidade mistura as sementes genéticas do payload. O payload que você já arquivou estava certo — o selo apontava para o primeiro slot com aquele seed. Itens antigos batem pelo payload, sem re-arquivar.

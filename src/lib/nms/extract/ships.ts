@@ -218,7 +218,7 @@ export function insertShip(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const ships = asArray(cloned.player.ShipOwnership);
   if (!ships) {
-    return { ok: false, error: "ShipOwnership ausente neste save." };
+    return { ok: false, error: "Nenhuma nave neste save." };
   }
   const packed = isPackedShipPayload(payload);
   const ownership = unpackShipOwnership(payload);
@@ -227,7 +227,7 @@ export function insertShip(
     return {
       ok: false,
       error:
-        "Não há slot vazio de nave. O jogo limita o array; o arquivo não expande ShipOwnership.",
+        "Não há slot vazio de nave.",
     };
   }
   ships[index] = stripSpecGrids(structuredClone(ownership), SHIP_MERGE);
@@ -254,10 +254,10 @@ export function clearShip(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const ships = asArray(cloned.player.ShipOwnership);
   if (!ships) {
-    return { ok: false, error: "ShipOwnership ausente neste save." };
+    return { ok: false, error: "Nenhuma nave neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= ships.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const template = ships.find(
     (slot, i) => i !== index && isEmptyShipSlot(slot),
@@ -286,10 +286,10 @@ export function replaceShip(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const ships = asArray(cloned.player.ShipOwnership);
   if (!ships) {
-    return { ok: false, error: "ShipOwnership ausente neste save." };
+    return { ok: false, error: "Nenhuma nave neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= ships.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const packed = isPackedShipPayload(payload);
   const ownership = unpackShipOwnership(payload);
@@ -315,10 +315,10 @@ export function applyShip(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const ships = asArray(cloned.player.ShipOwnership);
   if (!ships) {
-    return { ok: false, error: "ShipOwnership ausente neste save." };
+    return { ok: false, error: "Nenhuma nave neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= ships.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const packed = isPackedShipPayload(payload);
   const ownership = unpackShipOwnership(payload);
@@ -396,7 +396,7 @@ export function reorderShipOwnership(
   }
   const ships = asArray(player.ShipOwnership);
   if (!ships) {
-    return { ok: false, error: "ShipOwnership ausente neste save." };
+    return { ok: false, error: "Nenhuma nave neste save." };
   }
   try {
     player.ShipOwnership = reorderSlots(ships, from, to);
@@ -448,5 +448,5 @@ export const shipsAdapter: CategoryAdapter = {
   },
   seedFromPayload: shipSeedFromPayload,
   missingMessage:
-    "Este save não tem ShipOwnership. A categoria fica indisponível até o jogo criar os slots.",
+    "Nenhuma nave neste save.",
 };

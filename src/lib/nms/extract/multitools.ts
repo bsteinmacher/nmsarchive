@@ -93,7 +93,7 @@ export function listMultitools(
 }
 
 const EMPTY_MT =
-  "Não há slot vazio de multi-tool. O jogo limita o array; o arquivo não expande Multitools.";
+  "Não há slot vazio de multi-tool.";
 
 const EMPTY_WEAPON_SEED: [boolean, string] = [false, "0x0"];
 
@@ -153,13 +153,13 @@ export function applyMultitool(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const tools = asArray(cloned.player.Multitools);
   if (!tools) {
-    return { ok: false, error: "Multitools ausente neste save." };
+    return { ok: false, error: "Nenhuma multi-ferramenta neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= tools.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const source = asRecord(payload);
-  if (!source) return { ok: false, error: "Payload de multi-tool inválido." };
+  if (!source) return { ok: false, error: "Este item não pode ser aplicado." };
   tools[index] = isEmptyMultitoolSlot(tools[index])
     ? stripSpecGrids(structuredClone(source), MULTITOOL_MERGE)
     : depth === "model" && parts
@@ -230,5 +230,5 @@ export const multitoolsAdapter: CategoryAdapter = {
   },
   seedFromPayload: multitoolSeedFromPayload,
   missingMessage:
-    "Este save não tem Multitools. WeaponOwnership não existe neste formato.",
+    "Nenhuma multi-ferramenta neste save.",
 };

@@ -2,9 +2,16 @@
 
 import { SaveCategoryPanel } from "@/components/items/save-category-panel";
 import { useCategoryCopy } from "@/i18n/format";
+import type { ArchiveView } from "@/lib/archive-url";
 import type { Category } from "@/types/nms";
 
-export function CategoryView({ category }: { category: Category }) {
+export function CategoryView({
+  category,
+  storedView,
+}: {
+  category: Category;
+  storedView?: ArchiveView;
+}) {
   const categories = useCategoryCopy();
 
   return (
@@ -13,11 +20,8 @@ export function CategoryView({ category }: { category: Category }) {
         <h1 className="font-heading text-2xl font-medium tracking-tight">
           {categories.label(category)}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {categories.description(category)}
-        </p>
       </div>
-      <SaveCategoryPanel category={category} />
+      <SaveCategoryPanel category={category} storedView={storedView} />
     </div>
   );
 }

@@ -138,7 +138,7 @@ UI do *arquivo:* `/archive` + `/archive/[category]` (Fase 2), mesmas categorias 
 2. Tags com autocomplete (`Tag.slug`).
 3. Filtros no **arquivo**: classe, Ship Type / tipo do item, tags, galáxia (**display 1–256**, filtro no índice 0–255), texto livre (nome + descrição).
 4. Grade com thumb; tabela sem thumb.
-5. Comparação visual: item do save vs. arquivado (diff raso de seed/class/tipo + JSON diff colapsável).
+5. Comparação visual com o save foi removida da tela. O detalhe do save mostra o selo “Já está no arquivo”.
 
 **Aceite:** filtrar `S-class` + tag `exotic` retorna o conjunto certo; screenshot aparece no dialog.
 
@@ -258,7 +258,7 @@ Estimativas para **um** dev usando Cursor, com um `save.hg` real à mão. Não i
 [x] 4.2 tags com autocomplete (`Tag.slug`)
 [x] 4.3 filtros no arquivo (classe, tipo, tags, galáxia 1–256, texto)
 [x] 4.4 grade com thumb / tabela sem thumb
-[x] 4.5 compare save vs. arquivado (diff raso + JSON colapsável)
+[x] 4.5 compare save vs. arquivado (depois removido da tela)
 [x] 4b.1 CATEGORIES + sidebar Deep Space / Space Station
 [x] 4b.2 extract PlayerSpaceBase / PlayerSpaceStationBase; Bases sem esses tipos
 [x] 4b.3 insert append + cap 20 na Station; .nmsitem das duas categorias

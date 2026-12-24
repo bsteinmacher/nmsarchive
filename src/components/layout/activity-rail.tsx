@@ -181,7 +181,7 @@ export function ActivityRail() {
         >
           <SheetTitle className="sr-only">{t("activityHeading")}</SheetTitle>
           <SheetDescription className="sr-only">
-            {t("activityDescription")}
+            {t("activityHeading")}
           </SheetDescription>
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">

@@ -30,7 +30,7 @@ export function ExportMenu({
         disabled={disabled}
         render={<Button size="sm" variant="outline" />}
       >
-        {t("export")}
+        {t("actions")}
         <ChevronDown className="size-3.5 opacity-70" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { gameTermLabel } from "@/i18n/game-terms";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,15 +16,20 @@ import {
 } from "@/components/ui/dialog";
 import { isTypingTarget, neighborSlots } from "@/lib/item-nav";
 import { getAdapter, type ExtractedSlot } from "@/lib/nms/extract";
-import { saveSlotUiCategory } from "@/lib/archive-match";
+import {
+  archivedScreenshotUrl,
+  matchingArchivedItems,
+  saveSlotUiCategory,
+} from "@/lib/archive-match";
+import { slotCardTags } from "@/lib/auto-tags";
 import { downloadNmsItemFile } from "@/lib/nmsitem-zip";
 import { trpc } from "@/lib/trpc";
 import { useSaveSession } from "@/stores/save-session";
 import type { Category } from "@/types/nms";
 import { ConfirmDeleteDialog } from "./confirm-delete-dialog";
-import { ItemCompare } from "./item-compare";
 import { ImportModelDialog } from "./import-model-dialog";
-import { JsonTree } from "./json-tree";
+import { ItemTags } from "./item-tags";
+import { SeedLine } from "./seed-line";
 
 export function SaveItemDetailDialog({
   item,
@@ -55,27 +59,6 @@ export function SaveItemDetailDialog({
   const adapter = getAdapter(actionCategory);
   const { prev, next } = neighborSlots(navItems, item);
   const slot = item?.slotLabel ?? (item ? String(item.index + 1) : "—");
-  const bits = [
-    `${common("slot")} ${slot}`,
-    item?.category === "squadron"
-      ? item.className
-        ? common("rankValue", { value: item.className })
-        : null
-      : item?.className
-        ? common("classValue", { value: item.className })
-        : null,
-    item?.extra.race || null,
-    item?.extra.unlocked === "true"
-      ? t("unlocked")
-      : item?.extra.unlocked === "false"
-        ? t("locked")
-        : null,
-    item?.extra.element || null,
-    item?.extra.biome ? common("biomeValue", { value: item.extra.biome }) : null,
-    item?.extra.level ? `${t("columns.level")} ${item.extra.level}` : null,
-    item?.itemType ? gameTermLabel(item.itemType) : null,
-    item?.seed || null,
-  ].filter(Boolean);
   const canImportModel =
     item != null &&
     !item.empty &&
@@ -90,25 +73,31 @@ export function SaveItemDetailDialog({
     adapter.clear != null &&
     !(actionCategory === "freighter" && item.index === 0);
   const archived = trpc.items.list.useQuery(
+    { category: item ? saveSlotUiCategory(item) : undefined },
     {
-      category: item ? saveSlotUiCategory(item) : undefined,
-      seed: item?.seed && item.seed !== "0x0" ? item.seed : undefined,
-    },
-    {
-      enabled:
-        open &&
-        item != null &&
-        !item.empty &&
-        !item.readonly &&
-        Boolean(item.seed) &&
-        item.seed !== "0x0",
+      enabled: open && item != null && !item.empty && !item.readonly,
     },
   );
-  const archivedHit = archived.data?.items[0];
-  const archivedDetail = trpc.items.get.useQuery(
-    { id: archivedHit?.id ?? "" },
-    { enabled: open && archivedHit != null },
-  );
+  const archivedItems = archived.data?.items ?? [];
+  const alreadyArchived = item
+    ? matchingArchivedItems(archivedItems, item).length > 0
+    : false;
+  const photo = item ? archivedScreenshotUrl(archivedItems, item) : null;
+  const tags = item && !item.empty ? slotCardTags(item) : [];
+  const extraTags = [
+    ...(item?.category === "squadron" && item.extra.race
+      ? [item.extra.race]
+      : []),
+    ...(item?.category === "squadron"
+      ? [
+          item.extra.unlocked === "false"
+            ? t("locked")
+            : item.extra.unlocked === "true"
+              ? t("unlocked")
+              : "",
+        ].filter(Boolean)
+      : []),
+  ];
 
   if (!open && (confirmDelete || importModel)) {
     setConfirmDelete(false);
@@ -145,130 +134,133 @@ export function SaveItemDetailDialog({
 
   return (
     <>
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && confirmDelete) {
-          setConfirmDelete(false);
-          return;
-        }
-        onOpenChange(next);
-      }}
-    >
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && confirmDelete) {
+            setConfirmDelete(false);
+            return;
+          }
+          onOpenChange(nextOpen);
+        }}
+      >
         <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <div className="flex items-start gap-2">
-            {onNavigate ? (
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="mt-[-2px] shrink-0"
-                disabled={!prev}
-                aria-label={common("previousItem")}
-                onClick={() => prev && onNavigate(prev)}
-              >
-                <ChevronLeft />
-              </Button>
-            ) : null}
-            <div className="min-w-0 flex-1">
-              <DialogTitle>
-                {common("slotTitle", { slot })}
-                {item?.name && !item.empty ? ` · ${item.name}` : ""}
-              </DialogTitle>
-              <DialogDescription>{bits.join(" · ")}</DialogDescription>
+          <DialogHeader>
+            <div className="flex items-start gap-2">
+              {onNavigate ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="mt-[-2px] shrink-0"
+                  disabled={!prev}
+                  aria-label={common("previousItem")}
+                  onClick={() => prev && onNavigate(prev)}
+                >
+                  <ChevronLeft />
+                </Button>
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <DialogTitle>
+                  {item?.name && !item.empty
+                    ? item.name
+                    : common("slotTitle", { slot })}
+                </DialogTitle>
+                <DialogDescription>
+                  {common("slotTitle", { slot })}
+                </DialogDescription>
+              </div>
+              {onNavigate ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="mt-[-2px] mr-6 shrink-0"
+                  disabled={!next}
+                  aria-label={common("nextItem")}
+                  onClick={() => next && onNavigate(next)}
+                >
+                  <ChevronRight />
+                </Button>
+              ) : null}
             </div>
-            {onNavigate ? (
+          </DialogHeader>
+          <DialogBody className="grid gap-4">
+            {photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={photo}
+                alt=""
+                className="aspect-video w-full rounded-lg object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]"
+              />
+            ) : null}
+            {item?.warning ? (
+              <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
+                {item.warning}
+              </p>
+            ) : null}
+            {alreadyArchived ? (
+              <p className="text-sm text-muted-foreground">{t("inArchive")}</p>
+            ) : null}
+            <ItemTags tags={[...tags, ...extraTags]} />
+            {item && !item.empty ? <SeedLine seed={item.seed} /> : null}
+          </DialogBody>
+          <DialogFooter className="sm:justify-between">
+            {canClear ? (
               <Button
                 type="button"
-                size="icon-sm"
                 variant="ghost"
-                className="mt-[-2px] mr-6 shrink-0"
-                disabled={!next}
-                aria-label={common("nextItem")}
-                onClick={() => next && onNavigate(next)}
+                onClick={() => setConfirmDelete(true)}
               >
-                <ChevronRight />
+                {common("delete")}
               </Button>
-            ) : null}
-          </div>
-        </DialogHeader>
-        <DialogBody className="grid gap-4">
-        {item?.warning ? (
-          <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-            {item.warning}
-          </p>
-        ) : null}
-        {item?.filename ? (
-          <p className="font-mono text-xs break-all text-muted-foreground">
-            {common("filename", { name: item.filename })}
-          </p>
-        ) : null}
-        {item && archivedDetail.data ? (
-          <ItemCompare
-            archived={{
-              seed: archivedDetail.data.seed,
-              className: archivedDetail.data.className,
-              itemType: archivedDetail.data.shipType,
-              payload: archivedDetail.data.payload,
-            }}
-            save={{
-              seed: item.seed,
-              className: item.className,
-              itemType: item.itemType,
-              payload: item.payload,
-            }}
-            saveLabel={t("slotRef", { slot })}
-          />
-        ) : null}
-        {item ? <JsonTree value={item.payload} /> : null}
-        </DialogBody>
-        <DialogFooter>
-          {canClear ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setConfirmDelete(true)}
-            >
-              {common("delete")}
-            </Button>
-          ) : null}
-          {item && !item.readonly && !item.empty ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                onArchive?.(item);
-              }}
-            >
-              {common("archive")}
-            </Button>
-          ) : null}
-          {canImportModel ? (
-            <Button type="button" variant="outline" onClick={() => setImportModel(true)}>
-              {t("importModel")}
-            </Button>
-          ) : null}
-          {item && !item.readonly && !item.empty ? (
-            <Button
-              type="button"
-              onClick={() => {
-                try {
-                  downloadNmsItemFile(
-                    exportItem(item.category, item.index),
-                  );
-                  toast.success(common("exportedNmsitem"));
-                } catch (err) {
-                  toast.error(
-                    err instanceof Error ? err.message : common("failExport"),
-                  );
-                }
-              }}
-            >
-              {common("exportNmsitem")}
-            </Button>
-          ) : null}
-        </DialogFooter>
+            ) : (
+              <span />
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              {canImportModel ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setImportModel(true)}
+                >
+                  {t("importModel")}
+                </Button>
+              ) : null}
+              {item && !item.readonly && !item.empty ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    try {
+                      downloadNmsItemFile(
+                        exportItem(item.category, item.index),
+                      );
+                      toast.success(common("exportedNmsitem"));
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : common("failExport"),
+                      );
+                    }
+                  }}
+                >
+                  {common("exportNmsitem")}
+                </Button>
+              ) : null}
+              {item && !item.readonly && !item.empty ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    onArchive?.(item);
+                  }}
+                >
+                  {common("archive")}
+                </Button>
+              ) : null}
+            </div>
+          </DialogFooter>
           <ConfirmDeleteDialog
             open={confirmDelete && item != null}
             title={
@@ -288,13 +280,13 @@ export function SaveItemDetailDialog({
             onCancel={() => setConfirmDelete(false)}
             onConfirm={() => void onClear()}
           />
-      </DialogContent>
-      <ImportModelDialog
-        item={canImportModel ? item : null}
-        open={importModel && canImportModel}
-        onOpenChange={setImportModel}
-      />
-    </Dialog>
+        </DialogContent>
+        <ImportModelDialog
+          item={canImportModel ? item : null}
+          open={importModel && canImportModel}
+          onOpenChange={setImportModel}
+        />
+      </Dialog>
     </>
   );
 }

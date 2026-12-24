@@ -44,9 +44,6 @@ export function MultitoolTypeField({
         ))}
         {extra ? <option value={extra}>{gameTermLabel(extra)}</option> : null}
       </select>
-      <p className="text-xs text-muted-foreground">
-        {t("multitoolTypeHint")}
-      </p>
     </div>
   );
 }
