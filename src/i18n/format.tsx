@@ -43,7 +43,6 @@ export function useCategoryCopy() {
   const t = useTranslations("nav.categories");
   return {
     label: (category: Category | string) => t(`${category}.label`),
-    description: (category: Category | string) => t(`${category}.description`),
   };
 }
 

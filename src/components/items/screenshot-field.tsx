@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ImagePlus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { uploadScreenshot } from "@/lib/screenshot-client";
@@ -12,15 +12,16 @@ export function ScreenshotField({
   path,
   onPathChange,
   disabled,
+  editable = true,
 }: {
   path: string | null;
   onPathChange: (path: string | null) => void;
   disabled?: boolean;
+  editable?: boolean;
 }) {
   const t = useTranslations("archive");
   const common = useTranslations("common");
   const inputId = useId();
-  const hintId = useId();
   const errorId = useId();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -40,6 +41,20 @@ export function ScreenshotField({
     } finally {
       setPending(false);
     }
+  }
+
+  if (!editable) {
+    if (!preview) return null;
+    return (
+      <div className="overflow-hidden rounded-lg">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={preview}
+          alt={t("screenshotAlt")}
+          className="aspect-video w-full object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]"
+        />
+      </div>
+    );
   }
 
   return (
@@ -71,7 +86,7 @@ export function ScreenshotField({
         type="file"
         accept="image/webp,image/jpeg,image/png,image/jpg"
         disabled={disabled || pending}
-        aria-describedby={error ? errorId : hintId}
+        aria-describedby={error ? errorId : undefined}
         aria-invalid={error ? true : undefined}
         className="min-h-11 w-full cursor-pointer rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm file:me-3 file:inline-flex file:h-7 file:rounded-md file:border-0 file:bg-muted file:px-2 file:text-sm file:font-medium"
         onChange={(event) => {
@@ -80,22 +95,14 @@ export function ScreenshotField({
           void onFile(file);
         }}
       />
+      {pending ? (
+        <p className="text-xs text-muted-foreground">{t("convertingWebp")}</p>
+      ) : null}
       {error ? (
         <p id={errorId} className="text-sm text-destructive">
           {error}
         </p>
-      ) : (
-        <p id={hintId} className="text-xs text-muted-foreground">
-          {pending ? (
-            t("convertingWebp")
-          ) : (
-            <>
-              <ImagePlus className="me-1 inline size-3.5 align-text-bottom" aria-hidden="true" />
-              {t("screenshotHint")}
-            </>
-          )}
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }

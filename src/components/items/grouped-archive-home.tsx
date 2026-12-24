@@ -11,7 +11,6 @@ import { ItemTable } from "./item-table";
 function ArchiveSection({
   id,
   title,
-  description,
   category,
   items,
   view,
@@ -20,7 +19,6 @@ function ArchiveSection({
 }: {
   id?: string;
   title: string;
-  description: string;
   category: Category;
   items: ArchivedItemSummary[];
   view: ArchiveView;
@@ -33,7 +31,6 @@ function ArchiveSection({
         <h2 className="font-heading text-base leading-snug font-medium">
           {title}
         </h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{empty}</p>
@@ -78,7 +75,6 @@ export function GroupedArchiveSections({
       <div className="grid min-w-0 gap-8">
         <ArchiveSection
           title={t("freighterTitle")}
-          description={t("freighterDescription")}
           category="freighter"
           items={current}
           view={view}
@@ -88,7 +84,6 @@ export function GroupedArchiveSections({
         <ArchiveSection
           id="freighter-base"
           title={t("freighterBaseTitle")}
-          description={t("freighterBaseDescription")}
           category="base"
           items={interior}
           view={view}
@@ -103,7 +98,6 @@ export function GroupedArchiveSections({
     <div className="grid min-w-0 gap-8">
       <ArchiveSection
         title={t("planetBasesTitle")}
-        description={t("planetBasesDescription")}
         category="base"
         items={planetBases}
         view={view}
@@ -113,7 +107,6 @@ export function GroupedArchiveSections({
       <ArchiveSection
         id="deepspace"
         title={t("deepSpaceTitle")}
-        description={t("deepSpaceDescription")}
         category="deepspace"
         items={deepspace}
         view={view}
@@ -123,7 +116,6 @@ export function GroupedArchiveSections({
       <ArchiveSection
         id="spacestations"
         title={t("stationsTitle")}
-        description={t("stationsDescription")}
         category="spacestation"
         items={stations}
         view={view}

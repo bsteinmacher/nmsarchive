@@ -32,11 +32,11 @@ Companion se identifica pela mistura das sementes genéticas mais `CreatureID`, 
 
 ## Apply
 
-Em nave, multi-tool e cargueira, perguntar se cria no primeiro vazio ou cobre um slot. Por cima: Re-skin ou Trocar.
+Em nave, multi-tool e cargueira, perguntar se cria no primeiro vazio ou cobre um slot. Por cima: mudar só a aparência ou substituir tudo.
 
-Re-skin marca o que vem do arquivo. Padrão de nave e multi-tool: modelo e classe. Padrão da cargueira: nome, modelo e origem; classe desmarcada. Inventário começa desmarcado e o checkbox existe.
+Mudar só a aparência marca o que vem do arquivo. Padrão de nave e multi-tool: modelo e classe. Padrão da cargueira: nome, modelo e origem; classe desmarcada. Inventário começa desmarcado e o checkbox existe.
 
-Trocar e slot novo deixam a carga vazia. Tecnologia pode ir na troca. Staff leva `CustomisationData`. Reordenar o slot ativo da multi-tool leva a arma na mão.
+Substituir tudo e slot novo deixam a carga vazia. Tecnologia pode ir na substituição. Staff leva `CustomisationData`. Reordenar o slot ativo da multi-tool leva a arma na mão. Categorias sem escolha de slot confirmam o destino antes de aplicar.
 
 Esquadrão: quatro slots fixos, sem re-skin. O quinto é recusado. Reordenar move piloto e flag juntos.
 

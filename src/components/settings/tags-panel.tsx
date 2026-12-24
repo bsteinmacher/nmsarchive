@@ -59,8 +59,7 @@ export function TagsPanel() {
     if (!needle) return rows;
     return rows.filter(
       (row) =>
-        row.label.toLowerCase().includes(needle) ||
-        row.slug.includes(needle),
+        row.label.toLowerCase().includes(needle),
     );
   }, [tags.data, query]);
 
@@ -183,7 +182,6 @@ export function TagsPanel() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("tag")}</TableHead>
-                  <TableHead>{t("slug")}</TableHead>
                   <TableHead>{t("items")}</TableHead>
                   <TableHead className="text-right">{common("actions")}</TableHead>
                 </TableRow>
@@ -215,9 +213,6 @@ export function TagsPanel() {
                         ) : (
                           row.label
                         )}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {row.slug}
                       </TableCell>
                       <TableCell>{row.itemCount}</TableCell>
                       <TableCell className="text-right">

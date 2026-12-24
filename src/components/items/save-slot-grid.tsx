@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { gameTermLabel } from "@/i18n/game-terms";
 import { slotCardTags } from "@/lib/auto-tags";
-import { getAdapter, type AdapterColumn, type ExtractedSlot } from "@/lib/nms/extract";
+import { type AdapterColumn, type ExtractedSlot } from "@/lib/nms/extract";
 import type { Category } from "@/types/nms";
 import { CardOpenTarget } from "./card-open-target";
 import { ExportMenu } from "./export-menu";
@@ -72,7 +72,6 @@ export function SaveSlotGrid({
   reorderable,
   sectionId,
   caption,
-  description,
   emptyMessage,
   dragging,
   over,
@@ -92,7 +91,6 @@ export function SaveSlotGrid({
   sectionId?: string;
   columns: readonly AdapterColumn[];
   caption: string;
-  description: string;
   emptyMessage?: string;
   dragging: number | null;
   over: number | null;
@@ -216,17 +214,15 @@ export function SaveSlotGrid({
                   <div className="min-w-0">
                     <p
                       className={cn(
-                        "font-heading text-base font-medium break-words tabular-nums",
+                        "font-heading text-base font-medium break-words",
                         !item.empty && "text-foreground",
                       )}
                     >
+                      {item.name}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                       {save("slotLine", { slot })}
                     </p>
-                    {item.empty ? (
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {item.name}
-                      </p>
-                    ) : null}
                     {item.warning ? (
                       <p className="mt-1 text-xs font-normal text-muted-foreground">
                         {item.warning}
@@ -259,7 +255,6 @@ export function SaveSlotGrid({
         <h2 className="font-heading text-base leading-snug font-medium">
           {caption}
         </h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {grid}
     </section>

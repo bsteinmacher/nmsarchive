@@ -4,7 +4,7 @@ Doze slots fixos. Vazios aparecem. Arrastar troca dois índices e o tamanho do a
 
 ## Como usar
 
-Aplicar pergunta se cria no primeiro vazio ou cobre um slot. Por cima: Re-skin ou Trocar. Re-skin começa com modelo e classe. Inventário começa desmarcado. Trocar e slot novo deixam a carga vazia e podem levar tecnologias.
+Aplicar pergunta se cria no primeiro vazio ou cobre um slot. Por cima: Mudar só a aparência ou Substituir tudo. A aparência começa com modelo e classe. Inventário começa desmarcado. Substituir tudo e slot novo deixam a carga vazia e podem levar tecnologias.
 
 ## Arquivos
 

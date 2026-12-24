@@ -88,11 +88,11 @@ export function listFreighters(
   const name =
     asString(player.PlayerFreighterName)?.trim() ||
     asString(asRecord(player.FreighterInventory)?.Name)?.trim() ||
-    (filename ? nameFromFilename(filename) : "Empty current Freighter");
+    (filename ? nameFromFilename(filename) : "Cargueira atual vazia");
   items.push({
     category: "freighter",
     index: 0,
-    name: currentEmpty ? "Empty current Freighter" : name,
+    name: currentEmpty ? "Cargueira atual vazia" : name,
     seed: currentEmpty ? "" : seed,
     className: currentEmpty ? "" : className,
     itemType: currentEmpty ? "" : itemType,
@@ -338,14 +338,14 @@ export function applyFreighter(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const fleet = asArray(cloned.player.FreighterFleet);
   if (!fleet) {
-    return { ok: false, error: "FreighterFleet ausente neste save." };
+    return { ok: false, error: "Nenhuma cargueira neste save." };
   }
   const fleetIndex = index - 1;
   if (fleetIndex < 0 || fleetIndex >= fleet.length) {
-    return { ok: false, error: "Índice de slot fora da frota." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const source = fleetBody(payload);
-  if (!source) return { ok: false, error: "Payload de cargueira inválido." };
+  if (!source) return { ok: false, error: "Este item não pode ser aplicado." };
   const empty = isEmptyFreighterResource(asRecord(fleet[fleetIndex])?.Resource);
   const merged = empty
     ? stripSpecGrids(structuredClone(source), FREIGHTER_MERGE)
@@ -372,14 +372,14 @@ export function insertFreighter(
   if (!isFleetPayload(payload)) {
     return {
       ok: false,
-      error: "Payload de cargueira sem kind current/fleet.",
+      error: "Este item não pode ser aplicado.",
     };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const fleet = asArray(cloned.player.FreighterFleet);
   if (!fleet) {
-    return { ok: false, error: "FreighterFleet ausente neste save." };
+    return { ok: false, error: "Nenhuma cargueira neste save." };
   }
   const fleetIndex = fleet.findIndex((slot) => {
     const rec = asRecord(slot);
@@ -389,7 +389,7 @@ export function insertFreighter(
     return {
       ok: false,
       error:
-        "Não há slot vazio na frota de cargueiras. O arquivo não expande FreighterFleet.",
+        "Não há slot vazio na frota de cargueiras.",
     };
   }
   const rec = asRecord(payload) ?? {};
@@ -406,7 +406,7 @@ export function replaceFreighter(
 ): InsertResult {
   if (index === 0 || isCurrentPayload(payload)) {
     if (!isCurrentPayload(payload)) {
-      return { ok: false, error: "Slot atual exige payload kind=current." };
+      return { ok: false, error: "Esta cargueira é da frota e não entra no slot Atual." };
     }
     return applyCurrent(mappedJson, payload, context);
   }
@@ -414,11 +414,11 @@ export function replaceFreighter(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const fleet = asArray(cloned.player.FreighterFleet);
   if (!fleet) {
-    return { ok: false, error: "FreighterFleet ausente neste save." };
+    return { ok: false, error: "Nenhuma cargueira neste save." };
   }
   const fleetIndex = index - 1;
   if (fleetIndex < 0 || fleetIndex >= fleet.length) {
-    return { ok: false, error: "Índice de slot fora da frota." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const rec = asRecord(payload) ?? {};
   const { kind: _kind, ...rest } = rec;
@@ -441,11 +441,11 @@ export function clearFreighter(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const fleet = asArray(cloned.player.FreighterFleet);
   if (!fleet) {
-    return { ok: false, error: "FreighterFleet ausente neste save." };
+    return { ok: false, error: "Nenhuma cargueira neste save." };
   }
   const fleetIndex = index - 1;
   if (fleetIndex < 0 || fleetIndex >= fleet.length) {
-    return { ok: false, error: "Índice de slot fora da frota." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const template = fleet.find((slot, i) => {
     if (i === fleetIndex) return false;
@@ -501,5 +501,5 @@ export const freightersAdapter: CategoryAdapter = {
   },
   seedFromPayload: freighterSeedFromPayload,
   missingMessage:
-    "Este save não tem CurrentFreighter. A categoria fica indisponível.",
+    "Nenhuma cargueira neste save.",
 };

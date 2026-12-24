@@ -48,9 +48,9 @@ export function CompanionRankField({
                 value={value[field]}
                 disabled={disabled}
                 aria-describedby={hintId}
-                  onChange={(e) =>
-                    onChange({ ...value, [field]: e.target.value })
-                  }
+                onChange={(e) =>
+                  onChange({ ...value, [field]: e.target.value })
+                }
               >
                 <option value="">—</option>
                 {COMPANION_RANK_LETTERS.map((letter) => (

@@ -1,5 +1,10 @@
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { CategoryView } from "@/components/items/category-view";
+import {
+  ARCHIVE_VIEW_COOKIE,
+  parseArchiveViewCookie,
+} from "@/lib/archive-view";
 import { CATEGORIES, isCategory } from "@/types/nms";
 
 export function generateStaticParams() {
@@ -16,5 +21,7 @@ export default async function CategoryPage({
     notFound();
   }
 
-  return <CategoryView category={category} />;
+  const jar = await cookies();
+  const storedView = parseArchiveViewCookie(jar.get(ARCHIVE_VIEW_COOKIE)?.value);
+  return <CategoryView category={category} storedView={storedView} />;
 }

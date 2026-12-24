@@ -3,6 +3,21 @@ import { remapSlotIndex, reorderSlots } from "../reorder";
 import { asArray, asNumber, asRecord } from "../value";
 import type { InsertResult, WriteResult } from "./types";
 
+const MISSING_ARRAY: Record<string, string> = {
+  ShipOwnership: "Nenhuma nave neste save.",
+  Multitools: "Nenhuma multi-ferramenta neste save.",
+  Pets: "Nenhum companheiro neste save.",
+  FleetFrigates: "Nenhuma fragata neste save.",
+  SquadronPilots: "Nenhum piloto neste save.",
+  PersistentPlayerBases: "Nenhuma base neste save.",
+  FreighterFleet: "Nenhuma cargueira neste save.",
+  WonderCustomRecords: "Nenhuma maravilha neste save.",
+};
+
+function missingArrayMessage(arrayKey: string): string {
+  return MISSING_ARRAY[arrayKey] ?? "Este save não tem essa lista.";
+}
+
 export function clonePlayer(
   mappedJson: unknown,
   context: SaveContext = "main",
@@ -25,7 +40,7 @@ export function insertAtFirstEmpty(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[arrayKey]);
   if (!arr) {
-    return { ok: false, error: `${arrayKey} ausente neste save.` };
+    return { ok: false, error: missingArrayMessage(arrayKey) };
   }
   const index = arr.findIndex(isEmpty);
   if (index < 0) return { ok: false, error: emptyError };
@@ -45,10 +60,10 @@ export function emptySlotAt(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[arrayKey]);
   if (!arr) {
-    return { ok: false, error: `${arrayKey} ausente neste save.` };
+    return { ok: false, error: missingArrayMessage(arrayKey) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const template = arr.find((slot, i) => i !== index && isEmpty(slot));
   arr[index] = structuredClone(template ?? fallback);
@@ -66,10 +81,10 @@ export function replaceAtIndex(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[arrayKey]);
   if (!arr) {
-    return { ok: false, error: `${arrayKey} ausente neste save.` };
+    return { ok: false, error: missingArrayMessage(arrayKey) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   arr[index] = structuredClone(payload);
   return { ok: true, json: cloned.json, index };
@@ -88,7 +103,7 @@ export function reorderPlayerArray(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[arrayKey]);
   if (!arr) {
-    return { ok: false, error: `${arrayKey} ausente neste save.` };
+    return { ok: false, error: missingArrayMessage(arrayKey) };
   }
   try {
     cloned.player[arrayKey] = reorderSlots(arr, from, to);

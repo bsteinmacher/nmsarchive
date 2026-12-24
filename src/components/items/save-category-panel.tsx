@@ -36,6 +36,7 @@ import {
 import { archivedScreenshotUrl } from "@/lib/archive-match";
 import { listColumnClass } from "@/lib/list-columns";
 import type { ArchiveView } from "@/lib/archive-url";
+import { rememberArchiveView } from "@/lib/archive-view";
 import {
   FLEET_FRIGATE_LIMIT,
   getAdapter,
@@ -57,7 +58,6 @@ function SlotTable({
   sectionId,
   columns,
   caption,
-  description,
   emptyMessage,
   dragging,
   over,
@@ -76,7 +76,6 @@ function SlotTable({
   sectionId?: string;
   columns: readonly AdapterColumn[];
   caption: string;
-  description: string;
   emptyMessage?: string;
   dragging: number | null;
   over: number | null;
@@ -252,14 +251,19 @@ function SlotTable({
         <h2 className="font-heading text-base leading-snug font-medium">
           {caption}
         </h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {table}
     </section>
   );
 }
 
-export function SaveCategoryPanel({ category }: { category: Category }) {
+export function SaveCategoryPanel({
+  category,
+  storedView,
+}: {
+  category: Category;
+  storedView?: ArchiveView;
+}) {
   const status = useSaveSession((s) => s.status);
   const hydrated = useSaveSession((s) => s.hydrated);
   const summary = useSaveSession((s) => s.summary);
@@ -274,7 +278,7 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const [liveMessage, setLiveMessage] = useState("");
-  const [view, setView] = useState<ArchiveView>("table");
+  const [view, setView] = useState<ArchiveView>(storedView ?? "grid");
   const archived = trpc.items.list.useQuery(
     { category },
     { enabled: status === "ready" },
@@ -350,7 +354,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
       <Card>
         <CardHeader>
           <CardTitle>{t("loadingSession")}</CardTitle>
-          <CardDescription>{t("loadingSessionHint")}</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -381,32 +384,12 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
       ? t("exosuitCaption")
       : category === "freighter"
         ? t("freighterCaption")
-        : t("filledCaption", {
-            label: categories.label(category),
-            filled,
-            slots: slotCount,
-          });
-
-  const description =
-    category === "frigate"
-      ? t("frigateDescription")
-      : category === "squadron"
-        ? t("squadronDescription")
-      : reorderable
-    ? t("reorderDescription")
-    : category === "exosuit"
-      ? t("exosuitDescription")
-      : category === "base"
-        ? t("baseDescription")
-        : category === "deepspace"
-          ? t("deepspaceDescription")
-          : category === "spacestation"
-            ? t("stationDescription")
-            : category === "wonder"
-          ? t("wonderDescription")
-          : category === "freighter"
-            ? t("freighterDescription")
-            : categories.description(category);
+        : category === "frigate"
+          ? t("frigateCaption", { filled, slots: slotCount })
+          : t("filledCaption", {
+              filled,
+              slots: slotCount,
+            });
 
   const screenshotUrl = (item: ExtractedSlot) =>
     archivedScreenshotUrl(archivedItems, item);
@@ -453,7 +436,13 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
         <div className="flex flex-wrap items-center gap-2">
           <SaveContextSwitch />
           <div className="ml-auto">
-            <ListViewToggle value={view} onChange={setView} />
+            <ListViewToggle
+              value={view}
+              onChange={(next) => {
+                rememberArchiveView(next);
+                setView(next);
+              }}
+            />
           </div>
         </div>
         <div
@@ -469,7 +458,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
           reorderable={reorderable}
           columns={adapter.columns}
           caption={caption}
-          description={description}
           emptyMessage={
             category === "base"
               ? t("emptyPlanet")
@@ -497,7 +485,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
                 ? t("freighterBaseCaption")
                 : t("freighterBaseCount", { count: interiorBases.length })
             }
-            description={t("freighterBaseBody")}
             emptyMessage={t("emptyFreighterBase")}
             screenshotUrl={screenshotUrl}
             {...idleHandlers}
@@ -517,7 +504,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
             caption={t("deepSpaceCount", {
               count: planetDeepSpace.filter((item) => !item.empty).length,
             })}
-            description={t("deepSpaceBody")}
             emptyMessage={t("emptyDeepspaceShort")}
             screenshotUrl={screenshotUrl}
             {...idleHandlers}
@@ -534,7 +520,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
             caption={t("stationsCount", {
               count: planetStations.filter((item) => !item.empty).length,
             })}
-            description={t("stationsBody")}
             emptyMessage={t("emptyStationShort")}
             screenshotUrl={screenshotUrl}
             {...idleHandlers}
@@ -556,7 +541,6 @@ export function SaveCategoryPanel({ category }: { category: Category }) {
               { id: "seed", header: "Seed" },
             ]}
             caption={t("automaticCaption", { count: automatic.length })}
-            description={t("automaticBody")}
             screenshotUrl={screenshotUrl}
             {...idleHandlers}
             onSelect={setSelected}

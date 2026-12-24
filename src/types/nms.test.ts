@@ -4,6 +4,7 @@ import {
   CATEGORIES,
   CATEGORY_META,
   isCategory,
+  isSavePath,
   REORDERABLE_CATEGORIES,
   saveHref,
   SIDEBAR_CATEGORIES,
@@ -71,6 +72,12 @@ describe("categories", () => {
     expect(saveHref("frigate")).toBe("/frigate");
     expect(saveHref("squadron")).toBe("/squadron");
     expect(saveHref("deepspace")).toBe("/base");
+    expect(isSavePath("/save")).toBe(true);
+    expect(isSavePath("/frigate")).toBe(true);
+    expect(isSavePath("/companion")).toBe(true);
+    expect(isSavePath("/")).toBe(false);
+    expect(isSavePath("/archive/companion")).toBe(false);
+    expect(isSavePath("/settings")).toBe(false);
     expect([...SIDEBAR_CATEGORIES]).toEqual([
       "exosuit",
       "multitool",

@@ -173,10 +173,10 @@ export function clearFrigate(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.FleetFrigates);
   if (!arr) {
-    return { ok: false, error: "FleetFrigates ausente neste save." };
+    return { ok: false, error: "Nenhuma fragata neste save." };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   arr.splice(index, 1);
   return { ok: true, json: cloned.json, index };
@@ -208,5 +208,5 @@ export const frigatesAdapter: CategoryAdapter = {
   },
   seedFromPayload: frigateSeedFromPayload,
   missingMessage:
-    "Este save não tem FleetFrigates. A categoria fica indisponível.",
+    "Nenhuma fragata neste save.",
 };

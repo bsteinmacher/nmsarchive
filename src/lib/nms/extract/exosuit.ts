@@ -64,13 +64,13 @@ export function listExosuit(
     {
       category: "exosuit",
       index: 0,
-      name: "Exosuit layout",
+      name: "Layout do exotraje",
       seed: "0x0",
       className: "",
       itemType: "layout",
       filename: "",
       empty: false,
-      slotLabel: "Exosuit",
+      slotLabel: "Exotraje",
       extra: {
         slots: String(valid),
         tech: String(techCount),
@@ -88,7 +88,7 @@ export function insertExosuit(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isLayoutPayload(payload)) {
-    return { ok: false, error: "Payload de traje inválido (faltam os grids)." };
+    return { ok: false, error: "Este item não pode ser aplicado." };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -98,7 +98,7 @@ export function insertExosuit(
   if (!general || !tech) {
     return {
       ok: false,
-      error: "Inventário do traje ausente neste save.",
+      error: "Este save não tem o layout do traje.",
     };
   }
   applyLayoutGrid(general, payload.Inventory);
@@ -130,14 +130,14 @@ export const exosuitAdapter: CategoryAdapter<ExosuitLayoutPayload> = {
       },
     })[0];
     return {
-      name: listed?.name ?? "Exosuit layout",
+      name: listed?.name ?? "Layout do exotraje",
       seed: "0x0",
       extra: listed?.extra ?? {},
     };
   },
   seedFromPayload: () => "0x0",
   missingMessage:
-    "Este save não tem os grids do traje. A categoria fica indisponível.",
+    "Este save não tem o layout do traje.",
 };
 
 export function exosuitHasSubstanceSlots(payload: unknown): boolean {

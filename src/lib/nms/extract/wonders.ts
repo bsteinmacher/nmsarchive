@@ -105,7 +105,7 @@ export function insertWonder(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isWonderPayload(payload)) {
-    return { ok: false, error: "Payload de wonder inválido (record + extra)." };
+    return { ok: false, error: "Este item não pode ser aplicado." };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -114,7 +114,7 @@ export function insertWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "WonderCustomRecords ausente neste save.",
+      error: "Nenhuma maravilha neste save.",
     };
   }
   const index = records.findIndex((record, i) =>
@@ -124,7 +124,7 @@ export function insertWonder(
     return {
       ok: false,
       error:
-        "Não há slot vazio de Personal Wonder. O arquivo não expande o array.",
+        "Não há slot vazio de maravilha.",
     };
   }
   records[index] = structuredClone(payload.record);
@@ -139,7 +139,7 @@ export function replaceWonder(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isWonderPayload(payload)) {
-    return { ok: false, error: "Payload de wonder inválido (record + extra)." };
+    return { ok: false, error: "Este item não pode ser aplicado." };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -148,11 +148,11 @@ export function replaceWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "WonderCustomRecords ausente neste save.",
+      error: "Nenhuma maravilha neste save.",
     };
   }
   if (!Number.isInteger(index) || index < 0 || index >= records.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   records[index] = structuredClone(payload.record);
   extras[index] = structuredClone(payload.extra);
@@ -171,11 +171,11 @@ export function clearWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "WonderCustomRecords ausente neste save.",
+      error: "Nenhuma maravilha neste save.",
     };
   }
   if (!Number.isInteger(index) || index < 0 || index >= records.length) {
-    return { ok: false, error: "Índice de slot fora do array." };
+    return { ok: false, error: "Slot fora da lista." };
   }
   const emptyRecord = records.find(
     (record, i) => i !== index && isEmptyWonderSlot(record, extras[i]),
@@ -211,5 +211,5 @@ export const wondersAdapter: CategoryAdapter<WonderPayload> = {
   },
   seedFromPayload: wonderSeedFromPayload,
   missingMessage:
-    "Este save não tem WonderCustomRecords. Não existe chave PersonalWonders.",
+    "Nenhuma maravilha neste save.",
 };

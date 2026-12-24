@@ -9,7 +9,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -199,7 +198,6 @@ export function ArchiveItemDialog({
           <DialogTitle>
             {t("archiveTitle", { name: item?.name ?? categories.label(category) })}
           </DialogTitle>
-          <DialogDescription>{t("archiveDescription")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-4">
           {item?.warning ? (
@@ -208,24 +206,10 @@ export function ArchiveItemDialog({
             </p>
           ) : null}
           {item && isFreighterBaseSlot(item) ? (
-            <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-              {t("freighterBaseNote")}
-            </p>
+            <p className="text-sm text-muted-foreground">{t("freighterBaseNote")}</p>
           ) : null}
           {category === "exosuit" ? (
-            <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-              {t("exosuitNote")}
-            </p>
-          ) : null}
-          {category === "deepspace" ? (
-            <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-              {t("deepSpaceNote")}
-            </p>
-          ) : null}
-          {category === "spacestation" ? (
-            <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-              {t("stationNote")}
-            </p>
+            <p className="text-sm text-muted-foreground">{t("exosuitNote")}</p>
           ) : null}
           <div className="grid gap-2">
             <Label htmlFor={titleId}>{common("title")}</Label>
@@ -241,11 +225,7 @@ export function ArchiveItemDialog({
               <p id={errorId} className="text-sm text-destructive">
                 {error}
               </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {t("titleRequired")}
-              </p>
-            )}
+            ) : null}
           </div>
           <div className="grid gap-2">
             <Label htmlFor={notesId}>{common("description")}</Label>
@@ -266,9 +246,6 @@ export function ArchiveItemDialog({
                 onChange={(e) => setShipType(e.target.value)}
                 placeholder={t("shipTypePlaceholder")}
               />
-              <p className="text-xs text-muted-foreground">
-                {t("shipTypeHint")}
-              </p>
             </div>
           ) : null}
           {category === "multitool" ? (
@@ -290,9 +267,6 @@ export function ArchiveItemDialog({
               onChange={setTags}
               placeholder={t("tagPlaceholder")}
             />
-            <p className="text-xs text-muted-foreground">
-              {t("tagsOptional")}
-            </p>
           </div>
           <ScreenshotField
             path={screenshotPath}

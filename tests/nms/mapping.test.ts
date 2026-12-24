@@ -77,7 +77,7 @@ describe("mapping walk", () => {
 
   it("rejeita mapping.json sem array Mapping", () => {
     expect(() => parseMappingFile({ libMBIN_version: "1" })).toThrow(
-      /Mapping/,
+      /incompleto/,
     );
   });
 });

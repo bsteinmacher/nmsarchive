@@ -12,12 +12,10 @@ import {
 } from "@/components/ui/dialog";
 
 export function VersionMismatchDialog({
-  warning,
   open,
   onCancel,
   onConfirm,
 }: {
-  warning: string | null;
   open: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -34,9 +32,7 @@ export function VersionMismatchDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{archive("versionTitle")}</DialogTitle>
-          <DialogDescription>
-            {archive("versionApply", { warning: warning ?? "" })}
-          </DialogDescription>
+          <DialogDescription>{archive("versionBody")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>

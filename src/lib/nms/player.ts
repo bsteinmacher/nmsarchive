@@ -70,8 +70,8 @@ export function initialSaveContext(json: unknown): SaveContext {
 
 export function missingPlayerMessage(context: SaveContext = "main"): string {
   return context === "expedition"
-    ? "PlayerStateData ausente nesta expedição."
-    : "PlayerStateData ausente neste save.";
+    ? "Esta expedição não tem dados de jogador."
+    : "Este save não tem dados de jogador.";
 }
 
 export function summarizePlayer(
