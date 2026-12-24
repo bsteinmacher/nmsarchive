@@ -2,6 +2,12 @@
 
 Arquivo pessoal de descobertas de **No Man's Sky**: naves, multi-ferramentas, cargueiras, fragatas, companions, wonders, bases planetárias, Deep Space, Space Station e o layout do traje. Você abre um save para **copiar para o arquivo** e **devolver** o que guardou — o save não é o produto.
 
+O save completo não sobe para o servidor. O navegador lê o arquivo. O servidor guarda só o item arquivado.
+
+Este projeto foi construído com agentes de IA. A regra do produto, a revisão e o teste ficaram comigo.
+
+![Arquivo pessoal do NMS Archive](docs/screenshots/home.png)
+
 O mapa da documentação está em [`docs/README.md`](./docs/README.md). Política de versão do envelope `.nmsitem` e histórico: [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Status
