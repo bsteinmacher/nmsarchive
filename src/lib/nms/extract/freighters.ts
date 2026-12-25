@@ -392,9 +392,9 @@ export function insertFreighter(
         "Não há slot vazio na frota de cargueiras.",
     };
   }
-  const rec = asRecord(payload) ?? {};
-  const { kind: _kind, ...rest } = rec;
-  fleet[fleetIndex] = stripSpecGrids(structuredClone(rest), FREIGHTER_MERGE);
+  const source = fleetBody(payload);
+  if (!source) return { ok: false, error: "Este item não pode ser aplicado." };
+  fleet[fleetIndex] = stripSpecGrids(structuredClone(source), FREIGHTER_MERGE);
   return { ok: true, json: cloned.json, index: fleetIndex + 1 };
 }
 
@@ -420,9 +420,9 @@ export function replaceFreighter(
   if (fleetIndex < 0 || fleetIndex >= fleet.length) {
     return { ok: false, error: "Slot fora da lista." };
   }
-  const rec = asRecord(payload) ?? {};
-  const { kind: _kind, ...rest } = rec;
-  fleet[fleetIndex] = structuredClone(rest);
+  const source = fleetBody(payload);
+  if (!source) return { ok: false, error: "Este item não pode ser aplicado." };
+  fleet[fleetIndex] = structuredClone(source);
   return { ok: true, json: cloned.json, index };
 }
 
