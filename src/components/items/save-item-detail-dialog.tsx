@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useGameTerm } from "@/i18n/use-game-term";
+import { useItemName, useSlotLabel } from "@/i18n/use-slot-label";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -50,6 +53,10 @@ export function SaveItemDetailDialog({
 }) {
   const t = useTranslations("archive");
   const common = useTranslations("common");
+  const errorText = useErrorText();
+  const gameTerm = useGameTerm();
+  const slotLabel = useSlotLabel();
+  const itemName = useItemName();
   const exportItem = useSaveSession((s) => s.exportItem);
   const clearSlot = useSaveSession((s) => s.clearSlot);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -58,7 +65,7 @@ export function SaveItemDetailDialog({
   const actionCategory = item?.category ?? category;
   const adapter = getAdapter(actionCategory);
   const { prev, next } = neighborSlots(navItems, item);
-  const slot = item?.slotLabel ?? (item ? String(item.index + 1) : "—");
+  const slot = item ? slotLabel(item.slotLabel, item.index) : "—";
   const canImportModel =
     item != null &&
     !item.empty &&
@@ -86,7 +93,7 @@ export function SaveItemDetailDialog({
   const tags = item && !item.empty ? slotCardTags(item) : [];
   const extraTags = [
     ...(item?.category === "squadron" && item.extra.race
-      ? [item.extra.race]
+      ? [gameTerm(item.extra.race)]
       : []),
     ...(item?.category === "squadron"
       ? [
@@ -126,7 +133,7 @@ export function SaveItemDetailDialog({
       setConfirmDelete(false);
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failDelete"));
+      toast.error(errorText(err, common("failDelete")));
     } finally {
       setClearing(false);
     }
@@ -163,7 +170,7 @@ export function SaveItemDetailDialog({
               <div className="min-w-0 flex-1">
                 <DialogTitle>
                   {item?.name && !item.empty
-                    ? item.name
+                    ? itemName(item)
                     : common("slotTitle", { slot })}
                 </DialogTitle>
                 <DialogDescription>
@@ -196,7 +203,7 @@ export function SaveItemDetailDialog({
             ) : null}
             {item?.warning ? (
               <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-                {item.warning}
+                {errorText(item.warning)}
               </p>
             ) : null}
             {alreadyArchived ? (
@@ -238,11 +245,7 @@ export function SaveItemDetailDialog({
                       );
                       toast.success(common("exportedNmsitem"));
                     } catch (err) {
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : common("failExport"),
-                      );
+                      toast.error(errorText(err, common("failExport")));
                     }
                   }}
                 >
@@ -265,7 +268,7 @@ export function SaveItemDetailDialog({
             open={confirmDelete && item != null}
             title={
               item
-                ? common("excludeNamed", { name: item.name })
+                ? common("excludeNamed", { name: itemName(item) })
                 : common("excludeItem")
             }
             description={

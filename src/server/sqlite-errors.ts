@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
+import { errorKey } from "@/i18n/errors";
 
-export const DATA_DIR_UNWRITABLE_MESSAGE =
-  'A pasta data/ não é gravável — o SQLite precisa criar journal/WAL. Se o Docker rodou como outro usuário, no host: chown -R "$(id -u):$(id -g)" data';
+export const DATA_DIR_UNWRITABLE_MESSAGE = errorKey("dataDirUnwritable");
 
 export function isSqliteReadonlyError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);

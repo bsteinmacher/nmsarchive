@@ -1,4 +1,4 @@
-import saveMessages from "../../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 
 export const MAPPING_URL =
   "https://github.com/monkeyman192/MBINCompiler/releases/latest/download/mapping.json";
@@ -18,19 +18,19 @@ export type MappingIndex = {
 
 export function parseMappingFile(data: unknown): MappingFile {
   if (!data || typeof data !== "object") {
-    throw new Error(saveMessages.mappingInvalid);
+    throw new Error(errorKey("mappingInvalid"));
   }
   const rec = data as Record<string, unknown>;
   if (!Array.isArray(rec.Mapping)) {
-    throw new Error(saveMessages.mappingNoArray);
+    throw new Error(errorKey("mappingNoArray"));
   }
   const Mapping: MappingEntry[] = rec.Mapping.map((entry, i) => {
     if (!entry || typeof entry !== "object") {
-      throw new Error(saveMessages.mappingEntry.replace("{index}", String(i)));
+      throw new Error(errorKey("mappingEntry", { index: i }));
     }
     const item = entry as Record<string, unknown>;
     if (typeof item.Key !== "string" || typeof item.Value !== "string") {
-      throw new Error(saveMessages.mappingEntryKeys.replace("{index}", String(i)));
+      throw new Error(errorKey("mappingEntryKeys", { index: i }));
     }
     return { Key: item.Key, Value: item.Value };
   });

@@ -9,7 +9,8 @@ import {
   type SaveStorage,
 } from "@/lib/nms/save-files";
 import { DATA_DIR } from "@/server/paths";
-import saveMessages from "../../messages/pt-BR/save.json";
+import { getTranslations } from "next-intl/server";
+import { errorKey } from "@/i18n/errors";
 
 const CONFIG_PATH = path.join(DATA_DIR, "local-game.json");
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -103,14 +104,14 @@ export function isInside(parent: string, candidate: string): boolean {
 
 export function saveFilePath(saveDir: string, name: string): string {
   if (name !== path.basename(name) || name.includes("\0")) {
-    throw new GameFolderError(saveMessages.invalidFileName, 400);
+    throw new GameFolderError(errorKey("invalidFileName"), 400);
   }
   if (!identifySaveFile(name)) {
-    throw new GameFolderError(saveMessages.onlyHg, 400);
+    throw new GameFolderError(errorKey("onlyHg"), 400);
   }
   const full = path.resolve(saveDir, name);
   if (path.dirname(full) !== path.resolve(saveDir)) {
-    throw new GameFolderError(saveMessages.fileMustStay, 400);
+    throw new GameFolderError(errorKey("fileMustStay"), 400);
   }
   return full;
 }
@@ -302,31 +303,34 @@ export async function selectGameFolder(home: string, requested: string): Promise
   try {
     real = await fs.realpath(requested);
   } catch {
-    throw new GameFolderError(saveMessages.folderMissing, 404);
+    throw new GameFolderError(errorKey("folderMissing"), 404);
   }
   if (!isInside(homeReal, real)) {
-    throw new GameFolderError(saveMessages.folderMustBeLocal, 400);
+    throw new GameFolderError(errorKey("folderMustBeLocal"), 400);
   }
   if ((await newestSaveStamp(real)) == null) {
-    throw new GameFolderError(saveMessages.noHg, 400);
+    throw new GameFolderError(errorKey("noHg"), 400);
   }
   const config = await readConfig();
   await writeConfig({ ...config, saveDir: real, dismissed: false });
   return gameFolderStatus(home);
 }
 
-export function zenityDirectoryArgs(startDir: string): string[] {
+export function zenityDirectoryArgs(
+  startDir: string,
+  title = "Save folder",
+): string[] {
   const folder = startDir.endsWith(path.sep) ? startDir : `${startDir}${path.sep}`;
-  return ["--file-selection", "--directory", "--title=Pasta dos saves", `--filename=${folder}`];
+  return ["--file-selection", "--directory", `--title=${title}`, `--filename=${folder}`];
 }
 
 export function zenityDirectoryResult(code: number | null, stdout: string): string | null {
   if (code === 1) return null;
   if (code !== 0) {
-    throw new GameFolderError(saveMessages.pickerFailed, 500);
+    throw new GameFolderError(errorKey("pickerFailed"), 500);
   }
   const picked = stdout.trim();
-  if (!picked) throw new GameFolderError(saveMessages.pickerEmpty, 500);
+  if (!picked) throw new GameFolderError(errorKey("pickerEmpty"), 500);
   return picked;
 }
 
@@ -347,9 +351,12 @@ async function zenityBin(): Promise<string | null> {
 export async function pickDirectoryDialog(startDir: string): Promise<string | null> {
   const bin = await zenityBin();
   if (!bin) {
-    throw new GameFolderError(saveMessages.pickerMissing, 500);
+    throw new GameFolderError(errorKey("pickerMissing"), 500);
   }
-  const child = spawn(bin, zenityDirectoryArgs(startDir), { stdio: ["ignore", "pipe", "pipe"] });
+  const t = await getTranslations("save");
+  const child = spawn(bin, zenityDirectoryArgs(startDir, t("pickerTitle")), {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let stdout = "";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
@@ -357,7 +364,7 @@ export async function pickDirectoryDialog(startDir: string): Promise<string | nu
   });
   const code = await new Promise<number | null>((resolve, reject) => {
     child.on("error", () => {
-      reject(new GameFolderError(saveMessages.pickerFailed, 500));
+      reject(new GameFolderError(errorKey("pickerFailed"), 500));
     });
     child.on("close", (status) => resolve(status));
   });
@@ -376,16 +383,16 @@ export async function readSaveFile(
 ): Promise<{ bytes: Buffer; lastModified: number }> {
   const status = await gameFolderStatus(home);
   if (!status.selectedPath) {
-    throw new GameFolderError(saveMessages.noFolder, 404);
+    throw new GameFolderError(errorKey("noFolder"), 404);
   }
   const target = saveFilePath(status.selectedPath, name);
   let stat;
   try {
     stat = await fs.stat(target);
   } catch {
-    throw new GameFolderError(saveMessages.fileNotInFolder, 404);
+    throw new GameFolderError(errorKey("fileNotInFolder"), 404);
   }
-  if (!stat.isFile()) throw new GameFolderError(saveMessages.fileNotInFolder, 404);
+  if (!stat.isFile()) throw new GameFolderError(errorKey("fileNotInFolder"), 404);
   return { bytes: await fs.readFile(target), lastModified: Math.round(stat.mtimeMs) };
 }
 
@@ -398,21 +405,21 @@ export async function writeSaveInPlace(options: {
   expectedModified?: number | null;
 }): Promise<{ backupName: string; lastModified: number }> {
   if (options.bytes.byteLength > MAX_BYTES) {
-    throw new GameFolderError(saveMessages.fileTooBig, 413);
+    throw new GameFolderError(errorKey("fileTooBig"), 413);
   }
   const target = saveFilePath(options.saveDir, options.name);
   let currentStat;
   try {
     currentStat = await fs.stat(target);
   } catch {
-    throw new GameFolderError(saveMessages.fileNotInFolder, 404);
+    throw new GameFolderError(errorKey("fileNotInFolder"), 404);
   }
   const lastModified = Math.round(currentStat.mtimeMs);
   if (
     options.expectedModified != null &&
     Math.abs(Math.round(options.expectedModified) - lastModified) > 1
   ) {
-    throw new GameFolderError(saveMessages.diskChanged, 409, lastModified);
+    throw new GameFolderError(errorKey("diskChanged"), 409, lastModified);
   }
   await fs.mkdir(options.backupDir, { recursive: true });
   const backupRoot = await fs.realpath(options.backupDir);
@@ -427,7 +434,7 @@ export async function writeSaveInPlace(options: {
     // The stamp is free.
   }
   if (path.dirname(path.resolve(backupPath)) !== backupRoot) {
-    throw new GameFolderError(saveMessages.backupWouldLeave, 400);
+    throw new GameFolderError(errorKey("backupWouldLeave"), 400);
   }
   const current = await fs.readFile(target);
   await fs.writeFile(backupPath, current);
@@ -452,7 +459,7 @@ export async function writeSelectedSave(
 ): Promise<{ backupName: string; lastModified: number; fileName: string }> {
   const status = await gameFolderStatus(home);
   if (!status.selectedPath || !status.backupDir) {
-    throw new GameFolderError(saveMessages.noFolder, 404);
+    throw new GameFolderError(errorKey("noFolder"), 404);
   }
   const written = await writeSaveInPlace({
     saveDir: status.selectedPath,

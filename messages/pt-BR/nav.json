@@ -1,9 +1,9 @@
 {
-  "archiveGroup": "Personal Archive",
+  "archiveGroup": "Arquivo pessoal",
   "openSaveGroup": "Save aberto",
-  "dashboard": "Dashboard",
-  "settings": "Settings",
-  "header": "Personal Archive",
+  "dashboard": "Painel",
+  "settings": "Configurações",
+  "header": "Arquivo pessoal",
   "categories": {
     "ship": {
       "label": "Naves"

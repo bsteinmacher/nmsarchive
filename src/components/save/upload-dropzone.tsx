@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { useSaveSession } from "@/stores/save-session";
 
 export function UploadDropzone() {
   const t = useTranslations("save");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const inputRef = useRef<HTMLInputElement>(null);
   const loadFile = useSaveSession((s) => s.loadFile);
@@ -23,10 +25,10 @@ export function UploadDropzone() {
         await loadFile(file);
         toast.success(t("saveLoaded", { name: file.name }));
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : common("failReadSave"));
+        toast.error(errorText(err, common("failReadSave")));
       }
     },
-    [common, loadFile, t],
+    [common, errorText, loadFile, t],
   );
 
   return (

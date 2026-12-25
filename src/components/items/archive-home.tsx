@@ -4,6 +4,7 @@ import { Suspense, useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useCategoryCopy } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Archive } from "lucide-react";
 import { cn } from "cn";
@@ -47,6 +48,7 @@ function ArchiveHomeInner({
   const t = useTranslations("archive");
   const common = useTranslations("common");
   const categories = useCategoryCopy();
+  const errorText = useErrorText();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -198,7 +200,7 @@ function ArchiveHomeInner({
       ) : !grouped && list.isLoading ? (
         <p className="text-sm text-muted-foreground">{common("loadingArchive")}</p>
       ) : list.error ? (
-        <p className="text-sm text-destructive">{list.error.message}</p>
+        <p className="text-sm text-destructive">{errorText(list.error.message)}</p>
       ) : items.length === 0 && filtersOn && categoryTotal > 0 ? (
         <Card>
           <CardHeader>

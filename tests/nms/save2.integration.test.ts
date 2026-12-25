@@ -70,7 +70,7 @@ describe.skipIf(!hasSave)("save2.hg (fixture local gitignored)", () => {
       expect(parsed.summary.shipCount).toBe(8);
       expect(parsed.summary.shipSlots).toBe(12);
       expect(parsed.ships[9]?.empty).toBe(true);
-      expect(parsed.ships[9]?.name).toBe("Slot 10 vazio");
+      expect(parsed.ships[9]?.name).toBe("Slot 10 empty");
       expect(parsed.ships[11]?.empty).toBe(true);
       expect(parsed.summary.galaxy).toBe(255);
       expect(parsed.summary.galaxyLabel).toBe("256 · Odyalutai");
@@ -129,7 +129,7 @@ describe.skipIf(!hasSave)("save2.hg (fixture local gitignored)", () => {
       expect(ships[to]?.seed).toBe(moved?.seed);
       expect(ships[to]?.empty).toBe(false);
       expect(ships[from]?.empty).toBe(true);
-      expect(ships[from]?.name).toBe(`Slot ${from + 1} vazio`);
+      expect(ships[from]?.name).toBe(`Slot ${from + 1} empty`);
       expect(listFilledShips(result.json)).toHaveLength(8);
 
       const after = getPlayerState(result.json)!;

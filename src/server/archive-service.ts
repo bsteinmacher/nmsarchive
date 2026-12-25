@@ -26,6 +26,7 @@ import type {
   ArchiveFilterOptions,
 } from "@/types/archive";
 import { isCategory } from "@/types/nms";
+import { errorKey } from "@/i18n/errors";
 
 export type { ArchivedItemDetail, ArchivedItemSummary, ArchiveFilterOptions };
 
@@ -235,7 +236,7 @@ export async function archiveItem(prisma: PrismaClient, input: ArchiveItemInput)
     if (!save) {
       throw new TRPCError({
         code: "NOT_FOUND",
-        message: "Save de origem não encontrado.",
+        message: errorKey("saveOriginMissing"),
       });
     }
   }
@@ -357,7 +358,7 @@ export async function createTag(
   if (existing) {
     throw new TRPCError({
       code: "CONFLICT",
-      message: "Já existe uma tag com esse nome.",
+      message: errorKey("tagExists"),
     });
   }
   const tag = await prisma.tag.create({ data: { slug, label } });
@@ -379,7 +380,7 @@ export async function updateTag(
   if (!existing) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "Tag não encontrada.",
+      message: errorKey("tagNotFound"),
     });
   }
   const slug = slugifyTag(input.label);
@@ -387,7 +388,7 @@ export async function updateTag(
   if (clash && clash.id !== existing.id) {
     throw new TRPCError({
       code: "CONFLICT",
-      message: "Já existe uma tag com esse nome.",
+      message: errorKey("tagExists"),
     });
   }
   const tag = await prisma.tag.update({
@@ -419,7 +420,7 @@ export async function deleteTag(prisma: PrismaClient, id: string) {
   if (!existing) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "Tag não encontrada.",
+      message: errorKey("tagNotFound"),
     });
   }
   await logOperation(prisma, {
@@ -534,7 +535,7 @@ export async function getItem(
   if (!row) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "Item não encontrado no arquivo.",
+      message: errorKey("archiveItemMissing"),
     });
   }
   const parsed = archivedMetadataSchema.safeParse(row.metadata);
@@ -568,7 +569,7 @@ export async function updateItem(
   if (!existing) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "Item não encontrado no arquivo.",
+      message: errorKey("archiveItemMissing"),
     });
   }
   if (input.description != null) {
@@ -658,7 +659,7 @@ export async function deleteItem(prisma: PrismaClient, id: string) {
   if (!existing) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: "Item não encontrado no arquivo.",
+      message: errorKey("archiveItemMissing"),
     });
   }
   await logOperation(prisma, {

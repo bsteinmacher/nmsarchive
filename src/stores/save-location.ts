@@ -1,8 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import commonMessages from "../../messages/pt-BR/common.json";
-import saveMessages from "../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import { set as idbSet } from "idb-keyval";
 import {
   askPermission,
@@ -177,7 +176,7 @@ async function apiError(res: Response): Promise<string> {
   } catch {
     // The body was not JSON.
   }
-  return "Não deu para falar com a pasta do jogo neste computador.";
+  return errorKey("folderTalkFailed");
 }
 
 async function fetchLocalStatus(): Promise<LocalStatus> {
@@ -202,7 +201,7 @@ async function fileFor(name: string): Promise<File> {
   if (handle) return handle.getFile();
   const loose = looseFiles.get(name);
   if (loose) return loose;
-  throw new Error(commonMessages.fileMissingFolder);
+  throw new Error(errorKey("fileMissingFolder"));
 }
 
 async function openHandle(name: string) {
@@ -322,7 +321,7 @@ async function scan(options: { autoload: boolean; reloadSelected: boolean }) {
       savePermission: "granted",
       error:
         slots.length === 0
-          ? saveMessages.noHgSteam
+          ? errorKey("noHgSteam")
           : null,
     });
 
@@ -392,7 +391,7 @@ async function applyLocal(
     boundName: bound,
     diskStale,
     error:
-      status.selectedPath && slots.length === 0 ? saveMessages.noHg : null,
+      status.selectedPath && slots.length === 0 ? errorKey("noHg") : null,
   });
 
   const shouldOpen = Boolean(
@@ -439,7 +438,7 @@ export const useSaveLocation = create<SaveLocationState>((set, get) => ({
         scanning: false,
         hydrated: true,
         supported: true,
-        error: err instanceof Error ? err.message : "Não achei a pasta do jogo.",
+        error: err instanceof Error ? err.message : errorKey("folderNotFound"),
       });
       return;
     }
@@ -455,7 +454,7 @@ export const useSaveLocation = create<SaveLocationState>((set, get) => ({
     } catch (err) {
       set({
         scanning: false,
-        error: err instanceof Error ? err.message : "Não achei a pasta do jogo.",
+        error: err instanceof Error ? err.message : errorKey("folderNotFound"),
       });
     }
   },
@@ -495,7 +494,7 @@ export const useSaveLocation = create<SaveLocationState>((set, get) => ({
     const permission = await askPermission(saveDir);
     set({ savePermission: permission });
     if (permission !== "granted") {
-      set({ error: "Sem permissão para ler essa pasta." });
+      set({ error: errorKey("folderNoPermission") });
       return;
     }
     await scan({ autoload: false, reloadSelected: false });

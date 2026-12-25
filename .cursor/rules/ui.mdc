@@ -18,9 +18,9 @@ A coluna da direita segue o modelo da sidebar: recolhida mostra só o ícone, ab
 
 Fechar save com alteração pendente: Voltar é a ação em destaque; Fechar mesmo assim é a ação secundária, à esquerda.
 
-No dashboard, o resumo vem primeiro. Pasta do jogo e arquivo avulso são acordeões; um aberto esconde o outro; os dois começam fechados. O cabeçalho inteiro do card abre e fecha. Settings usa o mesmo card, cada bloco começa fechado, inclusive o seletor de idioma.
+No dashboard, o resumo vem primeiro. Pasta do jogo e arquivo avulso são acordeões; um aberto esconde o outro; os dois começam fechados. O cabeçalho inteiro do card abre e fecha. Settings usa o mesmo card, cada bloco começa fechado. O seletor de idioma fica no rodapé da sidebar, abaixo do tema.
 
-Sidebar, de cima para baixo: Exotraje, Multi-ferramentas, Companions, Naves, Cargueiras, Fragatas, Esquadrão, Bases, Wonders. Deep Space e Space Station ficam dentro de Bases, não no menu. Save aberto fica abaixo e só lista categorias com sessão. Settings fica acima de Theme.
+Sidebar, de cima para baixo: Exotraje, Multi-ferramentas, Companions, Naves, Cargueiras, Fragatas, Esquadrão, Bases, Wonders. Deep Space e Space Station ficam dentro de Bases, não no menu. Save aberto fica abaixo e só lista categorias com sessão. Settings fica acima de Theme. Abaixo de Theme ficam o tema e o idioma.
 
 Arquivo e save usam a mesma tabela, sem caixa cinza só de um lado. Seed e galaxy não são colunas. No arquivo e no save, a escolha grade/tabela permanece ao trocar de categoria.
 

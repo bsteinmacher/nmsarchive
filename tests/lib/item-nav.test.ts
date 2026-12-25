@@ -25,7 +25,7 @@ describe("neighborSlots", () => {
   it("pula vazios e aponta prev/next", () => {
     const items = [
       slot(0),
-      slot(1, { empty: true, name: "Slot 2 vazio", seed: "" }),
+      slot(1, { empty: true, name: "Slot 2 empty", seed: "" }),
       slot(2),
     ];
     expect(neighborSlots(items, items[0])).toEqual({

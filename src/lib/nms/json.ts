@@ -1,3 +1,5 @@
+import { errorKey } from "@/i18n/errors";
+
 export function stripTrailingNul(bytes: Uint8Array): Uint8Array {
   if (bytes.length > 0 && bytes[bytes.length - 1] === 0) {
     return bytes.subarray(0, bytes.length - 1);
@@ -24,7 +26,7 @@ export function latin1ToBytes(text: string): Uint8Array {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c > 255) {
-      throw new Error(`octet > 255 no índice ${i} — o JSON não é Latin-1`);
+      throw new Error(errorKey("jsonNotLatin1", { index: i }));
     }
     out[i] = c;
   }

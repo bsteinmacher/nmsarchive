@@ -1,5 +1,5 @@
 import { SCREENSHOT_FILE_RE } from "@/lib/validations";
-import archiveMessages from "../../messages/pt-BR/archive.json";
+import { errorKey } from "@/i18n/errors";
 
 export const SCREENSHOT_MAX_BYTES = 1_048_576;
 
@@ -43,17 +43,17 @@ export function detectScreenshotKind(bytes: Uint8Array): ScreenshotKind {
 
 export function assertStoredWebp(bytes: Uint8Array): void {
   if (bytes.byteLength === 0) {
-    throw new Error(archiveMessages.emptyImage);
+    throw new Error(errorKey("emptyImage"));
   }
   if (bytes.byteLength > SCREENSHOT_MAX_BYTES) {
-    throw new Error(archiveMessages.imageMax);
+    throw new Error(errorKey("imageMax"));
   }
   const kind = detectScreenshotKind(bytes);
   if (kind === "svg") {
-    throw new Error(archiveMessages.noSvg);
+    throw new Error(errorKey("noSvg"));
   }
   if (kind !== "webp") {
-    throw new Error(archiveMessages.sendWebp);
+    throw new Error(errorKey("sendWebp"));
   }
 }
 
@@ -64,7 +64,7 @@ export function screenshotFileName(id: string): string {
     : `${trimmed}.webp`;
   const base = withExt.split(/[/\\]/).pop() ?? "";
   if (!SCREENSHOT_FILE_RE.test(base)) {
-    throw new Error(archiveMessages.screenshotInvalid);
+    throw new Error(errorKey("screenshotInvalid"));
   }
   return base.toLowerCase();
 }

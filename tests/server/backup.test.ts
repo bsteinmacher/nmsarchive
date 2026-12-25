@@ -19,7 +19,7 @@ describe("backup sqlite", () => {
   });
 
   it("rejeita path traversal no nome do backup", () => {
-    expect(() => assertBackupFileName("../secret.db")).toThrow(/inválido/);
+    expect(() => assertBackupFileName("../secret.db")).toThrow(/backupNameInvalid/);
     expect(() => assertBackupFileName("nmsarchive-20260914-214503.db")).not.toThrow();
   });
 

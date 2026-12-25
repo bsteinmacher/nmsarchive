@@ -15,12 +15,12 @@ export const APPLY_OVERLAY_MODES = [
   {
     id: "model" as const,
     label: "Re-skin",
-    hint: "Marque o que vem do item. O resto fica neste slot.",
+    hint: "Mark what comes from the item. The rest stays in this slot.",
   },
   {
     id: "tech" as const,
-    label: "Trocar",
-    hint: "Slots e tecnologias da origem. Inventário fica vazio.",
+    label: "Swap",
+    hint: "Slots and technologies from the origin. Inventory stays empty.",
   },
 ] as const;
 
@@ -45,13 +45,13 @@ export const APPLY_PART_FIELDS: {
   label: string;
   freighterOnly?: boolean;
 }[] = [
-  { id: "name", label: "Nome" },
-  { id: "model", label: "Modelo" },
-  { id: "class", label: "Classe" },
+  { id: "name", label: "Name" },
+  { id: "model", label: "Model" },
+  { id: "class", label: "Class" },
   { id: "slots", label: "Slots" },
-  { id: "inventory", label: "Inventário" },
-  { id: "technologies", label: "Tecnologias" },
-  { id: "origin", label: "Sistema de origem", freighterOnly: true },
+  { id: "inventory", label: "Inventory" },
+  { id: "technologies", label: "Technologies" },
+  { id: "origin", label: "Origin system", freighterOnly: true },
 ];
 
 export function applyPartOptions(

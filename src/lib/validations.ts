@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATEGORIES } from "@/types/nms";
+import { errorKey } from "@/i18n/errors";
 
 export const SEED_RE = /^0x[0-9a-fA-F]+$/;
 export const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -13,24 +14,24 @@ export const categorySchema = z.enum(CATEGORIES);
 
 export const seedSchema = z
   .string()
-  .regex(SEED_RE, "Seed deve ser hex com prefixo 0x.");
+  .regex(SEED_RE, errorKey("seedInvalid"));
 
 export const sha256Schema = z
   .string()
-  .regex(SHA256_RE, "SHA-256 deve ser 64 hex minúsculos.");
+  .regex(SHA256_RE, errorKey("sha256Invalid"));
 
 export const tagLabelSchema = z
   .string()
   .trim()
-  .min(1, "Tag vazia.")
-  .max(TAG_LABEL_MAX, `Tag com no máximo ${TAG_LABEL_MAX} caracteres.`);
+  .min(1, errorKey("tagEmpty"))
+  .max(TAG_LABEL_MAX, errorKey("tagTooLong", { max: TAG_LABEL_MAX }));
 
 export const tagsSchema = z.array(tagLabelSchema).max(TAGS_MAX);
 
 export const descriptionSchema = z
   .string()
   .trim()
-  .min(1, "Título é obrigatório.")
+  .min(1, errorKey("titleRequired"))
   .max(DESCRIPTION_MAX);
 
 export const notesSchema = z.string().max(DESCRIPTION_MAX);
@@ -58,7 +59,7 @@ export const SCREENSHOT_FILE_RE =
 
 export const screenshotPathSchema = z
   .string()
-  .regex(SCREENSHOT_FILE_RE, "Screenshot inválido.");
+  .regex(SCREENSHOT_FILE_RE, errorKey("screenshotInvalid"));
 
 export const saveMetadataInputSchema = z.object({
   fileName: z.string().trim().min(1).max(260),
@@ -130,12 +131,12 @@ export const listLogsInputSchema = z.object({
 });
 
 export const restoreBackupInputSchema = z.object({
-  fileName: z.string().regex(BACKUP_NAME_RE, "Nome de backup inválido."),
+  fileName: z.string().regex(BACKUP_NAME_RE, errorKey("backupNameInvalid")),
 });
 
 export const restoreUploadInputSchema = z.object({
   bytes: z.instanceof(Uint8Array).refine((b) => b.byteLength > 0, {
-    message: "Arquivo .db vazio.",
+    message: errorKey("dbEmpty"),
   }),
   fileName: z.string().trim().min(1).max(260).optional(),
 });

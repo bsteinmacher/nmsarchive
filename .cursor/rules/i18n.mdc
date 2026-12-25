@@ -1,5 +1,5 @@
 ---
-description: Textos-fonte em inglês e catálogos do next-intl
+description: Catálogos next-intl, locales e termos do jogo
 globs:
   - src/i18n/**
   - messages/**
@@ -10,8 +10,14 @@ alwaysApply: false
 
 Código, chaves gravadas, tags automáticas e textos-fonte ficam em inglês. Tudo que a pessoa vê passa pelo next-intl. Não hardcodar português em componente.
 
-Hoje o único catálogo é `messages/pt-BR`, e `locales` em `src/i18n/locales.ts` é só `pt-BR`. Os próximos catálogos são en-US, espanhol e talvez russo. Não tratar um catálogo que ainda não existe como proibido.
+Locales: `pt-BR`, `en-US`, `es-419`. Fallback: `en-US`. Sem cookie, o idioma sai do `Accept-Language`: `pt*` → `pt-BR`, `es*` → `es-419`, o resto → `en-US`.
 
-Nomes de tipo de nave e de multi-tool continuam gravados em inglês. A tela mostra o rótulo traduzido. `gameTermLabel` é o mecanismo atual desses nomes. Tags (`Ship`, `Ice`, `Toxic Biome`) não passam por essa tradução.
+Só **NMS Archive** fica fixo. Personal Archive, All, Settings, Theme e Name passam pelo catálogo.
 
-Personal Archive, All, Settings e Theme são os textos-fonte em inglês desses controles. O nome visível de cada categoria sai do catálogo, no português oficial do jogo quando o locale é pt-BR.
+Nomes de tipo de nave, multi-tool, cargueira, fragata, raça e maravilha continuam gravados em inglês. A tela mostra o rótulo traduzido com `useGameTerm`. Tags (`Ship`, `Ice`, `Toxic Biome`) não passam por essa tradução.
+
+Fora de `src/i18n/`, ninguém importa `messages/**`. Erro de lib, store ou servidor é chave `errors.*`. A UI traduz com `useErrorText`.
+
+O seletor de idioma fica no rodapé da sidebar, abaixo do tema. Não volta para Settings.
+
+Nomes oficiais do cliente de cada idioma. Galáxias, Gek, Korvax e Vy'keen ficam como no jogo. Não copiar arquivos de localização do jogo para o repositório.

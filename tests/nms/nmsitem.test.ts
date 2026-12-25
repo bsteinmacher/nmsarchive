@@ -45,7 +45,7 @@ describe(".nmsitem", () => {
   });
 
   it("rejeita JSON sem envelope", () => {
-    expect(() => parseNmsItem('{"name":"x"}')).toThrow(/formato/);
+    expect(() => parseNmsItem('{"name":"x"}')).toThrow(/nmsitemBadSchema/);
   });
 
   it("aceita payload composto kind=ship sem subir nmsitem", () => {

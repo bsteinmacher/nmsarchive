@@ -1,4 +1,4 @@
-import saveMessages from "../../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import { identifySaveFile } from "@/lib/nms/save-files";
 
 export type FsPermission = "granted" | "denied" | "prompt";
@@ -67,7 +67,7 @@ export function folderNameFromFiles(
     const parts = relativeParts(file);
     if (parts.length >= 2 && parts[0]) return parts[0];
   }
-  return "Pasta escolhida";
+  return "Chosen folder";
 }
 
 export function pickSaveFolderFiles(): Promise<File[] | null> {
@@ -98,10 +98,10 @@ export function isPickerAbort(err: unknown): boolean {
 
 export function fsErrorMessage(err: unknown): string {
   if (err instanceof DOMException && err.name === "NotAllowedError") {
-    return saveMessages.folderBlocked;
+    return errorKey("folderBlocked");
   }
   if (err instanceof Error && err.message) return err.message;
-  return saveMessages.folderFailed;
+  return errorKey("folderFailed");
 }
 
 export async function pickDirectory(options: {
@@ -111,7 +111,7 @@ export async function pickDirectory(options: {
 }): Promise<FsDirectoryHandle | null> {
   const picker = window.showDirectoryPicker;
   if (!picker) {
-    throw new Error(saveMessages.folderUnsupported);
+    throw new Error(errorKey("folderUnsupported"));
   }
   try {
     return await picker({

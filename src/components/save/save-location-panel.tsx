@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMediumDateTime, useShortDateTime } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useGameTerm } from "@/i18n/use-game-term";
 import { FolderOpen, RefreshCw, Save, X } from "lucide-react";
 import { toast } from "sonner";
 import { CollapsibleCard } from "@/components/layout/collapsible-card";
@@ -29,16 +31,20 @@ import { useSaveSession } from "@/stores/save-session";
 const selectClass =
   "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
 
-async function run(action: () => Promise<void>) {
+async function run(
+  action: () => Promise<void>,
+  errorText: (err: unknown, fallback?: string) => string,
+) {
   try {
     await action();
   } catch (err) {
-    toast.error(fsErrorMessage(err));
+    toast.error(errorText(fsErrorMessage(err)));
   }
 }
 
 function UnselectedFolder() {
   const t = useTranslations("save");
+  const errorText = useErrorText();
   const selectLocalFolder = useSaveLocation((s) => s.selectLocalFolder);
   const [customPath, setCustomPath] = useState("");
   const [picking, setPicking] = useState(false);
@@ -63,14 +69,14 @@ function UnselectedFolder() {
         event.preventDefault();
         const next = customPath.trim();
         if (!next) return;
-        void run(() => selectLocalFolder(next));
+        void run(() => selectLocalFolder(next), errorText);
       }}
     >
       <Button
         type="button"
         className="justify-self-start"
         disabled={picking}
-        onClick={() => void run(chooseFromDialog)}
+        onClick={() => void run(chooseFromDialog, errorText)}
       >
         <FolderOpen />
         {picking ? t("choosing") : t("chooseFolder")}
@@ -100,6 +106,8 @@ export function SaveLocationPanel({
 }) {
   const t = useTranslations("save");
   const common = useTranslations("common");
+  const errorText = useErrorText();
+  const gameTerm = useGameTerm();
   const formatModified = useMediumDateTime();
   const formatShort = useShortDateTime();
   const reportCopy = useSaveReportCopy();
@@ -146,9 +154,10 @@ export function SaveLocationPanel({
 
   function modeOf(name: string) {
     if (origin === "directory" && summary && name === boundName && !diskStale) {
-      return summary.gameModeLabel;
+      return gameTerm(summary.gameModeLabel);
     }
-    return summaries[name]?.gameModeLabel;
+    const mode = summaries[name]?.gameModeLabel;
+    return mode ? gameTerm(mode) : mode;
   }
 
   function slotLabel(slot: SaveSlot) {
@@ -189,7 +198,7 @@ export function SaveLocationPanel({
           <div className="flex flex-wrap items-center gap-3">
             <Button
               type="button"
-              onClick={() => void run(() => resumeSaveFolder())}
+              onClick={() => void run(() => resumeSaveFolder(), errorText)}
             >
               <FolderOpen />
               {t("continueWith", { name: saveFolderName })}
@@ -206,12 +215,15 @@ export function SaveLocationPanel({
                     value={saveFolderPath ?? ""}
                     disabled={busy}
                     onChange={(event) => {
-                      void run(() => selectLocalFolder(event.target.value));
+                      void run(() => selectLocalFolder(event.target.value), errorText);
                     }}
                   >
                     {localFolders.map((folder) => (
                       <option key={folder.path} value={folder.path}>
-                        {folder.storage} · {folder.name}
+                        {folder.storage === "Pasta"
+                          ? common("folderStorage")
+                          : folder.storage}{" "}
+                        · {folder.name}
                       </option>
                     ))}
                   </select>
@@ -219,7 +231,11 @@ export function SaveLocationPanel({
               ) : null}
               <div className="grid gap-1">
                 <p className="text-xs text-muted-foreground">{t("origin")}</p>
-                <p className="text-sm">{storageFromFolderName(saveFolderName)}</p>
+                <p className="text-sm">
+                  {storageFromFolderName(saveFolderName) === "Pasta"
+                    ? common("folderStorage")
+                    : storageFromFolderName(saveFolderName)}
+                </p>
               </div>
               <div className="grid gap-1">
                 <p className="text-xs text-muted-foreground">{t("folder")}</p>
@@ -237,7 +253,7 @@ export function SaveLocationPanel({
                     className="shrink-0 rounded-full"
                     aria-label={t("removeFolder")}
                     disabled={busy}
-                    onClick={() => void run(() => clearLocalFolder())}
+                    onClick={() => void run(() => clearLocalFolder(), errorText)}
                   >
                     <X />
                   </Button>
@@ -250,7 +266,7 @@ export function SaveLocationPanel({
                   value={slotNumber != null ? String(slotNumber) : ""}
                   disabled={busy || slots.length === 0}
                   onChange={(event) => {
-                    void run(() => selectSlot(Number(event.target.value)));
+                    void run(() => selectSlot(Number(event.target.value)), errorText);
                   }}
                 >
                   {slots.length === 0 ? <option value="">{common("none")}</option> : null}
@@ -268,7 +284,7 @@ export function SaveLocationPanel({
                   value={selectedName ?? ""}
                   disabled={busy || files.length === 0}
                   onChange={(event) => {
-                    void run(() => selectFile(event.target.value));
+                    void run(() => selectFile(event.target.value), errorText);
                   }}
                 >
                   {files.length === 0 ? <option value="">{common("none")}</option> : null}
@@ -317,7 +333,7 @@ export function SaveLocationPanel({
                 type="button"
                 variant="outline"
                 disabled={busy || !selectedName}
-                onClick={() => void run(() => reloadFromDisk())}
+                onClick={() => void run(() => reloadFromDisk(), errorText)}
               >
                 <RefreshCw />
                 {t("reload")}
@@ -326,7 +342,7 @@ export function SaveLocationPanel({
                 <Button
                   type="button"
                   disabled={busy}
-                  onClick={() => void run(() => onSave(false))}
+                  onClick={() => void run(() => onSave(false), errorText)}
                 >
                   <Save />
                   {writing ? common("saving") : t("saveHere")}
@@ -337,7 +353,7 @@ export function SaveLocationPanel({
                   disabled={busy || !selectedName}
                   onClick={() => {
                     if (!selectedName) return;
-                    void run(() => selectFile(selectedName));
+                    void run(() => selectFile(selectedName), errorText);
                   }}
                 >
                   <FolderOpen />
@@ -349,7 +365,7 @@ export function SaveLocationPanel({
         )}
 
         {locationError ? (
-          <p className="text-sm text-destructive">{locationError}</p>
+          <p className="text-sm text-destructive">{errorText(locationError)}</p>
         ) : null}
     </CollapsibleCard>
 
@@ -366,7 +382,7 @@ export function SaveLocationPanel({
             <Button
               onClick={() => {
                 setConfirmStale(false);
-                void run(() => onSave(true));
+                void run(() => onSave(true), errorText);
               }}
             >
               {t("overwrite")}
@@ -380,6 +396,7 @@ export function SaveLocationPanel({
 
 export function SaveFolderSettings() {
   const t = useTranslations("save");
+  const errorText = useErrorText();
   const hydrated = useSaveLocation((s) => s.hydrated);
   const saveFolderPath = useSaveLocation((s) => s.saveFolderPath);
   const backupFolderName = useSaveLocation((s) => s.backupFolderName);
@@ -406,7 +423,7 @@ export function SaveFolderSettings() {
               size="icon-xs"
               className="shrink-0 rounded-full"
               aria-label={t("removeFolder")}
-              onClick={() => void run(() => clearLocalFolder())}
+              onClick={() => void run(() => clearLocalFolder(), errorText)}
             >
               <X />
             </Button>
