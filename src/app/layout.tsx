@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { getLocale, getMessages, getTimeZone, getTranslations } from "next-intl/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { AppProviders } from "@/components/providers";
 import "./globals.css";
@@ -26,6 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const timeZone = await getTimeZone();
 
   return (
     <html
@@ -34,7 +35,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`h-full ${geistSans.variable} ${geistMono.variable}`}
     >
       <body className="min-h-full font-sans antialiased">
-        <AppProviders locale={locale} messages={messages}>
+        <AppProviders locale={locale} messages={messages} timeZone={timeZone}>
           <AppShell>{children}</AppShell>
         </AppProviders>
       </body>
