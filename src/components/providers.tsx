@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink } from "@trpc/client";
 import { NextIntlClientProvider, type AbstractIntlMessages } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import superjson from "superjson";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -26,17 +26,15 @@ function getQueryClient() {
 export function AppProviders({
   locale,
   messages,
+  timeZone,
   children,
 }: {
   locale: string;
   messages: AbstractIntlMessages;
+  timeZone: string;
   children: React.ReactNode;
 }) {
   const [queryClient] = useState(getQueryClient);
-  const [timeZone, setTimeZone] = useState("America/Sao_Paulo");
-  useEffect(() => {
-    setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  }, []);
   const [trpcClient] = useState(() =>
     trpc.createClient({
       links: [

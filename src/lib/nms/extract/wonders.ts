@@ -1,7 +1,7 @@
 import { getPlayerState, type SaveContext } from "../player";
 import { asArray, asRecord, asString, normalizeSeed } from "../value";
 import { clonePlayer } from "./array";
-import { displayId, nestedEnum } from "./names";
+import { nestedEnum } from "./names";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
 
 export type WonderPayload = {

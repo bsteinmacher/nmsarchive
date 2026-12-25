@@ -20,7 +20,6 @@ import { reportSaveInPlace, useSaveReportCopy } from "@/components/save/save-in-
 import {
   newestSave,
   storageFromFolderName,
-  type SaveFileEntry,
   type SaveSlot,
 } from "@/lib/nms/save-files";
 import { entryFor, useSaveLocation } from "@/stores/save-location";
