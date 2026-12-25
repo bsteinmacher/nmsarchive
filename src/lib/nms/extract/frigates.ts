@@ -4,6 +4,7 @@ import { asArray, asRecord, asString, normalizeSeed } from "../value";
 import { clonePlayer, replaceAtIndex } from "./array";
 import { nestedEnum } from "./names";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 /** Teto da frota no jogo. O JSON não pré-aloca 30 vazios — só as fragatas existentes. */
 export const FLEET_FRIGATE_LIMIT = 30;
@@ -56,7 +57,7 @@ export function listFrigates(
       return {
         category: "frigate",
         index,
-        name: `Slot ${index + 1} vazio`,
+        name: `Slot ${index + 1} empty`,
         seed: "",
         className: "",
         itemType: "",
@@ -109,7 +110,7 @@ export function insertFrigate(
   if (filled >= FLEET_FRIGATE_LIMIT) {
     return {
       ok: false,
-      error: `Este save já tem ${FLEET_FRIGATE_LIMIT} fragatas. Exclua uma no save ou no jogo antes de aplicar outra.`,
+      error: errorKey("frigateLimit", { limit: FLEET_FRIGATE_LIMIT }),
     };
   }
   const emptyIndex = arr.findIndex(isEmptyFrigateSlot);
@@ -173,10 +174,10 @@ export function clearFrigate(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.FleetFrigates);
   if (!arr) {
-    return { ok: false, error: "Nenhuma fragata neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "FleetFrigates" }) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   arr.splice(index, 1);
   return { ok: true, json: cloned.json, index };
@@ -208,5 +209,5 @@ export const frigatesAdapter: CategoryAdapter = {
   },
   seedFromPayload: frigateSeedFromPayload,
   missingMessage:
-    "Nenhuma fragata neste save.",
+    errorKey("arrayMissing", { arrayKey: "FleetFrigates" }),
 };

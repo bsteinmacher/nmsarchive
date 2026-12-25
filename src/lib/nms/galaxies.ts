@@ -1,5 +1,4 @@
-import commonMessages from "../../../messages/pt-BR/common.json";
-import archiveMessages from "../../../messages/pt-BR/archive.json";
+import { errorKey } from "@/i18n/errors";
 
 /**
  * RealityIndex 0–255 no JSON / .nmsitem / Prisma; a UI mostra 1–256.
@@ -278,13 +277,13 @@ export function formatGalaxy(index: number): string {
   const name = galaxyName(index);
   return name
     ? `${display} · ${name}`
-    : archiveMessages.galaxyFallback.replace("{display}", String(display));
+    : `Galaxy ${display}`;
 }
 
 /** Converte o número que o jogador vê (1–256) para RealityIndex (0–255). */
 export function parseGalaxyDisplay(display: number): number {
   if (!Number.isInteger(display) || display < 1 || display > 256) {
-    throw new Error(commonMessages.galaxyUiRange);
+    throw new Error(errorKey("galaxyUiRange"));
   }
   return display - 1;
 }

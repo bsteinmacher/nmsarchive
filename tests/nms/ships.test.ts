@@ -52,7 +52,7 @@ describe("extract/insert ships", () => {
     });
     expect(ships[1]).toMatchObject({
       index: 1,
-      name: "Slot 2 vazio",
+      name: "Slot 2 empty",
       empty: true,
     });
     expect(listFilledShips(saveWithSlots([filled, emptySlot]))).toHaveLength(1);
@@ -72,7 +72,7 @@ describe("extract/insert ships", () => {
 
     const full = insertShip(saveWithSlots([filled, filled]), filled);
     expect(full.ok).toBe(false);
-    if (!full.ok) expect(full.error).toMatch(/slot vazio/i);
+    if (!full.ok) expect(full.error).toMatch(/noEmptyShip/);
   });
 
   it("empacota ownership + visual na listagem e lê seed nos dois formatos", () => {

@@ -1,0 +1,106 @@
+{
+  "shipType": {
+    "Fighter": "Caça",
+    "Hauler": "Transportadora",
+    "Explorer": "Exploradora",
+    "Shuttle": "Ônibus espacial",
+    "Exotic": "Exótica",
+    "Solar": "Solar",
+    "Living Ship": "Nave viva",
+    "Interceptor": "Interceptadora",
+    "Corvette": "Corveta",
+    "Squid": "Lula"
+  },
+  "multitoolType": {
+    "Pistol": "Pistola",
+    "Rifle": "Rifle",
+    "Experimental": "Experimental",
+    "Alien": "Alienígena",
+    "Exotic / Royal": "Exótica / Real",
+    "Sentinel": "Sentinela",
+    "Atlantid": "Atlântida",
+    "Voltaic Staff": "Cajado voltaico",
+    "Multi-tool": "Multi-ferramenta"
+  },
+  "freighterType": {
+    "Pirate": "Pirata",
+    "Capital": "Capital",
+    "Freighter": "Cargueira"
+  },
+  "frigateClass": {
+    "Combat": "Combate",
+    "Exploration": "Exploração",
+    "Mining": "Mineração",
+    "Diplomacy": "Diplomacia",
+    "Support": "Apoio",
+    "Normandy": "Normandia",
+    "Leviathan": "Leviatã",
+    "Organic": "Orgânica",
+    "Pirate": "Pirata",
+    "Ghost": "Fantasma",
+    "DeepSpace": "Leviatã",
+    "DeepSpaceCommon": "Orgânica",
+    "GhostShip": "Fantasma"
+  },
+  "race": {
+    "Gek": "Gek",
+    "Korvax": "Korvax",
+    "Vy'keen": "Vy'keen",
+    "Traveller": "Viajante",
+    "Autophage": "Autófago"
+  },
+  "wonderType": {
+    "Creature": "Criatura",
+    "Flora": "Flora",
+    "Mineral": "Mineral",
+    "Planet": "Planeta",
+    "Treasure": "Tesouro",
+    "Weird": "Estranho"
+  },
+  "applyPart": {
+    "name": "Nome",
+    "model": "Modelo",
+    "class": "Classe",
+    "slots": "Slots",
+    "inventory": "Inventário",
+    "technologies": "Tecnologias",
+    "origin": "Sistema de origem"
+  },
+  "companionStat": {
+    "atk": "Atk",
+    "agi": "Agi",
+    "hp": "HP"
+  },
+  "currency": {
+    "Units": "Unidades",
+    "Nanites": "Nanitas",
+    "Quicksilver": "Mercúrio"
+  },
+  "galaxy": {},
+  "baseType": {
+    "Planet": "Planeta",
+    "Ship": "Nave",
+    "Freighter": "Cargueira",
+    "Deep Space": "Espaço profundo",
+    "Space Station": "Estação espacial",
+    "Cargueira": "Cargueira"
+  },
+  "pilotRank": {
+    "Rookie": "Recruta",
+    "Intermediate": "Intermediário",
+    "Veteran": "Veterano",
+    "Ace": "Ás"
+  },
+  "gameMode": {
+    "Unspecified": "Não especificado",
+    "Normal": "Normal",
+    "Creative": "Criativo",
+    "Relaxed": "Relaxado",
+    "Survival": "Sobrevivência",
+    "Permadeath": "Morte permanente",
+    "Seasonal": "Sazonal"
+  },
+  "exosuitType": {
+    "layout": "Layout"
+  }
+}

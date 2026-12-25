@@ -26,7 +26,7 @@ describe("galaxies", () => {
   });
 
   it("rejeita display fora de 1–256", () => {
-    expect(() => parseGalaxyDisplay(0)).toThrow(/1–256/);
-    expect(() => parseGalaxyDisplay(257)).toThrow(/1–256/);
+    expect(() => parseGalaxyDisplay(0)).toThrow(/galaxyUiRange/);
+    expect(() => parseGalaxyDisplay(257)).toThrow(/galaxyUiRange/);
   });
 });

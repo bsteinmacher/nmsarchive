@@ -5,12 +5,13 @@ import {
   readSaveFile,
   writeSelectedSave,
 } from "@/server/game-folder";
+import { errorKey } from "@/i18n/errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function denied() {
-  return Response.json({ error: "Só neste computador." }, { status: 403 });
+  return Response.json({ error: errorKey("localOnly") }, { status: 403 });
 }
 
 function failure(err: unknown) {
@@ -20,7 +21,7 @@ function failure(err: unknown) {
       { status: err.status },
     );
   }
-  const message = err instanceof Error ? err.message : "Não deu para gravar o save.";
+  const message = err instanceof Error ? err.message : errorKey("folderWriteFailed");
   return Response.json({ error: message }, { status: 500 });
 }
 
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
   const expected =
     expectedRaw == null || expectedRaw === "" ? null : Number(expectedRaw);
   if (expected != null && !Number.isFinite(expected)) {
-    return Response.json({ error: "Data do arquivo inválida." }, { status: 400 });
+    return Response.json({ error: errorKey("invalidFileDate") }, { status: 400 });
   }
   try {
     const bytes = new Uint8Array(await req.arrayBuffer());

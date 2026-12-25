@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { useIntegerFormat } from "@/i18n/format";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -53,6 +54,7 @@ export function CurrencyEditDialog({
   onClose: () => void;
 }) {
   const t = useTranslations("save");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const formatInteger = useIntegerFormat();
   const summary = useSaveSession((s) => s.summary);
@@ -91,7 +93,7 @@ export function CurrencyEditDialog({
       toast.success(t("currencySaved", { label }));
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failWrite"));
+      toast.error(errorText(err, common("failWrite")));
     }
   }
 

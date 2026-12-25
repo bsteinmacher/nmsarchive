@@ -10,6 +10,7 @@ import type {
   InsertResult,
   WriteResult,
 } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 export function isEmptyCompanionSlot(slot: unknown): boolean {
   const rec = asRecord(slot);
@@ -156,14 +157,14 @@ export function reorderCompanions(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const pets = asArray(cloned.player.Pets);
   if (!pets) {
-    return { ok: false, error: "Nenhum companheiro neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "Pets" }) };
   }
   try {
     cloned.player.Pets = reorderSlots(pets, from, to);
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Não foi possível reordenar.",
+      error: err instanceof Error ? err.message : errorKey("reorderFailed"),
     };
   }
   const length = pets.length;
@@ -189,7 +190,7 @@ export function reorderCompanions(
 }
 
 const EMPTY_PET =
-  "Não há slot vazio de companheiro.";
+  errorKey("noEmptyCompanion");
 
 export function insertCompanion(
   json: unknown,
@@ -245,5 +246,5 @@ export const companionsAdapter: CategoryAdapter = {
   },
   seedFromPayload: companionSeedFromPayload,
   missingMessage:
-    "Nenhum companheiro neste save.",
+    errorKey("arrayMissing", { arrayKey: "Pets" }),
 };

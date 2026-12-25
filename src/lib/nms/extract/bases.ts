@@ -9,6 +9,7 @@ import {
 } from "./array";
 import { biomeLabel, nestedEnum } from "./names";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 export const FREIGHTER_BASE_TYPE = "FreighterBase";
 export const FREIGHTER_BASE_LABEL = "Freighter";
@@ -37,10 +38,10 @@ const BASE_COLUMNS = [
 ] as const;
 
 const EMPTY_BASE =
-  "Não há slot vazio de base.";
+  errorKey("noEmptyBase");
 
 const MISSING_BASES =
-  "Nenhuma base neste save.";
+  errorKey("arrayMissing", { arrayKey: "PersistentPlayerBases" });
 
 export function basePersistentType(slot: unknown): string {
   return nestedEnum(asRecord(slot)?.BaseType, "PersistentBaseTypes");
@@ -161,13 +162,13 @@ export function listPersistentBases(
     const empty = isEmptyBaseSlot(slot);
     const rawName = asString(rec.Name)?.trim();
     const name = empty
-      ? `Slot ${index + 1} vazio`
+      ? `Slot ${index + 1} empty`
       : rawName && rawName !== "Default"
         ? rawName
         : fallbackName(typeKey, index, itemType);
     const warning =
       objects.length >= 50
-        ? `O .nmsitem desta base é grande (${objects.length} objetos).`
+        ? errorKey("baseLarge", { count: objects.length })
         : undefined;
     if (typeKey) typeN[typeKey] = (typeN[typeKey] ?? 0) + 1;
     return {
@@ -256,14 +257,13 @@ function insertBaseOfType(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.PersistentPlayerBases);
   if (!arr) {
-    return { ok: false, error: "Nenhuma base neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "PersistentPlayerBases" }) };
   }
   const payloadType = basePersistentType(payload);
   if (payloadType !== type) {
-    const label = BASE_TYPE_LABELS[type] ?? type;
     return {
       ok: false,
-      error: `Este item não é uma base ${label}.`,
+      error: errorKey("baseTypeMismatch"),
     };
   }
   const filled = arr.filter(
@@ -273,7 +273,7 @@ function insertBaseOfType(
   if (limit != null && filled >= limit) {
     return {
       ok: false,
-      error: `Este save já tem ${limit} estações espaciais.`,
+      error: errorKey("stationLimit", { limit }),
     };
   }
   const emptyIndex = arr.findIndex(
@@ -307,10 +307,10 @@ export function clearPersistentBase(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player.PersistentPlayerBases);
   if (!arr) {
-    return { ok: false, error: "Nenhuma base neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "PersistentPlayerBases" }) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   const rec = asRecord(arr[index]) ?? {};
   const typeNested = rec.BaseType;

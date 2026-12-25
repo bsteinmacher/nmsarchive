@@ -1,0 +1,42 @@
+{
+  "archiveGroup": "Archivo personal",
+  "openSaveGroup": "Guardado abierto",
+  "dashboard": "Panel",
+  "settings": "Ajustes",
+  "header": "Archivo personal",
+  "categories": {
+    "ship": {
+      "label": "Naves"
+    },
+    "multitool": {
+      "label": "Multi-herramientas"
+    },
+    "freighter": {
+      "label": "Cargueros"
+    },
+    "frigate": {
+      "label": "Fragatas"
+    },
+    "squadron": {
+      "label": "Escuadrón"
+    },
+    "companion": {
+      "label": "Compañeros"
+    },
+    "wonder": {
+      "label": "Maravillas"
+    },
+    "exosuit": {
+      "label": "Exotraje"
+    },
+    "base": {
+      "label": "Bases"
+    },
+    "deepspace": {
+      "label": "Bases en el espacio profundo"
+    },
+    "spacestation": {
+      "label": "Estaciones espaciales"
+    }
+  }
+}

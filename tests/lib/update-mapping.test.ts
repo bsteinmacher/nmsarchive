@@ -52,6 +52,6 @@ describe("downloadMappingJson", () => {
         "/tmp/unused.json",
         async () => new Response(JSON.stringify({ libMBIN_version: "x" }), { status: 200 }),
       ),
-    ).rejects.toThrow(/incompleto/);
+    ).rejects.toThrow(/mappingNoArray/);
   });
 });

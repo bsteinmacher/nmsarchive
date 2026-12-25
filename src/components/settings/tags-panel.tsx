@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { CollapsibleCard } from "@/components/layout/collapsible-card";
@@ -35,12 +36,9 @@ type TagRow = {
   itemCount: number;
 };
 
-function errorMessage(err: unknown, fallback: string) {
-  return err instanceof Error ? err.message : fallback;
-}
-
 export function TagsPanel() {
   const t = useTranslations("settings");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const utils = trpc.useUtils();
   const tags = trpc.items.listAllTags.useQuery();
@@ -76,7 +74,7 @@ export function TagsPanel() {
   async function onCreate() {
     const parsed = tagLabelSchema.safeParse(draft);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? t("invalidTag"));
+      toast.error(errorText(parsed.error.issues[0]?.message ?? t("invalidTag")));
       return;
     }
     try {
@@ -85,7 +83,7 @@ export function TagsPanel() {
       toast.success(t("tagCreated", { label: parsed.data }));
       await refreshTags();
     } catch (err) {
-      toast.error(errorMessage(err, t("tagCreateFailed")));
+      toast.error(errorText(err, t("tagCreateFailed")));
     }
   }
 
@@ -97,7 +95,7 @@ export function TagsPanel() {
   async function saveEdit(row: TagRow) {
     const parsed = tagLabelSchema.safeParse(editLabel);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? t("invalidTag"));
+      toast.error(errorText(parsed.error.issues[0]?.message ?? t("invalidTag")));
       return;
     }
     if (parsed.data === row.label) {
@@ -110,7 +108,7 @@ export function TagsPanel() {
       toast.success(t("tagUpdated", { label: parsed.data }));
       await refreshTags();
     } catch (err) {
-      toast.error(errorMessage(err, t("tagUpdateFailed")));
+      toast.error(errorText(err, t("tagUpdateFailed")));
     }
   }
 
@@ -123,7 +121,7 @@ export function TagsPanel() {
       if (editingId === pendingDelete.id) setEditingId(null);
       await refreshTags();
     } catch (err) {
-      toast.error(errorMessage(err, t("tagDeleteFailed")));
+      toast.error(errorText(err, t("tagDeleteFailed")));
     }
   }
 

@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import saveMessages from "../../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import path from "node:path";
 import {
   MAPPING_URL,
@@ -18,7 +18,7 @@ async function fetchRemoteMapping(
 ): Promise<{ json: unknown; parsed: MappingFile }> {
   const res = await fetchImpl(MAPPING_URL, { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(saveMessages.mappingDownload.replace("{status}", String(res.status)));
+    throw new Error(errorKey("mappingDownload", { status: res.status }));
   }
   const json: unknown = await res.json();
   return { json, parsed: parseMappingFile(json) };

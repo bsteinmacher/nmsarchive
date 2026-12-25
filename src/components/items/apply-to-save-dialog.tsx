@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { gameTermLabel } from "@/i18n/game-terms";
+import { useGameTerm } from "@/i18n/use-game-term";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useSlotLabel } from "@/i18n/use-slot-label";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,10 +53,12 @@ function slotCaption(
   slot: ExtractedSlot,
   emptyLabel: string,
   classLabel: (value: string) => string,
+  gameTerm: (value: string) => string,
+  slotLabel: (label: string | undefined, index: number) => string,
 ): string {
-  const label = slot.slotLabel ?? String(slot.index + 1);
+  const label = slotLabel(slot.slotLabel, slot.index);
   const type = [
-    slot.itemType ? gameTermLabel(slot.itemType) : "",
+    slot.itemType ? gameTerm(slot.itemType) : "",
     slot.className ? classLabel(slot.className) : "",
   ]
     .filter(Boolean)
@@ -86,9 +90,18 @@ export function ApplyToSaveDialog({
   onApplied?: (index: number) => void;
 }) {
   const t = useTranslations("archive");
+  const errorText = useErrorText();
   const common = useTranslations("common");
+  const gameTerm = useGameTerm();
+  const slotLabel = useSlotLabel();
   const caption = (slot: ExtractedSlot) =>
-    slotCaption(slot, t("emptySlot"), (value) => common("classValue", { value }));
+    slotCaption(
+      slot,
+      t("emptySlot"),
+      (value) => common("classValue", { value }),
+      gameTerm,
+      slotLabel,
+    );
   const importItem = useSaveSession((s) => s.importItem);
   const sessionItems = useSaveSession((s) => s.items);
   const formKey = open
@@ -232,7 +245,7 @@ export function ApplyToSaveDialog({
       onOpenChange(false);
       onApplied?.(index);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failApply"));
+      toast.error(errorText(err, common("failApply")));
     } finally {
       setPending(false);
     }
@@ -282,7 +295,7 @@ export function ApplyToSaveDialog({
               list.isLoading ? (
                 <p className="text-sm text-muted-foreground">{common("loadingArchive")}</p>
               ) : list.error ? (
-                <p className="text-sm text-destructive">{list.error.message}</p>
+                <p className="text-sm text-destructive">{errorText(list.error.message)}</p>
               ) : list.data && list.data.items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {t("noneInCategory")}
@@ -292,7 +305,7 @@ export function ApplyToSaveDialog({
                   <p className="text-sm font-medium">{t("fromArchive")}</p>
                   {list.data?.items.map((archived) => {
                     const bits = [
-                      archived.shipType ? gameTermLabel(archived.shipType) : "",
+                      archived.shipType ? gameTerm(archived.shipType) : "",
                       archived.className
                         ? common("classValue", { value: archived.className })
                         : "",
@@ -487,8 +500,8 @@ export function ApplyToSaveDialog({
             {typeChanges && overlaySlot ? (
               <p className="text-sm">
                 {t("typeBecomes", {
-                  dest: gameTermLabel(destType),
-                  source: gameTermLabel(sourceType),
+                  dest: gameTerm(destType),
+                  source: gameTerm(sourceType),
                 })}
                 {draft.depth === "model" ? t("techMayNotFit") : t("slotsFromOrigin")}
               </p>

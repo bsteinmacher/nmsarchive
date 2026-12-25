@@ -3,6 +3,8 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useGameTerm } from "@/i18n/use-game-term";
 import { toast } from "sonner";
 import {
   autoTagsFromArchived,
@@ -55,6 +57,8 @@ export function ItemDetailDialog({
 }) {
   const t = useTranslations("archive");
   const common = useTranslations("common");
+  const errorText = useErrorText();
+  const gameTerm = useGameTerm();
   const router = useRouter();
   const utils = trpc.useUtils();
   const query = trpc.items.get.useQuery(
@@ -222,7 +226,7 @@ export function ItemDetailDialog({
       setError(null);
       setEditing(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failUpdate"));
+      toast.error(errorText(err, common("failUpdate")));
     }
   }
 
@@ -238,7 +242,7 @@ export function ItemDetailDialog({
       toast.success(t("leftArchive", { name: item.name }));
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failDelete"));
+      toast.error(errorText(err, common("failDelete")));
     }
   }
 
@@ -252,7 +256,7 @@ export function ItemDetailDialog({
     ? [
         ...item.tags.map((tag) => tag.label),
         ...(item.category === "squadron" && item.extra?.race
-          ? [item.extra.race]
+          ? [gameTerm(item.extra.race)]
           : []),
         ...(item.category === "squadron" &&
         item.metadata.extra?.unlocked === "false"
@@ -285,7 +289,7 @@ export function ItemDetailDialog({
             {query.isLoading ? (
               <p className="text-sm text-muted-foreground">{common("loadingItem")}</p>
             ) : query.error ? (
-              <p className="text-sm text-destructive">{query.error.message}</p>
+              <p className="text-sm text-destructive">{errorText(query.error.message)}</p>
             ) : item ? (
               <form
                 className="grid gap-4"

@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { useCategoryCopy } from "@/i18n/format";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,7 @@ export function ArchiveItemDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations("archive");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const categories = useCategoryCopy();
   const summary = useSaveSession((s) => s.summary);
@@ -167,11 +169,11 @@ export function ArchiveItemDialog({
         utils.items.listTags.invalidate(),
         utils.logs.list.invalidate(),
       ]);
-      toast.success(`${item.name} foi para o arquivo pessoal.`);
+      toast.success(common("archivedNamed", { name: item.name }));
       reset();
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failArchive"));
+      toast.error(errorText(err, common("failArchive")));
     }
   }
 
@@ -202,7 +204,7 @@ export function ArchiveItemDialog({
         <DialogBody className="grid gap-4">
           {item?.warning ? (
             <p className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-              {item.warning}
+              {errorText(item.warning)}
             </p>
           ) : null}
           {item && isFreighterBaseSlot(item) ? (

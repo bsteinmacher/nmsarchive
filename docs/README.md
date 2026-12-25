@@ -10,6 +10,7 @@ Comece por aqui. Código e testes vencem estas páginas. Regras do agente ficam 
 | Como o `.hg` é lido e gravado | [save-format.md](./save-format.md) |
 | O arquivo `.nmsitem` | [nmsitem.md](./nmsitem.md) |
 | O que já foi decidido | [decisions.md](./decisions.md) |
+| Idiomas, catálogos e fases de i18n | [i18n.md](./i18n.md) |
 | O que já foi feito e o que fica de fora | [roadmap.md](./roadmap.md) |
 | O que pode quebrar num patch | [risks.md](./risks.md) |
 

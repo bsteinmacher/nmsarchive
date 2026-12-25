@@ -1,5 +1,6 @@
 import { formatGalaxy } from "./galaxies";
 import { asArray, asNumber, asRecord, asString } from "./value";
+import { errorKey } from "@/i18n/errors";
 
 export const GAME_MODES: Record<number, string> = {
   0: "Unspecified",
@@ -70,8 +71,8 @@ export function initialSaveContext(json: unknown): SaveContext {
 
 export function missingPlayerMessage(context: SaveContext = "main"): string {
   return context === "expedition"
-    ? "Esta expedição não tem dados de jogador."
-    : "Este save não tem dados de jogador.";
+    ? errorKey("missingPlayerExpedition")
+    : errorKey("missingPlayer");
 }
 
 export function summarizePlayer(
@@ -99,7 +100,7 @@ export function summarizePlayer(
     platform: asString(root.Platform) ?? "",
     gameVersion: asNumber(root.Version) ?? 0,
     gameMode,
-    gameModeLabel: GAME_MODES[gameMode] ?? `modo ${gameMode}`,
+    gameModeLabel: GAME_MODES[gameMode] ?? String(gameMode),
     galaxy,
     galaxyLabel: formatGalaxy(galaxy),
     playTimeSec: asNumber(common.TotalPlayTime) ?? asNumber(player.TimeAlive) ?? 0,

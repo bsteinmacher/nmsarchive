@@ -22,7 +22,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             return;
     }
   } catch (err) {
-    const error = err instanceof Error ? err.message : "Falha no worker do save";
+    const error = err instanceof Error ? err.message : "errors.failReadSave";
     const response: WorkerResponse = { id: msg.id, type: "error", error };
     self.postMessage(response);
   }

@@ -1,4 +1,5 @@
 import { readScreenshot } from "@/server/screenshots";
+import { errorKey } from "@/i18n/errors";
 
 export const runtime = "nodejs";
 
@@ -16,6 +17,6 @@ export async function GET(
       },
     });
   } catch {
-    return Response.json({ error: "Screenshot não encontrada." }, { status: 404 });
+    return Response.json({ error: errorKey("screenshotMissing") }, { status: 404 });
   }
 }

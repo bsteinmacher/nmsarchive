@@ -3,6 +3,7 @@ import { asArray, asRecord, asString, normalizeSeed } from "../value";
 import { clonePlayer } from "./array";
 import { displayId, nestedEnum } from "./names";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 export type WonderPayload = {
   record: unknown;
@@ -57,7 +58,7 @@ export function listWonders(
     return {
       category: "wonder",
       index,
-      name: empty ? `Slot ${index + 1} vazio` : custom || itemType || `Wonder ${index + 1}`,
+      name: empty ? `Slot ${index + 1} empty` : custom || itemType || `Wonder ${index + 1}`,
       seed: empty ? "" : wonderSeedFromPayload({ record, extra }),
       className: "",
       itemType: empty ? "" : itemType,
@@ -105,7 +106,7 @@ export function insertWonder(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isWonderPayload(payload)) {
-    return { ok: false, error: "Este item não pode ser aplicado." };
+    return { ok: false, error: errorKey("payloadWonderInvalid") };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -114,7 +115,7 @@ export function insertWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "Nenhuma maravilha neste save.",
+      error: errorKey("wonderRecordsMissing"),
     };
   }
   const index = records.findIndex((record, i) =>
@@ -124,7 +125,7 @@ export function insertWonder(
     return {
       ok: false,
       error:
-        "Não há slot vazio de maravilha.",
+        errorKey("noEmptyWonder"),
     };
   }
   records[index] = structuredClone(payload.record);
@@ -139,7 +140,7 @@ export function replaceWonder(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isWonderPayload(payload)) {
-    return { ok: false, error: "Este item não pode ser aplicado." };
+    return { ok: false, error: errorKey("payloadWonderInvalid") };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -148,11 +149,11 @@ export function replaceWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "Nenhuma maravilha neste save.",
+      error: errorKey("wonderRecordsMissing"),
     };
   }
   if (!Number.isInteger(index) || index < 0 || index >= records.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   records[index] = structuredClone(payload.record);
   extras[index] = structuredClone(payload.extra);
@@ -171,11 +172,11 @@ export function clearWonder(
   if (!records || !extras) {
     return {
       ok: false,
-      error: "Nenhuma maravilha neste save.",
+      error: errorKey("wonderRecordsMissing"),
     };
   }
   if (!Number.isInteger(index) || index < 0 || index >= records.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   const emptyRecord = records.find(
     (record, i) => i !== index && isEmptyWonderSlot(record, extras[i]),
@@ -211,5 +212,5 @@ export const wondersAdapter: CategoryAdapter<WonderPayload> = {
   },
   seedFromPayload: wonderSeedFromPayload,
   missingMessage:
-    "Nenhuma maravilha neste save.",
+    errorKey("arrayMissing", { arrayKey: "WonderCustomRecords" }),
 };

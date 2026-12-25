@@ -60,6 +60,7 @@ export type {
   WriteResult,
   AdapterColumn,
 } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 const ADAPTERS = {
   ship: shipsAdapter,
@@ -189,7 +190,7 @@ export function replaceItem(
 ): InsertResult {
   const adapter = getAdapter(category);
   if (!adapter.replace) {
-    return { ok: false, error: "Esta categoria não substitui slot." };
+    return { ok: false, error: errorKey("categoryNoReplace") };
   }
   return adapter.replace(json, index, payload, context);
 }
@@ -202,7 +203,7 @@ export function clearItem(
 ): InsertResult {
   const adapter = getAdapter(category);
   if (!adapter.clear) {
-    return { ok: false, error: "Esta categoria não esvazia slot." };
+    return { ok: false, error: errorKey("categoryNoEmpty") };
   }
   return adapter.clear(json, index, context);
 }
@@ -216,7 +217,7 @@ export function reorderCategory(
 ): WriteResult {
   const adapter = getAdapter(category);
   if (!adapter.reorder) {
-    return { ok: false, error: "Esta categoria não reordena." };
+    return { ok: false, error: errorKey("categoryNoReorder") };
   }
   return adapter.reorder(json, from, to, context);
 }

@@ -56,7 +56,7 @@ describe("reorderSlots", () => {
   });
 
   it("recusa compactar/expandir via índices inválidos", () => {
-    expect(() => reorderSlots(["a"], 0, 1)).toThrow(/fora/);
+    expect(() => reorderSlots(["a"], 0, 1)).toThrow(/slotOutOfRange/);
   });
 
   it("remapilha ponteiros no swap", () => {

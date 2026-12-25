@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { LocaleMenu } from "@/components/layout/locale-menu";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { useCategoryCopy } from "@/i18n/format";
 import {
@@ -175,6 +176,7 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
         <ThemeToggle />
+        <LocaleMenu />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

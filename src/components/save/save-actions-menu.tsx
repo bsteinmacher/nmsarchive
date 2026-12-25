@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { ChevronUp, Download, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export function SaveActionsMenu() {
   const writing = useSaveLocation((s) => s.writing);
   const saveInPlace = useSaveLocation((s) => s.saveInPlace);
   const t = useTranslations("save");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const reportCopy = useSaveReportCopy();
   const [confirmStale, setConfirmStale] = useState(false);
@@ -57,7 +59,7 @@ export function SaveActionsMenu() {
       const result = await saveInPlace(force);
       await reportSaveInPlace(result, () => setConfirmStale(true), reportCopy);
     } catch (err) {
-      toast.error(fsErrorMessage(err));
+      toast.error(errorText(fsErrorMessage(err)));
     }
   }
 
@@ -69,7 +71,7 @@ export function SaveActionsMenu() {
       pushSessionActivity("save", { fileName, saveName });
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : common("failRecompress"),
+        errorText(err, common("failRecompress")),
       );
     }
   }
