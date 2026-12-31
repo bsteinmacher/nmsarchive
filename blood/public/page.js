@@ -118,6 +118,13 @@
     setCookie("nmsarchive-view", view, 31536000);
   }
 
+  function syncLocaleCookie() {
+    const node = document.querySelector("[data-nms-locale]");
+    if (!node) return;
+    const locale = node.getAttribute("data-nms-locale") || "pt-BR";
+    setCookie("locale", locale, 31536000);
+  }
+
   const sidebarWatch = new MutationObserver(syncSidebarCookie);
   sidebarWatch.observe(document.documentElement, {
     subtree: true,
@@ -137,6 +144,16 @@
   });
   window.addEventListener("load", syncViewCookie);
   syncViewCookie();
+
+  const localeWatch = new MutationObserver(syncLocaleCookie);
+  localeWatch.observe(document.documentElement, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-nms-locale"],
+    childList: true,
+  });
+  window.addEventListener("load", syncLocaleCookie);
+  syncLocaleCookie();
 
   async function convertScreenshotIfAsked() {
     const flag = document.documentElement.getAttribute("data-nms-shot-convert");

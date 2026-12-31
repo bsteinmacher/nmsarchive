@@ -33,6 +33,7 @@ pub struct AppState {
     pub folder_cards: Vec<(str, bool)>
     pub archive: ArchiveUi
     pub save: SaveUi
+    pub settings: SettingsUi
 }
 
 @derive(Eq, Show)
@@ -58,6 +59,7 @@ pub enum AppMsg {
     Dismiss(u64)
     Archive(ArchiveMsg)
     Save(SaveMsg)
+    Settings(SettingsMsg)
     Noop
 }
 
@@ -86,6 +88,7 @@ pub fn app_init(move p: AppProps) -> AppState {
         folder_cards: [],
         archive: ArchiveUi { stored_view: p.stored_view.clone() },
         save: SaveUi {},
+        settings: SettingsUi {},
     }
 }
 
@@ -117,6 +120,7 @@ pub fn app_mount(mut s: AppState, env: web.Env, mut c: web.Cmds<AppMsg>) {
     archive_reload(mut s, mut c)
     save_mount(mut s, mut c)
     save_after_route(mut s, mut c)
+    settings_reload(mut s, mut c)
 }
 
 pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
@@ -137,6 +141,7 @@ pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
     sub.files("shot") { move result => .Archive(.Files(move result)) }
     sub.files("save") { move result => .Save(.FilesSave(move result)) }
     sub.files("nmsitem") { move result => .Save(.FilesNmsitem(move result)) }
+    sub.files("restore-db") { move result => .Settings(.FilesRestore(move result)) }
     sub.window_key("save-nav") { move ev =>
         if ev.key.key == "ArrowLeft" || ev.key.key == "ArrowRight" {
             .Save(.Arrow(ev.key.key.clone()))
@@ -165,6 +170,7 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
             close_mobile_nav(mut s, mut c)
             if is_archive_route(route) { archive_reload(mut s, mut c) }
             if is_save_route(route) { save_after_route(mut s, mut c) }
+            if is_settings_route(route) { settings_reload(mut s, mut c) }
         },
         .Go(route) => {
             apply_route(mut s, route)
@@ -172,6 +178,7 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
             c.navigate(app_route_href(route))
             if is_archive_route(route) { archive_reload(mut s, mut c) }
             if is_save_route(route) { save_after_route(mut s, mut c) }
+            if is_settings_route(route) { settings_reload(mut s, mut c) }
         },
         .ToggleSidebar => {
             if s.mobile {
@@ -244,11 +251,12 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
         .Dismiss(id) => { let _ = s.toasts.dismiss(id) },
         .Archive(msg) => archive_on(mut s, move msg, mut c),
         .Save(msg) => save_on(mut s, move msg, mut c),
+        .Settings(msg) => settings_on(mut s, move msg, mut c),
         .Noop => {},
     }
 }
 
-priv fn toggle_card(rows: Vec<(str, bool)>, key: str) -> Vec<(str, bool)> {
+pub fn toggle_card(rows: Vec<(str, bool)>, key: str) -> Vec<(str, bool)> {
     let out = Vec.new<(str, bool)>()
     let found = false
     for row in rows {
@@ -263,7 +271,7 @@ priv fn toggle_card(rows: Vec<(str, bool)>, key: str) -> Vec<(str, bool)> {
     out
 }
 
-priv fn card_open(rows: Vec<(str, bool)>, key: str) -> bool {
+pub fn card_open(rows: Vec<(str, bool)>, key: str) -> bool {
     for row in rows {
         if row.0 == key { return row.1 }
     }
@@ -273,6 +281,7 @@ priv fn card_open(rows: Vec<(str, bool)>, key: str) -> bool {
 priv fn handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) {
     if save_handle_fetch(mut s, id, reply.clone(), mut c) { return }
     if archive_handle_fetch(mut s, id, reply.clone(), mut c) { return }
+    if settings_handle_fetch(mut s, id, reply.clone(), mut c) { return }
     if id == s.pending_counts {
         s.pending_counts = 0u64
         if reply_text(reply) is .Some(got) {
@@ -351,7 +360,7 @@ priv fn draw_home_placeholder(mut v: web.View<AppMsg>, route: AppRoute, s: AppSt
         },
         .Save | .SaveCategory(_) => draw_save_route(mut v, s),
         .Home | .Archive | .ArchiveCategory(_) => draw_archive_route(mut v, s),
-        _ => {},
+        .Settings => draw_settings_route(mut v, s),
     }
 }
 
@@ -360,6 +369,7 @@ pub fn app_draw(s: AppState, mut v: web.View<AppMsg>) {
         if s.session.dirty { v.attr("data-nms-dirty", "true") } else { v.attr("data-nms-dirty", "false") }
         v.attr("data-nms-sidebar", if s.sidebar.open { "true" } else { "false" })
         v.attr("data-nms-view", if is_save_route(s.route) { remember_view_attr(s.save.view) } else { remember_view_attr(s.archive.url.view) })
+        v.attr("data-nms-locale", s.settings.locale)
         draw_app_shell(
             mut v,
             s.path,
@@ -407,6 +417,13 @@ test "ilha abre na home com casca e rotas" {
     assert html.contains("href=\"/settings\"")
     t.send(.Go(.Settings))
     assert t.state().path == "/settings"
+    let settings_html = t.render_html()
+    assert settings_html.contains("Idioma")
+    assert settings_html.contains("Tags")
+    assert settings_html.contains("Backup do arquivo pessoal")
+    assert settings_html.contains("Compatibilidade com o jogo")
+    assert settings_html.contains("Histórico")
+    assert settings_html.contains("data-nms-locale=\"pt-BR\"")
     let navs = t.navigations()
     assert navs.len() >= 1u64
     t.emit_route("/archive/ship")

@@ -1,0 +1,422 @@
+/// Estado e ações da página de Settings.
+namespace archive.ui
+
+pub const RESTORE_FILE_MAX_BYTES: u64 = 83886080u64
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SettingsUi {
+    pub backups: Vec<BackupRowUi> = []
+    pub mapping_version: Option<str> = .None
+    pub settings_loaded: bool = false
+    pub logs: Vec<LogRowUi> = []
+    pub logs_loading: bool = false
+    pub backup_pending: bool = false
+    pub restore_pending: bool = false
+    pub restore_busy: bool = false
+    pub mapping_pending: bool = false
+    pub pending_settings: u64 = 0u64
+    pub pending_logs: u64 = 0u64
+    pub pending_backup: u64 = 0u64
+    pub pending_restore: u64 = 0u64
+    pub pending_restore_upload: u64 = 0u64
+    pub pending_mapping: u64 = 0u64
+    pub tags: Vec<TagManageRow> = []
+    pub tags_loading: bool = false
+    pub tag_draft: str = ""
+    pub tag_query: str = ""
+    pub tag_editing_id: str = ""
+    pub tag_edit_label: str = ""
+    pub tag_pending_delete: Option<TagManageRow> = .None
+    pub tag_delete_dialog: web.ui.Dialog = web.ui.Dialog.new()
+    pub create_pending: bool = false
+    pub update_pending: bool = false
+    pub delete_pending: bool = false
+    pub pending_tags: u64 = 0u64
+    pub pending_create_tag: u64 = 0u64
+    pub pending_update_tag: u64 = 0u64
+    pub pending_delete_tag: u64 = 0u64
+    pub locale: str = "pt-BR"
+    pub locale_pending: bool = false
+}
+
+@derive(Eq, Show)
+pub enum SettingsMsg {
+    ToggleBackup
+    ToggleMapping
+    ToggleLog
+    Backup
+    PickRestore
+    FilesRestore(Result<Vec<web.FileData>, web.FileError>)
+    Restore(str)
+    UpdateMapping
+    ToggleTags
+    TagDraft(str)
+    TagQuery(str)
+    CreateTag
+    StartEdit(str)
+    EditLabel(str)
+    CancelEdit
+    SaveEdit
+    AskDelete(str)
+    DeleteEv(web.ui.Dialog.Event)
+    CancelDelete
+    ConfirmDelete
+    ToggleLocale
+    Locale(str)
+}
+
+pub fn is_settings_route(route: AppRoute) -> bool {
+    match route {
+        .Settings => true,
+        _ => false,
+    }
+}
+
+pub fn settings_reload(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    if !is_settings_route(s.route) { return }
+    s.settings.logs_loading = true
+    s.settings.tags_loading = true
+    s.settings.pending_settings = c.fetch(web.Request.post_json(archive.contract.settings_get().path, archive.contract.Empty {})).raw()
+    s.settings.pending_logs = c.fetch(archive.contract.logs_list().request_json(archive.contract.ListLogsInput { limit: 40i64, action: .None })).raw()
+    s.settings.pending_tags = c.fetch(web.Request.post_json(archive.contract.items_list_all_tags().path, archive.contract.Empty {})).raw()
+}
+
+priv fn settings_refresh_tags(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    s.settings.tags_loading = true
+    s.settings.pending_tags = c.fetch(web.Request.post_json(archive.contract.items_list_all_tags().path, archive.contract.Empty {})).raw()
+    s.settings.pending_logs = c.fetch(archive.contract.logs_list().request_json(archive.contract.ListLogsInput { limit: 40i64, action: .None })).raw()
+    s.settings.logs_loading = true
+}
+
+priv fn tag_row_by_id(rows: Vec<TagManageRow>, id: str) -> Option<TagManageRow> {
+    for row in rows {
+        if row.id == id { return .Some(row.clone()) }
+    }
+    .None
+}
+
+priv fn settings_reply_ok(reply: Result<web.Response, web.NetError>) -> Option<str> {
+    match reply {
+        .Ok(res) => {
+            if res.status == 200u16 { return .Some(res.text()) }
+            .None
+        },
+        .Err(_) => .None,
+    }
+}
+
+priv fn settings_toast_ok(mut s: AppState, text: str) {
+    let _ = push_toast(mut s.toasts, text, .Success, s.now_ms)
+}
+
+priv fn settings_toast_err(mut s: AppState, text: str) {
+    let _ = push_toast(mut s.toasts, text, .Error, s.now_ms)
+}
+
+pub fn settings_handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) -> bool {
+    if id == s.settings.pending_settings {
+        s.settings.pending_settings = 0u64
+        s.settings.settings_loaded = true
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.SettingsOut>(text)
+            if parsed is .Ok(out) {
+                s.settings.mapping_version = out.mapping_version.clone()
+                s.settings.backups = backups_from_settings(out)
+            }
+        }
+        return true
+    }
+    if id == s.settings.pending_logs {
+        s.settings.pending_logs = 0u64
+        s.settings.logs_loading = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<Vec<archive.contract.LogOut>>(text)
+            if parsed is .Ok(rows) { s.settings.logs = logs_from_contract(rows) }
+        }
+        return true
+    }
+    if id == s.settings.pending_backup {
+        s.settings.pending_backup = 0u64
+        s.settings.backup_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.BackupOut>(text)
+            if parsed is .Ok(out) {
+                settings_toast_ok(mut s, fill_named(message("settings.backupToast"), "fileName", out.file_name))
+                settings_reload(mut s, mut c)
+            } else {
+                settings_toast_err(mut s, message("settings.backupFailed"))
+            }
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.backupFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_restore {
+        s.settings.pending_restore = 0u64
+        s.settings.restore_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.RestoreOut>(text)
+            if parsed is .Ok(out) {
+                settings_toast_ok(mut s, fill_named(message("settings.restoredFile"), "fileName", out.restored_from))
+                c.reload()
+            } else {
+                settings_toast_err(mut s, message("settings.restoreFailed"))
+            }
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.restoreFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_restore_upload {
+        s.settings.pending_restore_upload = 0u64
+        s.settings.restore_busy = false
+        if settings_reply_ok(reply.clone()) is .Some(_) {
+            settings_toast_ok(mut s, message("settings.restoredReload"))
+            c.reload()
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.restoreFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_mapping {
+        s.settings.pending_mapping = 0u64
+        s.settings.mapping_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.MappingUpdateOut>(text)
+            if parsed is .Ok(_) {
+                settings_toast_ok(mut s, message("settings.mappingUpdated"))
+                settings_reload(mut s, mut c)
+            } else {
+                settings_toast_err(mut s, message("settings.mappingFailed"))
+            }
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.mappingFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_tags {
+        s.settings.pending_tags = 0u64
+        s.settings.tags_loading = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<Vec<archive.contract.TagRowOut>>(text)
+            if parsed is .Ok(rows) { s.settings.tags = tags_from_rows(rows) }
+        }
+        return true
+    }
+    if id == s.settings.pending_create_tag {
+        s.settings.pending_create_tag = 0u64
+        s.settings.create_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.TagRowOut>(text)
+            if parsed is .Ok(row) {
+                s.settings.tag_draft = ""
+                settings_toast_ok(mut s, fill_named(message("settings.tagCreated"), "label", row.label))
+                settings_refresh_tags(mut s, mut c)
+            } else {
+                settings_toast_err(mut s, message("settings.tagCreateFailed"))
+            }
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.tagCreateFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_update_tag {
+        s.settings.pending_update_tag = 0u64
+        s.settings.update_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(text) {
+            let parsed = try std.json.decode<archive.contract.TagRowOut>(text)
+            if parsed is .Ok(row) {
+                s.settings.tag_editing_id = ""
+                settings_toast_ok(mut s, fill_named(message("settings.tagUpdated"), "label", row.label))
+                settings_refresh_tags(mut s, mut c)
+            } else {
+                settings_toast_err(mut s, message("settings.tagUpdateFailed"))
+            }
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.tagUpdateFailed")))
+        }
+        return true
+    }
+    if id == s.settings.pending_delete_tag {
+        s.settings.pending_delete_tag = 0u64
+        s.settings.delete_pending = false
+        if settings_reply_ok(reply.clone()) is .Some(_) {
+            let label = if s.settings.tag_pending_delete is .Some(row) { row.label.clone() } else { "" }
+            if s.settings.tag_pending_delete is .Some(row) {
+                if s.settings.tag_editing_id == row.id { s.settings.tag_editing_id = "" }
+            }
+            s.settings.tag_pending_delete = .None
+            s.settings.tag_delete_dialog.close(mut c)
+            settings_toast_ok(mut s, fill_named(message("settings.tagDeleted"), "label", label))
+            settings_refresh_tags(mut s, mut c)
+        } else {
+            settings_toast_err(mut s, rpc_error_text(reply, message("settings.tagDeleteFailed")))
+        }
+        return true
+    }
+    false
+}
+
+pub fn settings_on(mut s: AppState, move msg: SettingsMsg, mut c: web.Cmds<AppMsg>) {
+    match move msg {
+        .ToggleBackup => { s.folder_cards = toggle_card(s.folder_cards, "settings-backup") },
+        .ToggleMapping => { s.folder_cards = toggle_card(s.folder_cards, "settings-mapping") },
+        .ToggleLog => { s.folder_cards = toggle_card(s.folder_cards, "settings-log") },
+        .Backup => {
+            if s.settings.backup_pending { return }
+            s.settings.backup_pending = true
+            s.settings.pending_backup = c.fetch(web.Request.post_json(archive.contract.settings_backup().path, archive.contract.Empty {})).raw()
+        },
+        .PickRestore => {
+            c.read_files("restore-db", web.Target.Select("input[data-nms-restore]"), web.ReadFilesOptions { max_bytes: RESTORE_FILE_MAX_BYTES, max_files: 1u32 })
+        },
+        .FilesRestore(result) => {
+            match result {
+                .Ok(files) => {
+                    if files.len() == 0u64 { return }
+                    s.settings.restore_busy = true
+                    s.settings.pending_restore_upload = c.fetch(web.Request.post(archive.contract.settings_restore_upload().path, .Bytes(files[0].bytes.clone()))).raw()
+                },
+                .Err(_) => { settings_toast_err(mut s, message("settings.restoreFailed")) },
+            }
+        },
+        .Restore(file_name) => {
+            if s.settings.restore_pending { return }
+            s.settings.restore_pending = true
+            s.settings.pending_restore = c.fetch(archive.contract.settings_restore().request_json(archive.contract.RestoreBackupInput { file_name: file_name.clone() })).raw()
+        },
+        .UpdateMapping => {
+            if s.settings.mapping_pending { return }
+            s.settings.mapping_pending = true
+            s.settings.pending_mapping = c.fetch(web.Request.post_json(archive.contract.settings_update_mapping().path, archive.contract.Empty {})).raw()
+        },
+        .ToggleTags => { s.folder_cards = toggle_card(s.folder_cards, "settings-tags") },
+        .TagDraft(value) => { s.settings.tag_draft = value.clone() },
+        .TagQuery(value) => { s.settings.tag_query = value.clone() },
+        .CreateTag => {
+            if s.settings.create_pending { return }
+            if archive.core.tag_label_error(s.settings.tag_draft) is .Some(err) {
+                settings_toast_err(mut s, err)
+                return
+            }
+            let .Some(label) = archive.core.parse_tag_label(s.settings.tag_draft) else { return }
+            s.settings.create_pending = true
+            s.settings.pending_create_tag = c.fetch(archive.contract.items_create_tag().request_json(archive.contract.CreateTagInput { label: label })).raw()
+        },
+        .StartEdit(id) => {
+            if tag_row_by_id(s.settings.tags, id.clone()) is .Some(row) {
+                s.settings.tag_editing_id = row.id.clone()
+                s.settings.tag_edit_label = row.label.clone()
+            }
+        },
+        .EditLabel(value) => { s.settings.tag_edit_label = value.clone() },
+        .CancelEdit => { s.settings.tag_editing_id = "" },
+        .SaveEdit => {
+            if s.settings.update_pending { return }
+            if archive.core.tag_label_error(s.settings.tag_edit_label) is .Some(err) {
+                settings_toast_err(mut s, err)
+                return
+            }
+            let .Some(label) = archive.core.parse_tag_label(s.settings.tag_edit_label) else { return }
+            let .Some(row) = tag_row_by_id(s.settings.tags, s.settings.tag_editing_id.clone()) else { return }
+            if label == row.label {
+                s.settings.tag_editing_id = ""
+                return
+            }
+            s.settings.update_pending = true
+            s.settings.pending_update_tag = c.fetch(archive.contract.items_update_tag().request_json(archive.contract.UpdateTagInput { id: row.id.clone(), label: label })).raw()
+        },
+        .AskDelete(id) => {
+            if tag_row_by_id(s.settings.tags, id) is .Some(row) {
+                s.settings.tag_pending_delete = .Some(row)
+                s.settings.tag_delete_dialog.show_modal(web.Id.root().child("delete-tag"), mut c)
+            }
+        },
+        .DeleteEv(ev) => {
+            if s.settings.delete_pending { return }
+            if s.settings.tag_delete_dialog.step(move ev, mut c) { s.settings.tag_pending_delete = .None }
+        },
+        .CancelDelete => {
+            if s.settings.delete_pending { return }
+            s.settings.tag_pending_delete = .None
+            s.settings.tag_delete_dialog.close(mut c)
+        },
+        .ConfirmDelete => {
+            if s.settings.delete_pending { return }
+            let .Some(row) = s.settings.tag_pending_delete.clone() else { return }
+            s.settings.delete_pending = true
+            s.settings.pending_delete_tag = c.fetch(archive.contract.items_delete_tag().request_json(archive.contract.ItemIdInput { id: row.id.clone() })).raw()
+        },
+        .ToggleLocale => { s.folder_cards = toggle_card(s.folder_cards, "settings-locale") },
+        .Locale(value) => {
+            if has_locale(value) { s.settings.locale = value.clone() }
+            s.settings.locale_pending = false
+        },
+    }
+}
+
+pub fn draw_settings_route(mut v: web.View<AppMsg>, s: AppState) {
+    draw_settings_page(
+        mut v,
+        s.location,
+        card_open(s.folder_cards, "settings-locale"),
+        s.settings.locale,
+        s.settings.locale_pending,
+        card_open(s.folder_cards, "settings-folder"),
+        s.save.custom_path,
+        s.save.picking,
+        card_open(s.folder_cards, "settings-tags"),
+        card_open(s.folder_cards, "settings-backup"),
+        card_open(s.folder_cards, "settings-mapping"),
+        card_open(s.folder_cards, "settings-log"),
+        s.settings.tag_draft,
+        s.settings.tag_query,
+        s.settings.tags,
+        s.settings.tags_loading,
+        s.settings.create_pending,
+        s.settings.update_pending,
+        s.settings.tag_editing_id,
+        s.settings.tag_edit_label,
+        s.settings.backups,
+        s.settings.mapping_version,
+        s.settings.settings_loaded,
+        s.settings.logs,
+        s.settings.logs_loading,
+        s.settings.backup_pending,
+        s.settings.restore_pending,
+        s.settings.restore_busy,
+        s.settings.mapping_pending,
+        .Settings(.ToggleLocale),
+        { move value => .Settings(.Locale(move value)) },
+        .ToggleCard("settings-folder"),
+        .Save(.PickFolder),
+        { move path => .Save(.Path(move path)) },
+        .Save(.UsePath),
+        .Save(.ClearFolder),
+        .Settings(.ToggleTags),
+        { move value => .Settings(.TagDraft(move value)) },
+        { move value => .Settings(.TagQuery(move value)) },
+        .Settings(.CreateTag),
+        { move value => .Settings(.EditLabel(move value)) },
+        { move id => .Settings(.StartEdit(move id)) },
+        .Settings(.CancelEdit),
+        .Settings(.SaveEdit),
+        { move id => .Settings(.AskDelete(move id)) },
+        .Settings(.ToggleBackup),
+        .Settings(.ToggleMapping),
+        .Settings(.ToggleLog),
+        .Settings(.Backup),
+        .Settings(.PickRestore),
+        { move name => .Settings(.Restore(move name)) },
+        .Settings(.UpdateMapping),
+    )
+    draw_delete_tag_dialog(
+        s.settings.tag_delete_dialog,
+        mut v,
+        s.settings.tag_pending_delete,
+        s.settings.delete_pending,
+        { move ev => .Settings(.DeleteEv(move ev)) },
+        .Settings(.CancelDelete),
+        .Settings(.ConfirmDelete),
+    )
+}

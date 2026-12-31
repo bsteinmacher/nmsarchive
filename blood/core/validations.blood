@@ -144,6 +144,20 @@ pub fn is_uuid(value: str) -> bool {
     true
 }
 
+pub fn parse_tag_label(raw: str) -> Option<str> {
+    let label = raw.trim()
+    if label.is_empty() { return .None }
+    if label.len() > TAG_LABEL_MAX { return .None }
+    .Some(label)
+}
+
+pub fn tag_label_error(raw: str) -> Option<str> {
+    let label = raw.trim()
+    if label.is_empty() { return .Some("Tag vazia.") }
+    if label.len() > TAG_LABEL_MAX { return .Some("Tag com no máximo 40 caracteres.") }
+    .None
+}
+
 pub fn parse_tag_input(raw: str) -> Vec<str> {
     let seen = Set.new<str>()
     let labels = Vec.new<str>()

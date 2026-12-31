@@ -41,6 +41,9 @@ priv fn slot_item(category: Category, class_name: str, item_type: str, extra: Ma
 test "slugifyTag and parseTagInput" {
     assert slugify_tag(" S-class Exotic ") == "s-class-exotic"
     assert slugify_tag("Íon") == "ion"
+    assert parse_tag_label("  Toxic  ") == .Some("Toxic")
+    assert parse_tag_label("   ").is_none()
+    assert tag_label_error("") == .Some("Tag vazia.")
     let parsed = parse_tag_input("exotic, Exotic,  ,s-class")
     assert parsed.len() == 2u64
     assert parsed[0u64] == "exotic"
