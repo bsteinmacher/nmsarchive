@@ -7,5 +7,12 @@ Workspace {
         "ui",
         "wasm",
         "server",
+        "spike",
+        "spike-wasm",
+        "spike-db",
+        "spike-ui",
+    ]
+    grants: [
+        Grant { source: .Blood, via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }
     ]
 }

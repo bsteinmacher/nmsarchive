@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 0 concluída. **Próximo passo:** Fase 1, na branch `feat/blood-fase1`. A Fase 2 só começa depois do gate da Fase 1.
+**Estado:** Fase 1 concluída. **Próximo passo:** Fase 2, na branch `feat/blood-fase2`, criada a partir da `blood`.
 
 ## Como usar
 
@@ -100,11 +100,11 @@ As ferramentas e o `wasm-ld` estão instalados nesta máquina.
 
 Quatro protótipos pequenos para descobrir cedo se o port é viável.
 
-- [ ] **Save:** abrir e regravar `save2.hg` em WASM, mantendo o JSON equivalente, o texto dos números e os 940 bytes acima de 0x7F
-- [ ] **Desempenho:** abrir em até 2 s, editar em até 500 ms, usar até 512 MB no navegador
-- [ ] **Banco:** ler uma cópia de `nmsarchive.db`, gravar um item e reabrir a cópia no app Next
-- [ ] **Interface:** diálogo sobre diálogo, ícone SVG criado após o carregamento, arraste entre slots e arquivo solto num input
-- [ ] Anotar os resultados no diário e decidir se continua
+- [x] **Save:** abrir e regravar `save2.hg` em WASM, mantendo o JSON equivalente, o texto dos números e os 940 bytes acima de 0x7F
+- [x] **Desempenho:** abrir em até 2 s, editar em até 500 ms, usar até 512 MB no navegador
+- [x] **Banco:** ler uma cópia de `nmsarchive.db`, gravar um item e reabrir a cópia no app Next
+- [x] **Interface:** diálogo sobre diálogo, ícone SVG criado após o carregamento, arraste entre slots e arquivo solto num input
+- [x] Anotar os resultados no diário e decidir se continua
 
 | Falhou | O que fazer |
 |---|---|
@@ -290,3 +290,4 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
 - **2026-12-31:** ferramentas Blood instaladas globalmente. Definido que cada fase sai da `blood` e volta para ela.
 - **2026-12-31:** `lld` instalado; `wasm-ld` 23.1.7 disponível.
 - **2026-12-31:** Fase 0 fechada. `examples/crud` compilou (211211 bytes) e funcionou em `http://127.0.0.1:4177`. Workspace vazio em `blood/` com `archive.core`, `archive.contract`, `archive.ui`, `archive.wasm` e `archive.server`. O `blood-mcp` desta sessão caiu depois da troca de raiz; recarregar o servidor no Cursor antes da Fase 1. `npm test` continua com 213 testes. A Fase 2 continua bloqueada até as provas da Fase 1.
+- **2026-12-31:** Fase 1 fechada. Gate: continuar. Save: `save2.hg` com 14 blocos, 6.860.849 bytes de JSON, 940 bytes acima de 0x7F e `numbers_kept=true`, no nativo (261 ms) e no navegador. Desempenho no navegador: abrir 446,7 ms, editar 153,6 ms, memória WASM 174.129.152 bytes. Banco: cópia em `blood/data/spike.db`, 106 itens lidos, 1 gravado, cópia reaberta no Next em `127.0.0.1:3010` (107 itens; o item aparece na busca). O banco real ficou em `journal_mode=delete` e com o mesmo SHA-256. Interface em `127.0.0.1:4179`: diálogo sobre diálogo, SVG criado depois do clique, troca de slots por ponteiro e arquivo lido pelo input. `web.host.dispatch_bare` não serve para diálogo nem para `Cmds.read_files`; a ilha usa `web.host.dispatch`. `blood check`, `blood lint` e 7 testes Blood passam. `npm test` continua com 213 testes.

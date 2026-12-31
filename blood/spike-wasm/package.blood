@@ -1,0 +1,11 @@
+/// Prova da Fase 1 em WASM: o navegador entrega o `.hg` e recebe só o relatório.
+Package {
+    name: "archive.spike.wasm"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["spike_roundtrip", "spike_edit"] }
+    deps: [
+        Dep { name: "archive.core" }
+    ]
+}

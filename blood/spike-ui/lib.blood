@@ -1,0 +1,145 @@
+/// Ilha mínima da prova de interface. Não é a interface do arquivo.
+namespace archive.spike.ui
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub struct Props {}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct State {
+    pub outer: web.ui.Dialog = web.ui.Dialog.new()
+    pub inner: web.ui.Dialog = web.ui.Dialog.new()
+    pub icon: bool = false
+    pub slot_a: str = "A"
+    pub slot_b: str = "B"
+    pub drag_from: str = ""
+    pub swapped: bool = false
+    pub file_name: str = ""
+    pub file_bytes: u64 = 0u64
+    pub file_error: str = ""
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    OpenOuter
+    OpenInner
+    OuterDlg(web.ui.Dialog.Event)
+    InnerDlg(web.ui.Dialog.Event)
+    ShowIcon
+    DragStart(str)
+    DropOn(str)
+    PickFile
+    Files(Result<Vec<web.FileData>, web.FileError>)
+}
+
+pub fn init(move _p: Props) -> State {
+    State {
+        slot_a: "A",
+        slot_b: "B",
+    }
+}
+
+pub fn listen(_s: State, mut sub: web.Subs<Msg>) {
+    sub.files("pick") { move r => .Files(move r) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .OpenOuter => s.outer.show_modal(web.Id.root().child("outer"), mut c),
+        .OpenInner => s.inner.show_modal(web.Id.root().child("inner"), mut c),
+        .OuterDlg(ev) => {
+            let _ = s.outer.step(move ev, mut c)
+        },
+        .InnerDlg(ev) => {
+            let _ = s.inner.step(move ev, mut c)
+        },
+        .ShowIcon => s.icon = true,
+        .DragStart(from) => s.drag_from = from,
+        .DropOn(to) => {
+            if !s.drag_from.is_empty() && s.drag_from != to {
+                let held = s.slot_a.clone()
+                s.slot_a = s.slot_b.clone()
+                s.slot_b = move held
+                s.swapped = true
+            }
+            s.drag_from = ""
+        },
+        .PickFile => c.read_files("pick", .Select("input[type=file]")),
+        .Files(r) => {
+            match move r {
+                .Ok(files) => {
+                    if files.len() == 0u64 {
+                        s.file_error = "nenhum arquivo"
+                    } else {
+                        s.file_name = files[0u64].name.clone()
+                        s.file_bytes = files[0u64].bytes.len()
+                        s.file_error = ""
+                    }
+                },
+                .Err(e) => s.file_error = "$e",
+            }
+        },
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.h1 { v => v.text("Prova de interface") }
+    v.button("open-outer", "Abrir diálogo", .OpenOuter)
+    v.button("show-icon", "Criar ícone", .ShowIcon)
+    if s.icon {
+        v.el("svg", key: "late-icon") { v =>
+            v.attr("viewBox", "0 0 24 24")
+            v.attr("width", "24")
+            v.attr("height", "24")
+            v.attr("aria-label", "icone")
+            v.el("circle") { v =>
+                v.attr("cx", "12")
+                v.attr("cy", "12")
+                v.attr("r", "8")
+                v.attr("fill", "currentColor")
+            }
+        }
+    }
+    v.div(key: "slots") { v =>
+        draw_slot(mut v, "slot-a", s.slot_a)
+        draw_slot(mut v, "slot-b", s.slot_b)
+    }
+    if s.swapped {
+        v.p { v => v.text("slots trocados") }
+    }
+    v.el("input", key: "save-file") { v =>
+        v.attr("type", "file")
+        v.on(web.CHANGE) { _ev => .Some(.PickFile) }
+    }
+    if !s.file_name.is_empty() {
+        v.p { v => v.text("arquivo ${s.file_name} ${s.file_bytes}") }
+    }
+    if !s.file_error.is_empty() {
+        v.p { v => v.text(s.file_error) }
+    }
+    let _ = s.outer.draw(mut v, "outer", { move ev => .OuterDlg(move ev) }, web.ui.Dialog.Options { title: "Diálogo de fora" }) { v =>
+        v.button("open-inner", "Abrir o de dentro", .OpenInner)
+    }
+    let _ = s.inner.draw(mut v, "inner", { move ev => .InnerDlg(move ev) }, web.ui.Dialog.Options { title: "Diálogo de dentro" }) { v =>
+        v.p { v => v.text("segundo diálogo") }
+    }
+}
+
+priv fn draw_slot(mut v: web.View<Msg>, key: str, label: str) {
+    v.el("div", key: key, class: "slot") { v =>
+        v.attr("data-slot", key)
+        v.attr("role", "button")
+        v.attr("aria-label", "slot ${label}")
+        v.on(web.POINTER_DOWN) { _ev => .Some(.DragStart(key.clone())) }
+        v.on(web.POINTER_UP) { _ev => .Some(.DropOn(key.clone())) }
+        v.text(label)
+    }
+}
+
+pub fn app() -> web.App<State, Msg, Props> {
+    web.App.from("spike-ui", init, draw, on).listen(listen)
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch(app(), op, h, arg, input, mut out)
+}

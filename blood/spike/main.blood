@@ -1,0 +1,29 @@
+namespace archive.spike
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() == 0u64 {
+        std.sys.Stdio.eprintln("uso: archive.spike CAMINHO.hg")
+        return 2u8
+    }
+    let path = args[0].clone()
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("não leu o save")
+            return 1u8
+        }
+    }
+    let started = std.perf.now_ns()
+    let report = archive.core.roundtrip_hg(bytes) catch {
+        e => {
+            std.sys.Stdio.eprintln("round-trip falhou: $e")
+            return 1u8
+        }
+    }
+    let elapsed_ms = (std.perf.now_ns() - started) / 1000000u64
+    let line = "blocks=${report.blocks} json_bytes=${report.json_bytes} high_bytes=${report.high_bytes} numbers_kept=${report.numbers_kept} elapsed_ms=${elapsed_ms}\n"
+    std.sys.Stdio.write_out(line) catch {
+        std.sys.IoError { .. } => return 1u8
+    }
+    0u8
+}
