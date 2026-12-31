@@ -1,0 +1,181 @@
+/// Detalhe do slot aberto. Anterior e próximo também nas setas.
+namespace archive.ui
+
+pub fn save_slot_can_clear(category: str) -> bool {
+    category != "exosuit"
+}
+
+pub fn save_detail_tags(item: archive.core.ExtractedSlot) -> Vec<str> {
+    let tags = if item.empty { Vec.new<str>() } else { archive.core.slot_card_tags(item) }
+    if archive.core.category_slug(item.category) == "squadron" {
+        let race = item.extra.lookup("race") ?? ""
+        if !race.is_empty() { tags.push(race) }
+        let unlocked = item.extra.lookup("unlocked") ?? ""
+        if unlocked == "false" { tags.push(message("archive.locked")) }
+        if unlocked == "true" { tags.push(message("archive.unlocked")) }
+    }
+    tags
+}
+
+pub fn draw_save_item_detail_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    item: Option<archive.core.ExtractedSlot>,
+    category: str,
+    nav_items: Vec<archive.core.ExtractedSlot>,
+    archived: Vec<ArchiveItem>,
+    confirm_delete: bool,
+    clearing: bool,
+    on_close: M,
+    on_prev: M,
+    on_next: M,
+    on_archive: M,
+    on_export: M,
+    on_import_model: M,
+    on_ask_delete: M,
+    on_cancel_delete: M,
+    on_confirm_delete: M,
+    on_copy_seed: M,
+) {
+    let .Some(slot) = item else { return }
+    let action_category = archive.core.category_slug(slot.category)
+    let neighbors = archive.core.neighbor_slots(nav_items, .Some(slot.clone()))
+    let label = slot_label_of(slot)
+    let title = if !slot.name.is_empty() && !slot.empty { slot.name.clone() } else { fill_named(message("common.slotTitle"), "slot", label) }
+    let can_import = !slot.empty && !slot.readonly && archive.core.uses_apply_depth(action_category)
+    let can_clear = !slot.empty && !slot.readonly && save_slot_can_clear(action_category) && !(action_category == "freighter" && slot.index == 0u64)
+    let summaries = archived_summaries(archived)
+    let already = archive.core.matching_archived_items(summaries, slot).len() > 0u64
+    let photo = archive.core.archived_screenshot_url(summaries, slot)
+    let tags = save_detail_tags(slot)
+    let has_prev = neighbors.prev is .Some(_)
+    let has_next = neighbors.next is .Some(_)
+    let _ = category
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "save-item-detail",
+        send,
+        "",
+        "",
+        "sm:max-w-3xl",
+        true,
+        "Fechar",
+        on_close.clone(),
+        { v =>
+            v.div(class: "flex items-start gap-2") { v =>
+                draw_button(mut v, "slot-prev", .Ghost, .IconSm, "mt-[-2px] shrink-0", !has_prev, on_prev.clone()) { v =>
+                    v.attr("aria-label", message("common.previousItem"))
+                    icon_chevron_left(mut v)
+                }
+                v.div(class: "min-w-0 flex-1") { v =>
+                    draw_dialog_title(mut v, "") { v => v.text(title.clone()) }
+                    draw_dialog_description(mut v, "") { v => v.text(fill_named(message("common.slotTitle"), "slot", label)) }
+                }
+                draw_button(mut v, "slot-next", .Ghost, .IconSm, "mt-[-2px] mr-6 shrink-0", !has_next, on_next.clone()) { v =>
+                    v.attr("aria-label", message("common.nextItem"))
+                    icon_chevron_right(mut v)
+                }
+            }
+        },
+        { v =>
+            v.div(class: "grid gap-4") { v =>
+                if photo is .Some(src) {
+                    v.el("img", class: "aspect-video w-full rounded-lg object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]") { v =>
+                        v.attr("src", src.clone())
+                        v.attr("alt", "")
+                    }
+                }
+                if !slot.warning.is_empty() {
+                    v.p(class: "rounded-lg border bg-muted/20 px-3 py-2 text-sm") { v => v.text(slot.warning.clone()) }
+                }
+                if already {
+                    v.p(class: "text-sm text-muted-foreground") { v => v.text(message("archive.inArchive")) }
+                }
+                draw_item_tags(mut v, tags.clone())
+                if !slot.empty { draw_seed_line(mut v, slot.seed.clone(), on_copy_seed.clone()) }
+            }
+        },
+        { v =>
+            draw_dialog_footer(mut v, "sm:justify-between") { v =>
+                if can_clear {
+                    draw_button(mut v, "slot-delete", .Ghost, .Default, "", false, on_ask_delete.clone()) { v =>
+                        v.text(message("common.delete"))
+                    }
+                } else {
+                    v.span { _v => () }
+                }
+                v.div(class: "flex flex-wrap justify-end gap-2") { v =>
+                    if can_import {
+                        draw_button(mut v, "import-model", .Outline, .Default, "", false, on_import_model.clone()) { v =>
+                            v.text(message("archive.importModel"))
+                        }
+                    }
+                    if !slot.readonly && !slot.empty {
+                        draw_button(mut v, "export-slot", .Outline, .Default, "", false, on_export.clone()) { v =>
+                            v.text(message("common.exportNmsitem"))
+                        }
+                        draw_button(mut v, "archive-slot", .Default, .Default, "", false, on_archive.clone()) { v =>
+                            v.text(message("common.archive"))
+                        }
+                    }
+                }
+            }
+            draw_confirm_delete_dialog(
+                mut v,
+                confirm_delete,
+                fill_named(message("common.excludeNamed"), "name", slot.name),
+                if action_category == "frigate" { message("archive.frigateDelete") } else if action_category == "squadron" { message("archive.squadronDelete") } else { message("archive.slotDelete") },
+                message("common.excludeFromSave"),
+                clearing,
+                on_cancel_delete.clone(),
+                on_confirm_delete.clone(),
+            )
+        },
+    )
+}
+
+test "detalhe do slot mostra nome, seed e arquivar" {
+    let slot = archive.core.ExtractedSlot {
+        category: .Ship,
+        index: 0u64,
+        name: "Horizon",
+        seed: "0xabc",
+        extra: Map.new<str, str>(),
+        payload: archive.core.json_empty_object(),
+        empty: false,
+        readonly: false,
+        class_name: "S",
+        item_type: "Fighter",
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: "",
+    }
+    let html = web.render_html { v =>
+        draw_save_item_detail_dialog(
+            web.ui.Dialog.new(),
+            mut v,
+            { move _ev => () },
+            .Some(slot.clone()),
+            "ship",
+            [slot.clone()],
+            [],
+            false,
+            false,
+            (), (), (), (), (), (), (), (), (), (),
+        )
+    }
+    assert html.contains("Horizon")
+    assert html.contains("0xabc")
+    assert html.contains("Arquivar")
+    assert html.contains("Item anterior")
+    assert html.contains("Próximo item")
+}
+
+test "exosuit nao oferece excluir o slot" {
+    assert !save_slot_can_clear("exosuit")
+    assert save_slot_can_clear("ship")
+}

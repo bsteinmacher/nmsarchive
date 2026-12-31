@@ -1,0 +1,359 @@
+/// Lista os slots da categoria aberta: grade ou tabela, seções de bases e cargueira.
+namespace archive.ui
+
+pub fn save_primary_slots(category: str, items: Vec<archive.core.ExtractedSlot>) -> Vec<archive.core.ExtractedSlot> {
+    let out = Vec.new<archive.core.ExtractedSlot>()
+    for item in items {
+        if item.group == "automatic" { continue }
+        if category == "base" && archive.core.is_hidden_from_bases_menu(item) { continue }
+        if category == "freighter" && item.index != 0u64 { continue }
+        out.push(item.clone())
+    }
+    out
+}
+
+pub fn save_listed_slots(category: str, items: Vec<archive.core.ExtractedSlot>) -> Vec<archive.core.ExtractedSlot> {
+    let primary = save_primary_slots(category, items)
+    if category != "frigate" { return primary }
+    let listed = Vec.new<archive.core.ExtractedSlot>()
+    for group in archive.core.group_frigates_for_display(primary) {
+        for item in group.items { listed.push(item.clone()) }
+    }
+    listed
+}
+
+pub fn save_automatic_slots(items: Vec<archive.core.ExtractedSlot>) -> Vec<archive.core.ExtractedSlot> {
+    let out = Vec.new<archive.core.ExtractedSlot>()
+    for item in items {
+        if item.group == "automatic" { out.push(item.clone()) }
+    }
+    out
+}
+
+pub fn save_filled_count(items: Vec<archive.core.ExtractedSlot>) -> u64 {
+    let n = 0u64
+    for item in items {
+        if !item.empty && !item.readonly { n += 1u64 }
+    }
+    n
+}
+
+pub fn save_caption(category: str, listed: Vec<archive.core.ExtractedSlot>) -> str {
+    let filled = save_filled_count(listed)
+    if category == "exosuit" { return message("save.exosuitCaption") }
+    if category == "freighter" { return message("save.freighterCaption") }
+    let slots = if category == "frigate" { archive.core.FLEET_FRIGATE_LIMIT } else { listed.len() }
+    let key = if category == "frigate" { "save.frigateCaption" } else { "save.filledCaption" }
+    fill_named(fill_named(message(key), "filled", "$filled"), "slots", "$slots")
+}
+
+pub fn save_nav_slots(
+    category: str,
+    selected: archive.core.ExtractedSlot,
+    listed: Vec<archive.core.ExtractedSlot>,
+    automatic: Vec<archive.core.ExtractedSlot>,
+    interior: Vec<archive.core.ExtractedSlot>,
+    deepspace: Vec<archive.core.ExtractedSlot>,
+    stations: Vec<archive.core.ExtractedSlot>,
+) -> Vec<archive.core.ExtractedSlot> {
+    if selected.group == "automatic" { return automatic.clone() }
+    for item in interior {
+        if item.index == selected.index && archive.core.category_slug(item.category) == archive.core.category_slug(selected.category) {
+            return interior.clone()
+        }
+    }
+    for item in deepspace {
+        if item.index == selected.index && archive.core.category_slug(item.category) == archive.core.category_slug(selected.category) {
+            return deepspace.clone()
+        }
+    }
+    for item in stations {
+        if item.index == selected.index && archive.core.category_slug(item.category) == archive.core.category_slug(selected.category) {
+            return stations.clone()
+        }
+    }
+    let _ = category
+    listed.clone()
+}
+
+pub fn draw_save_slot_table<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    category: str,
+    items: Vec<archive.core.ExtractedSlot>,
+    reorderable: bool,
+    section_id: str,
+    columns: Vec<archive.core.AdapterColumn>,
+    caption: str,
+    empty_message: str,
+    dragging: Option<u64>,
+    over: Option<u64>,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str, move u64) -> M,
+    on_archive: (move str, move u64) -> M,
+    on_export: (move str, move u64) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+    on_drag_start: (move u64) -> M,
+    on_drag_over: (move u64) -> M,
+    on_drag_drop: (move u64) -> M,
+    on_drag_end: M,
+) {
+    let empty_copy = if empty_message.is_empty() {
+        let key = "save.missing.$category"
+        let found = message(key)
+        if found == key { message("save.noOpenSave") } else { found }
+    } else {
+        empty_message.clone()
+    }
+    if items.len() == 0u64 {
+        v.el("section") { v =>
+            if !section_id.is_empty() { v.attr("id", section_id) }
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    draw_card_title(mut v, "") { v => v.text(caption.clone()) }
+                    draw_card_description(mut v, "") { v => v.text(empty_copy.clone()) }
+                }
+            }
+        }
+        return
+    }
+    let visible = Vec.new<archive.core.AdapterColumn>()
+    for col in columns {
+        if col.id != "seed" { visible.push(col.clone()) }
+    }
+    let section = section_id.clone()
+    let title = caption.clone()
+    let rows = items.clone()
+    let cols = visible.clone()
+    let menu_rows = menus.clone()
+    let col_classes = Vec.new<str>()
+    let col_headers = Vec.new<str>()
+    for i in 0..cols.len() {
+        col_classes.push(archive.core.list_column_class(cols[i].id.clone()))
+        col_headers.push(column_header(cols[i].id.clone(), cols[i].header.clone()))
+    }
+    v.el("section", class: "grid gap-3") { v =>
+        if !section.is_empty() { v.attr("id", section.clone()) }
+        v.div(class: "grid gap-1") { v =>
+            v.h2(class: "font-heading text-base leading-snug font-medium") { v => v.text(title.clone()) }
+        }
+        draw_save_slot_table_body(
+            mut v,
+            reorderable,
+            col_classes.clone(),
+            col_headers.clone(),
+            rows.clone(),
+            cols.clone(),
+            dragging,
+            over,
+            menu_rows.clone(),
+            on_select,
+            on_archive,
+            on_export,
+            menu_send,
+            on_drag_start,
+            on_drag_over,
+            on_drag_drop,
+            on_drag_end.clone(),
+        )
+    }
+}
+
+priv fn draw_save_slot_table_body<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    reorderable: bool,
+    col_classes: Vec<str>,
+    col_headers: Vec<str>,
+    rows: Vec<archive.core.ExtractedSlot>,
+    cols: Vec<archive.core.AdapterColumn>,
+    dragging: Option<u64>,
+    over: Option<u64>,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str, move u64) -> M,
+    on_archive: (move str, move u64) -> M,
+    on_export: (move str, move u64) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+    on_drag_start: (move u64) -> M,
+    on_drag_over: (move u64) -> M,
+    on_drag_drop: (move u64) -> M,
+    on_drag_end: M,
+) {
+    draw_table(mut v, "table-fixed") { v =>
+        v.el("colgroup") { v =>
+            if reorderable { v.el("col", class: "w-10") { _v => () } }
+            v.el("col", class: archive.core.list_column_class("slot")) { _v => () }
+            v.el("col") { _v => () }
+            for i in 0..col_classes.len() { v.el("col", class: col_classes[i].clone()) { _v => () } }
+            v.el("col", class: "w-64") { _v => () }
+        }
+        draw_table_header(mut v, "") { v =>
+            draw_table_row(mut v, "") { v =>
+                if reorderable {
+                    draw_table_head(mut v, "w-10") { v =>
+                        v.span(class: "sr-only") { v => v.text(message("common.reorder")) }
+                    }
+                }
+                draw_table_head(mut v, archive.core.list_column_class("slot")) { v => v.text(message("common.slot")) }
+                draw_table_head(mut v, "") { v => v.text(message("common.name")) }
+                for i in 0..col_headers.len() {
+                    draw_table_head(mut v, col_classes[i].clone()) { v => v.text(col_headers[i].clone()) }
+                }
+                draw_table_head(mut v, "w-64 text-right") { v => v.text(message("common.actions")) }
+            }
+        }
+        draw_table_body(mut v, "") { v =>
+            for i in 0..rows.len() {
+                draw_save_slot_row(mut v, rows[i].clone(), reorderable, cols.clone(), dragging, over, menus.clone(), on_select, on_archive, on_export, menu_send, on_drag_start, on_drag_over, on_drag_drop, on_drag_end.clone())
+            }
+        }
+    }
+}
+
+priv fn draw_save_slot_row<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: archive.core.ExtractedSlot,
+    reorderable: bool,
+    columns: Vec<archive.core.AdapterColumn>,
+    dragging: Option<u64>,
+    over: Option<u64>,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str, move u64) -> M,
+    on_archive: (move str, move u64) -> M,
+    on_export: (move str, move u64) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+    on_drag_start: (move u64) -> M,
+    on_drag_over: (move u64) -> M,
+    on_drag_drop: (move u64) -> M,
+    on_drag_end: M,
+) {
+    let slot = slot_label_of(item)
+    let is_over = over == .Some(item.index) && dragging != .Some(item.index)
+    let cat = archive.core.category_slug(item.category)
+    let group = if item.group.is_empty() { "primary" } else { item.group.clone() }
+    let key = "$group-${item.index}"
+    let row_class = if item.empty || item.readonly {
+        if is_over { "text-muted-foreground bg-muted" } else if dragging == .Some(item.index) { "text-muted-foreground opacity-60" } else { "text-muted-foreground" }
+    } else if is_over {
+        "bg-muted"
+    } else if dragging == .Some(item.index) {
+        "opacity-60"
+    } else {
+        ""
+    }
+    let cols = columns.clone()
+    let menu_rows = menus.clone()
+    let select_msg = on_select(cat.clone(), item.index)
+    let archive_msg = on_archive(cat.clone(), item.index)
+    let export_msg = on_export(cat.clone(), item.index)
+    let menu_id = save_slot_menu_id(item)
+    let menu = menu_for(menu_rows, menu_id.clone())
+    let send_id = menu_id.clone()
+    draw_table_row(mut v, row_class) { v =>
+        v.attr("data-slot-row", key)
+        if reorderable {
+            v.on(web.POINTER_ENTER) { _ev => .Some(on_drag_over(item.index)) }
+            v.on(web.POINTER_UP) { _ev => .Some(on_drag_drop(item.index)) }
+            v.on(web.POINTER_CANCEL) { _ev => .Some(on_drag_end.clone()) }
+        }
+        if reorderable {
+            draw_table_cell(mut v, "") { v =>
+                draw_reorder_handle(mut v, slot.clone(), item.index, dragging, "cursor-grab active:cursor-grabbing", on_drag_start, on_drag_drop)
+            }
+        }
+        draw_save_slot_row_cells(mut v, item.clone(), slot.clone(), cols.clone())
+        draw_table_cell(mut v, "text-right") { v =>
+            draw_save_slot_actions(
+                mut v,
+                item.clone(),
+                menu,
+                select_msg.clone(),
+                archive_msg.clone(),
+                export_msg.clone(),
+                { move ev => menu_send(send_id.clone(), move ev) },
+            )
+        }
+    }
+}
+
+priv fn draw_save_slot_row_cells<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: archive.core.ExtractedSlot,
+    slot: str,
+    cols: Vec<archive.core.AdapterColumn>,
+) {
+    draw_table_cell(mut v, "tabular-nums") { v => v.text(slot.clone()) }
+    draw_table_cell(mut v, "whitespace-normal") { v =>
+        let name_class = if item.empty { "break-words" } else { "break-words font-medium" }
+        v.span(class: name_class) { v => v.text(item.name.clone()) }
+        if !item.warning.is_empty() {
+            v.span(class: "mt-1 block text-xs font-normal text-muted-foreground") { v => v.text(item.warning.clone()) }
+        }
+    }
+    for i in 0..cols.len() {
+        let value = save_column_dash(save_column_value(item, cols[i].clone()))
+        draw_table_cell(mut v, "whitespace-nowrap") { v => v.text(value.clone()) }
+    }
+}
+
+pub fn draw_save_category_empty<M: std.Storable + std.Clone>(mut v: web.View<M>, category: str, loading: bool, on_dashboard: M) {
+    draw_card(mut v, .Default, "") { v =>
+        draw_card_header(mut v, "") { v =>
+            if loading {
+                draw_card_title(mut v, "") { v => v.text(message("save.loadingSession")) }
+            } else {
+                draw_card_title(mut v, "") { v => v.text(message("save.noOpenSave")) }
+                let hint = fill_named(message("save.loadSaveHint"), "label", category_label(category))
+                draw_card_description(mut v, "") { v => v.text(hint.clone()) }
+            }
+        }
+        if !loading {
+            draw_card_content(mut v, "") { v =>
+                draw_button(mut v, "go-dashboard", .Default, .Default, "", false, on_dashboard) { v =>
+                    v.text(message("save.goDashboard"))
+                }
+            }
+        }
+    }
+}
+
+test "lista primaria da cargueira fica no indice 0" {
+    let current = archive.core.ExtractedSlot { category: .Freighter, index: 0u64, name: "Atual", seed: "0x1", extra: Map.new<str, str>(), payload: archive.core.json_empty_object(), empty: false, readonly: false, class_name: "", item_type: "", filename: "", warning: "", slot_label: "", group: "", ship_type: "" }
+    let fleet = archive.core.ExtractedSlot { category: .Freighter, index: 1u64, name: "Frota", seed: "0x2", extra: Map.new<str, str>(), payload: archive.core.json_empty_object(), empty: false, readonly: false, class_name: "", item_type: "", filename: "", warning: "", slot_label: "", group: "", ship_type: "" }
+    let listed = save_primary_slots("freighter", [current.clone(), fleet.clone()])
+    assert listed.len() == 1u64
+    assert listed[0].name == "Atual"
+}
+
+test "sem save a categoria pede o dashboard" {
+    let html = web.render_html { v =>
+        draw_save_category_empty(mut v, "ship", false, ())
+    }
+    assert html.contains("Nenhum save aberto")
+    assert html.contains("Ir ao dashboard")
+    assert html.contains("Naves")
+}
+
+test "tabela do save mostra slot e nome" {
+    let slot = archive.core.ExtractedSlot {
+        category: .Ship,
+        index: 0u64,
+        name: "Horizon",
+        seed: "0xabc",
+        extra: Map.new<str, str>(),
+        payload: archive.core.json_empty_object(),
+        empty: false,
+        readonly: false,
+        class_name: "S",
+        item_type: "Fighter",
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: "",
+    }
+    let html = web.render_html { v =>
+        draw_save_slot_table(mut v, "ship", [slot.clone()], true, "", archive.core.adapter_columns(.Ship), "1 de 1", "", .None, .None, [], { move _c, move _i => () }, { move _c, move _i => () }, { move _c, move _i => () }, { move _id, move _ev => () }, { move _i => () }, { move _i => () }, { move _i => () }, ())
+    }
+    assert html.contains("Horizon")
+    assert html.contains("Slot")
+    assert html.contains("Caça")
+}

@@ -1,0 +1,222 @@
+/// Arquiva o slot aberto no arquivo pessoal.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveSlotDraft {
+    pub description: str = ""
+    pub notes: str = ""
+    pub tags: Vec<str> = []
+    pub screenshot_path: Option<str> = .None
+    pub rank_atk: str = ""
+    pub rank_agi: str = ""
+    pub rank_hp: str = ""
+    pub ship_type: str = ""
+    pub error: str = ""
+    pub form_key: str = ""
+}
+
+pub fn archive_slot_key(item: Option<archive.core.ExtractedSlot>, open: bool) -> str {
+    if !open { return "" }
+    let .Some(slot) = item else { return "" }
+    let cat = archive.core.category_slug(slot.category)
+    "$cat:${slot.index}"
+}
+
+pub fn archive_slot_defaults(item: Option<archive.core.ExtractedSlot>) -> ArchiveSlotDraft {
+    let .Some(raw) = item else { return ArchiveSlotDraft {} }
+    let slot = raw.clone()
+    let category = archive.core.category_slug(slot.category)
+    let next_type = if category == "multitool" { archive.core.archive_multitool_type(slot.item_type) } else { slot.item_type.clone() }
+    let tags = if category == "multitool" {
+        archive.core.replace_multitool_type_tag(archive.core.auto_tags_from_slot(slot), next_type)
+    } else {
+        archive.core.auto_tags_from_slot(slot)
+    }
+    ArchiveSlotDraft {
+        description: slot.name.clone(),
+        notes: "",
+        tags: tags,
+        screenshot_path: .None,
+        rank_atk: "",
+        rank_agi: "",
+        rank_hp: "",
+        ship_type: next_type,
+        error: "",
+        form_key: archive_slot_key(.Some(slot), true),
+    }
+}
+
+pub fn draw_archive_item_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    item: Option<archive.core.ExtractedSlot>,
+    category: str,
+    draft: ArchiveSlotDraft,
+    tags_state: TagInputState,
+    all_tags: Vec<ArchiveTag>,
+    pending: bool,
+    shot_pending: bool,
+    shot_error: str,
+    on_close: M,
+    on_title: (move str) -> M,
+    on_notes: (move str) -> M,
+    on_type: (move str) -> M,
+    on_tags: (move TagInputEvent) -> M,
+    on_rank: (move CompanionRankEvent) -> M,
+    on_remove_photo: M,
+    on_pick_photo: M,
+    on_submit: M,
+) {
+    let name = if item is .Some(slot) { slot.name.clone() } else { category_label(category) }
+    let title = fill_named(message("archive.archiveTitle"), "name", name)
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "archive-item",
+        send,
+        title,
+        "",
+        "sm:max-w-lg",
+        true,
+        "Fechar",
+        on_close.clone(),
+        { _v => () },
+        { v =>
+            draw_archive_item_form(mut v, item, category, draft, tags_state, all_tags, pending, shot_pending, shot_error, on_title, on_notes, on_type, on_tags, on_rank, on_remove_photo, on_pick_photo)
+        },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "archive-cancel", .Outline, .Default, "", pending, on_close.clone()) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "archive-submit", .Default, .Default, "", pending, on_submit.clone()) { v =>
+                    if pending { v.text(message("common.archiving")) } else { v.text(message("common.archive")) }
+                }
+            }
+        },
+    )
+}
+
+priv fn draw_archive_item_form<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: Option<archive.core.ExtractedSlot>,
+    category: str,
+    draft: ArchiveSlotDraft,
+    tags_state: TagInputState,
+    all_tags: Vec<ArchiveTag>,
+    pending: bool,
+    shot_pending: bool,
+    shot_error: str,
+    on_title: (move str) -> M,
+    on_notes: (move str) -> M,
+    on_type: (move str) -> M,
+    on_tags: (move TagInputEvent) -> M,
+    on_rank: (move CompanionRankEvent) -> M,
+    on_remove_photo: M,
+    on_pick_photo: M,
+) {
+    let warning = if item is .Some(slot) { slot.warning.clone() } else { "" }
+    let freighter_base = item is .Some(slot) && archive.core.is_freighter_base_slot(slot)
+    let title_value = draft.description.clone()
+    let notes_value = draft.notes.clone()
+    let type_value = draft.ship_type.clone()
+    let error_text = draft.error.clone()
+    let tags_value = draft.tags.clone()
+    let photo = draft.screenshot_path.clone()
+    let rank = archive.core.CompanionRank { atk: draft.rank_atk.clone(), agi: draft.rank_agi.clone(), hp: draft.rank_hp.clone() }
+    v.div(class: "grid gap-4") { v =>
+        if !warning.is_empty() {
+            v.p(class: "rounded-lg border bg-muted/20 px-3 py-2 text-sm") { v => v.text(warning.clone()) }
+        }
+        if freighter_base {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("archive.freighterBaseNote")) }
+        }
+        if category == "exosuit" {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("archive.exosuitNote")) }
+        }
+        v.div(class: "grid gap-2") { v =>
+            draw_label(mut v, "") { v =>
+                v.attr("for", "archive-title")
+                v.text(message("common.title"))
+            }
+            draw_input(mut v, "archive-title", title_value.clone(), "", "", pending, on_title)
+            if !error_text.is_empty() {
+                v.p(class: "text-sm text-destructive") { v => v.text(error_text.clone()) }
+            }
+        }
+        v.div(class: "grid gap-2") { v =>
+            draw_label(mut v, "") { v =>
+                v.attr("for", "archive-notes")
+                v.text(message("common.description"))
+            }
+            draw_textarea(mut v, "archive-notes", notes_value.clone(), message("archive.notesPlaceholder"), "", pending, on_notes)
+        }
+        if category == "ship" {
+            v.div(class: "grid gap-2") { v =>
+                draw_label(mut v, "") { v => v.text(message("archive.columns.itemType")) }
+                draw_input(mut v, "archive-ship-type", type_value.clone(), message("archive.shipTypePlaceholder"), "", pending, on_type)
+            }
+        }
+        if category == "multitool" {
+            draw_multitool_type_field(mut v, "archive-tool-type", type_value.clone(), pending, on_type)
+        }
+        v.div(class: "grid gap-2") { v =>
+            draw_label(mut v, "") { v => v.text(message("common.tags")) }
+            draw_tag_input(tags_state, mut v, "archive-tags", "archive-tags", tags_value.clone(), all_tags, message("archive.tagPlaceholder"), pending, on_tags)
+        }
+        draw_screenshot_field(mut v, photo.clone(), true, pending, shot_pending, shot_error, on_remove_photo, on_pick_photo)
+        if category == "companion" {
+            draw_companion_rank_field(mut v, "archive-rank", rank.clone(), pending, on_rank)
+        }
+    }
+}
+
+test "dialogo de arquivar pede titulo e tags" {
+    let slot = archive.core.ExtractedSlot {
+        category: .Ship,
+        index: 0u64,
+        name: "Horizon",
+        seed: "0xabc",
+        extra: Map.new<str, str>(),
+        payload: archive.core.json_empty_object(),
+        empty: false,
+        readonly: false,
+        class_name: "S",
+        item_type: "Fighter",
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: "",
+    }
+    let draft = archive_slot_defaults(.Some(slot.clone()))
+    let html = web.render_html { v =>
+        draw_archive_item_dialog(
+            web.ui.Dialog.new(),
+            mut v,
+            { move _ev => () },
+            .Some(slot.clone()),
+            "ship",
+            draft.clone(),
+            TagInputState {},
+            [],
+            false,
+            false,
+            "",
+            (),
+            { move _s => () },
+            { move _s => () },
+            { move _s => () },
+            { move _ev => () },
+            { move _ev => () },
+            (),
+            (),
+            (),
+        )
+    }
+    assert html.contains("Arquivar Horizon")
+    assert html.contains("Título")
+    assert html.contains("Tags")
+    assert html.contains("Cancelar")
+}

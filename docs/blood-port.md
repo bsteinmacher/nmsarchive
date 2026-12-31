@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 4c concluída. **Próximo passo:** Fase 4d na branch `feat/blood-fase4d`, criada a partir da `blood` depois do merge da 4c.
+**Estado:** Fase 4d concluída. **Próximo passo:** Fase 4e na branch `feat/blood-fase4e`, criada a partir da `blood` depois do merge da 4d.
 
 ## Como usar
 
@@ -225,15 +225,15 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ### 4d. Save aberto
 
-- [ ] `upload-dropzone` (Adaptar): `<input type="file">` visível na área toda. Ilhas ainda não recebem `drop` ([issue #119](https://github.com/anomalyco/blood-web/issues/119))
-- [ ] `save-location-panel`
-- [ ] `save-dashboard` e `save-context-switch`
-- [ ] `currencies-dialog`
-- [ ] `category-view`, `save-category-panel` e `save-slot-grid` (Refazer o arraste): o `Sortable` insere e desloca, mas aqui a regra é **trocar dois índices**. Usar os eventos de ponteiro, sem teclado
-- [ ] `save-item-detail-dialog`: anterior e próximo também nas setas
-- [ ] `archive-item-dialog`
-- [ ] `apply-to-save-dialog` e `import-model-dialog`: só depois de `apply-depth` completo
-- [ ] `save-in-place` e `save-actions-menu`
+- [x] `upload-dropzone` (Adaptar): `<input type="file">` visível na área toda. Ilhas ainda não recebem `drop` ([issue #119](https://github.com/anomalyco/blood-web/issues/119))
+- [x] `save-location-panel`
+- [x] `save-dashboard` e `save-context-switch`
+- [x] `currencies-dialog`
+- [x] `category-view`, `save-category-panel` e `save-slot-grid` (Refazer o arraste): o `Sortable` insere e desloca, mas aqui a regra é **trocar dois índices**. Usar os eventos de ponteiro, sem teclado
+- [x] `save-item-detail-dialog`: anterior e próximo também nas setas
+- [x] `archive-item-dialog`
+- [x] `apply-to-save-dialog` e `import-model-dialog`: só depois de `apply-depth` completo
+- [x] `save-in-place` e `save-actions-menu`
 
 ### 4e. Configurações
 
@@ -330,3 +330,10 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - Sem save aberto, Aplicar no save vai para `/save`. Com save pronto, a 4c busca o item e ainda não abre o diálogo de apply. `version-mismatch-dialog` está portado; o apply da 4d é quem o abre.
   - O badge de slot da sessão compara a seed. A sessão fica vazia até a 4d.
   - O teste nativo recusou `UseUninit` quando um `str` era interpolado duas vezes, quando `send` era chamado no loop dos chips, ou quando `menu_send` atravessava views aninhadas. A correção clona o campo, desenha o input antes dos chips com `order-1`/`order-2`, e extrai o corpo do card e da linha sem o menu.
+- **2026-12-31:** Fase 4d fechada na branch `feat/blood-fase4d`. Save aberto em `blood/ui/`: dropzone com input na área toda, pasta do jogo, dashboard, moedas, grade e tabela, detalhe com setas, arquivar, apply e importar modelo, gravar e baixar. O arraste troca dois índices com ponteiro, sem teclado. O menu Salvar do trilho substitui o placeholder da 4b. Com save pronto, Aplicar no arquivo abre o diálogo da 4d. Prévia em `http://127.0.0.1:4181` com RPC mock na cópia `blood/data/nmsarchive.db` e `save2.hg` de `.others/`, porque `blood run archive.server.main` continua recusado. O Next não foi aberto. Comparação visual: dashboard vazio e carregado, pasta, dropzone, moedas, naves em grade e tabela, detalhe, arquivar, importar modelo, apply a partir do arquivo, menu Salvar, tema claro e celular. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `save2.hg` comparado por equivalência de JSON. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 198 testes. `npm test`: 213.
+  - O blood-web envolve o diálogo em `.bw-dialog__body`. Sem flex e `min-height: 0`, a lista longa do apply estourava o `max-h` e o corpo não rolava.
+  - O diálogo de apply e o de versão ficam na casca, porque Aplicar no save abre a partir de `/archive/...`.
+  - Arquivo avulso desabilita "Salvar neste arquivo", como o menu atual. A prévia não grava na pasta da Steam.
+  - Os saves em `.others/` não trazem `ExpeditionContext`. O interruptor Principal/Expedição some nesse caso; o teste cobre o desenho.
+  - A cópia do banco ainda não tem os WebP em `blood/data/screenshots/`. Na prévia as fotos da grade do save quebram, como na 4c.
+  - `blood/public/save2.hg` serviu só para carregar o save na prévia e foi apagado.

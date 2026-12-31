@@ -1,0 +1,29 @@
+/// Importar modelo reusa o diálogo de apply com o slot de destino.
+namespace archive.ui
+
+pub fn import_model_open(open: bool, item: Option<archive.core.ExtractedSlot>) -> bool {
+    open && item is .Some(_)
+}
+
+test "importar modelo so abre com slot" {
+    let slot = archive.core.ExtractedSlot {
+        category: .Ship,
+        index: 0u64,
+        name: "Horizon",
+        seed: "0xabc",
+        extra: Map.new<str, str>(),
+        payload: archive.core.json_empty_object(),
+        empty: false,
+        readonly: false,
+        class_name: "",
+        item_type: "",
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: "",
+    }
+    assert import_model_open(true, .Some(slot))
+    assert !import_model_open(true, .None)
+    assert !import_model_open(false, .None)
+}

@@ -1,0 +1,386 @@
+/// Desenha o dashboard e a categoria do save aberto.
+namespace archive.ui
+
+pub fn draw_save_route(mut v: web.View<AppMsg>, s: AppState) {
+    match s.route {
+        .Save => { draw_save_dashboard_route(mut v, s) },
+        .SaveCategory(category) => { draw_save_category_route(mut v, s, category) },
+        _ => {},
+    }
+    draw_save_dialogs(mut v, s)
+}
+
+/// Apply e versão podem abrir a partir do arquivo, fora das rotas do save.
+pub fn draw_save_apply_overlays(mut v: web.View<AppMsg>, s: AppState) {
+    if s.save.apply_dialog.open || s.save.import_dialog.open {
+        draw_apply_dialog_route(mut v, s)
+    }
+    if s.save.version.open {
+        draw_version_mismatch_dialog(
+            s.save.version,
+            mut v,
+            { move ev => .Save(.VersionEv(move ev)) },
+            .Save(.VersionCancel),
+            .Save(.VersionConfirm),
+        )
+    }
+}
+
+priv fn draw_save_dashboard_route(mut v: web.View<AppMsg>, s: AppState) {
+    draw_save_dashboard(
+        mut v,
+        s.session,
+        s.location,
+        s.save.source_panel == "folder",
+        s.save.source_panel == "loose",
+        s.save.custom_path,
+        s.save.picking,
+        s.save.folder_stale,
+        s.save.discard,
+        s.save.download_menu,
+        s.save.newer_mapping,
+        s.save.mapping_pending,
+        .Save(.ToggleFolder),
+        .Save(.ToggleLoose),
+        .Save(.PickFolder),
+        { move path => .Save(.Path(move path)) },
+        .Save(.UsePath),
+        { move path => .Save(.Account(move path)) },
+        { move slot => .Save(.Slot(move slot)) },
+        { move name => .Save(.File(move name)) },
+        .Save(.ClearFolder),
+        .Save(.Reload),
+        .Save(.SaveHere),
+        .Save(.OpenFile),
+        { move ev => .Save(.FolderStaleEv(move ev)) },
+        .Save(.FolderStaleCancel),
+        .Save(.FolderStaleOverwrite),
+        .Save(.ContextMain),
+        .Save(.ContextExpedition),
+        .Save(.EditCurrency("units")),
+        .Save(.EditCurrency("nanites")),
+        .Save(.EditCurrency("specials")),
+        .Save(.ExportShips),
+        .Save(.ImportNmsitem),
+        .Save(.CloseSave),
+        .Save(.UpdateMapping),
+        .Save(.PickSave),
+        { move ev => .Save(.DownloadMenu(move ev)) },
+        { move ev => .Save(.DiscardEv(move ev)) },
+        .Save(.DiscardClose),
+        .Save(.DiscardBack),
+    )
+}
+
+priv fn draw_save_category_route(mut v: web.View<AppMsg>, s: AppState, category: str) {
+    draw_category_view(mut v, category, { v =>
+        if !s.session.hydrated || s.session.status is .Loading {
+            draw_save_category_empty(mut v, category, true, .Save(.GoDashboard))
+            return
+        }
+        if s.session.status != SessionStatus.Ready || s.session.summary is .None {
+            draw_save_category_empty(mut v, category, false, .Save(.GoDashboard))
+            return
+        }
+        draw_save_category_body(mut v, s, category)
+    })
+}
+
+priv fn draw_save_category_body(mut v: web.View<AppMsg>, s: AppState, category: str) {
+    let items = session_category_slots(s.session, category)
+    let listed = save_listed_slots(category, items)
+    let automatic = save_automatic_slots(items)
+    let interior = if category == "freighter" { freighter_base_slots(s) } else { Vec.new<archive.core.ExtractedSlot>() }
+    let deep = if category == "base" { session_category_slots(s.session, "deepspace") } else { Vec.new<archive.core.ExtractedSlot>() }
+    let stations = if category == "base" { session_category_slots(s.session, "spacestation") } else { Vec.new<archive.core.ExtractedSlot>() }
+    let caption = save_caption(category, listed)
+    let empty = if category == "base" { message("save.emptyPlanet") } else if category == "deepspace" { message("save.emptyDeepspace") } else if category == "spacestation" { message("save.emptyStation") } else { "" }
+    let kind = archive.core.parse_category(category) ?? .Ship
+    v.p(class: "sr-only") { v =>
+        v.attr("role", "status")
+        v.attr("aria-live", "polite")
+        v.text(s.save.live_message.clone())
+    }
+    v.div(class: "flex flex-col gap-6") { v =>
+        v.div(class: "flex flex-wrap items-center gap-2") { v =>
+            draw_save_context_switch(mut v, s.session.expedition_available, s.session.save_context, false, .Save(.ContextMain), .Save(.ContextExpedition))
+            v.div(class: "ml-auto") { v =>
+                draw_list_view_toggle(mut v, s.save.view, .Save(.Grid), .Save(.Table))
+            }
+        }
+        let wrap = if category == "freighter" || category == "base" { "grid min-w-0 gap-8" } else { "contents" }
+        v.div(class: wrap) { v =>
+            draw_save_slot_list(mut v, s, category, listed, archive.core.is_reorderable_category(category), "", archive.core.adapter_columns(kind), caption, empty, true)
+            if category == "freighter" {
+                let base_caption = if interior.len() <= 1u64 { message("save.freighterBaseCaption") } else { fill_named(message("save.freighterBaseCount"), "count", "${interior.len()}") }
+                draw_save_slot_list(mut v, s, "base", interior, false, "freighter-base", archive.core.adapter_columns(.Base), base_caption, message("save.emptyFreighterBase"), false)
+            }
+            if category == "base" {
+                let deep_filled = filled_nonempty(deep)
+                let station_filled = filled_nonempty(stations)
+                draw_save_slot_list(mut v, s, "deepspace", deep, false, "deepspace", archive.core.adapter_columns(.Deepspace), fill_named(message("save.deepSpaceCount"), "count", "$deep_filled"), message("save.emptyDeepspaceShort"), false)
+                draw_save_slot_list(mut v, s, "spacestation", stations, false, "spacestations", archive.core.adapter_columns(.Spacestation), fill_named(message("save.stationsCount"), "count", "$station_filled"), message("save.emptyStationShort"), false)
+            }
+        }
+        if automatic.len() > 0u64 {
+            let auto_cols = Vec.new<archive.core.AdapterColumn>()
+            auto_cols.push(archive.core.AdapterColumn { id: "itemType", header: "Type" })
+            auto_cols.push(archive.core.AdapterColumn { id: "stat", header: "Stat" })
+            auto_cols.push(archive.core.AdapterColumn { id: "seed", header: "Seed" })
+            draw_save_slot_list(mut v, s, category, automatic, false, "", auto_cols, fill_named(message("save.automaticCaption"), "count", "${automatic.len()}"), "", false)
+        }
+    }
+}
+
+priv fn freighter_base_slots(s: AppState) -> Vec<archive.core.ExtractedSlot> {
+    let out = Vec.new<archive.core.ExtractedSlot>()
+    for slot in session_category_slots(s.session, "base") {
+        if archive.core.is_freighter_base_slot(slot) { out.push(slot.clone()) }
+    }
+    out
+}
+
+priv fn filled_nonempty(items: Vec<archive.core.ExtractedSlot>) -> u64 {
+    let n = 0u64
+    for item in items {
+        if !item.empty { n += 1u64 }
+    }
+    n
+}
+
+priv fn draw_save_slot_list(
+    mut v: web.View<AppMsg>,
+    s: AppState,
+    category: str,
+    items: Vec<archive.core.ExtractedSlot>,
+    reorderable: bool,
+    section_id: str,
+    columns: Vec<archive.core.AdapterColumn>,
+    caption: str,
+    empty_message: str,
+    live_drag: bool,
+) {
+    let dragging = if live_drag { s.save.dragging } else { Option<u64>.None }
+    let over = if live_drag { s.save.over } else { Option<u64>.None }
+    if s.save.view == "table" {
+        draw_save_slot_table(
+            mut v,
+            category,
+            items,
+            reorderable,
+            section_id,
+            columns,
+            caption,
+            empty_message,
+            dragging,
+            over,
+            s.save.slot_menus,
+            { move cat, move index => .Save(.Select(move cat, index)) },
+            { move cat, move index => .Save(.ArchiveSlot(move cat, index)) },
+            { move cat, move index => .Save(.ExportSlot(move cat, index)) },
+            { move id, move ev => .Save(.SlotMenu(move id, move ev)) },
+            { move index => .Save(.DragStart(index)) },
+            { move index => .Save(.DragOver(index)) },
+            { move index => .Save(.DragDrop(index)) },
+            .Save(.DragEnd),
+        )
+    } else {
+        draw_save_slot_grid(
+            mut v,
+            category,
+            items,
+            reorderable,
+            section_id,
+            caption,
+            empty_message,
+            dragging,
+            over,
+            s.save.archived,
+            s.save.slot_menus,
+            { move cat, move index => .Save(.Select(move cat, index)) },
+            { move cat, move index => .Save(.ArchiveSlot(move cat, index)) },
+            { move cat, move index => .Save(.ExportSlot(move cat, index)) },
+            { move id, move ev => .Save(.SlotMenu(move id, move ev)) },
+            { move index => .Save(.DragStart(index)) },
+            { move index => .Save(.DragOver(index)) },
+            { move index => .Save(.DragDrop(index)) },
+            .Save(.DragEnd),
+        )
+    }
+}
+
+priv fn draw_save_dialogs(mut v: web.View<AppMsg>, s: AppState) {
+    if !s.save.currency_field.is_empty() {
+        draw_currencies_dialog(
+            s.save.currency,
+            mut v,
+            { move ev => .Save(.CurrencyEv(move ev)) },
+            s.save.currency_field,
+            s.save.currency_value,
+            s.save.currency_error,
+            .Save(.CurrencyClose),
+            { move value => .Save(.CurrencyValue(move value)) },
+            .Save(.CurrencySave),
+        )
+    }
+    if s.save.selected_index is .Some(_) {
+        let item = selected_draw_slot(s)
+        let nav = detail_nav_items(s)
+        draw_save_item_detail_dialog(
+            s.save.detail,
+            mut v,
+            { move ev => .Save(.DetailEv(move ev)) },
+            item,
+            s.save.selected_category,
+            nav,
+            s.save.archived,
+            s.save.confirm_delete,
+            s.save.clearing,
+            .Save(.DetailClose),
+            .Save(.DetailPrev),
+            .Save(.DetailNext),
+            .Save(.DetailArchive),
+            .Save(.DetailExport),
+            .Save(.DetailImport),
+            .Save(.AskDelete),
+            .Save(.CancelDelete),
+            .Save(.ConfirmDelete),
+            .Save(.CopySeed),
+        )
+    }
+    if s.save.archiving_index is .Some(_) {
+        draw_archive_item_dialog(
+            s.save.archive_dialog,
+            mut v,
+            { move ev => .Save(.ArchiveEv(move ev)) },
+            archiving_draw_slot(s),
+            s.save.archiving_category,
+            s.save.draft,
+            s.save.tags,
+            s.archive.all_tags,
+            s.save.archive_pending,
+            s.save.shot_pending,
+            s.save.shot_error,
+            .Save(.ArchiveClose),
+            { move value => .Save(.ArchiveTitle(move value)) },
+            { move value => .Save(.ArchiveNotes(move value)) },
+            { move value => .Save(.ArchiveType(move value)) },
+            { move ev => .Save(.ArchiveTags(move ev)) },
+            { move ev => .Save(.ArchiveRank(move ev)) },
+            .Save(.RemovePhoto),
+            .Save(.PickPhoto),
+            .Save(.ArchiveSubmit),
+        )
+    }
+}
+
+priv fn selected_draw_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.selected_index else { return .None }
+    session_find_slot(s.session, s.save.selected_category, index)
+}
+
+priv fn archiving_draw_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.archiving_index else { return .None }
+    session_find_slot(s.session, s.save.archiving_category, index)
+}
+
+priv fn detail_nav_items(s: AppState) -> Vec<archive.core.ExtractedSlot> {
+    let .Some(slot) = selected_draw_slot(s) else { return [] }
+    let category = save_route_category(s.route) ?? s.save.selected_category
+    save_nav_slots(
+        category,
+        slot,
+        save_listed_slots(category, session_category_slots(s.session, category)),
+        save_automatic_slots(session_category_slots(s.session, category)),
+        if category == "freighter" { freighter_base_slots(s) } else { [] },
+        if category == "base" { session_category_slots(s.session, "deepspace") } else { [] },
+        if category == "base" { session_category_slots(s.session, "spacestation") } else { [] },
+    )
+}
+
+priv fn draw_apply_dialog_route(mut v: web.View<AppMsg>, s: AppState) {
+    let file = current_apply_draw_file(s)
+    let dest = dest_draw_slot(s)
+    let category = if file is .Some(item) { item.category.clone() } else if dest is .Some(slot) { archive.core.category_slug(slot.category) } else { "" }
+    let picker = archive.core.uses_slot_picker(category)
+    let kind = archive.core.parse_category(category) ?? .Ship
+    let slots = session_category_slots(s.session, category)
+    let targets = archive.core.apply_target_slots(kind, slots)
+    let filled = Vec.new<archive.core.ExtractedSlot>()
+    let empty: Option<archive.core.ExtractedSlot> = .None
+    for slot in targets {
+        if slot.empty {
+            if empty is .None { empty = .Some(slot.clone()) }
+        } else {
+            filled.push(slot.clone())
+        }
+    }
+    let preview = if !picker && file is .Some(item) {
+        apply_preview_text(archive.core.preview_direct_apply(kind, slots, item.seed))
+    } else {
+        ""
+    }
+    let empty_caption = if empty is .Some(slot) { apply_slot_caption(slot) } else { "" }
+    let title = if dest is .Some(_) && s.save.apply_source_json.is_empty() { message("archive.importModel") } else { message("archive.applyTitle") }
+    let confirm = if dest is .Some(_) && s.save.apply_source_json.is_empty() { message("common.import") } else { message("common.apply") }
+    let confirm_disabled = file is .None || (s.save.apply_picking && s.save.apply_detail_json.is_empty()) || (picker && s.save.apply_target_new && empty is .None) || (picker && !s.save.apply_target_new && s.save.apply_overlay_index is .None)
+    draw_apply_to_save_dialog(
+        s.save.apply_dialog,
+        mut v,
+        { move ev => .Save(.ApplyEv(move ev)) },
+        s.save.apply_picking,
+        title,
+        s.save.apply_loading,
+        s.save.apply_error,
+        s.save.apply_items,
+        s.save.apply_picked_id,
+        picker,
+        preview,
+        empty is .Some(_),
+        empty_caption,
+        filled,
+        s.save.apply_target_new,
+        s.save.apply_overlay_index,
+        category,
+        s.save.apply_depth_model,
+        archive.core.ApplyParts {
+            name: s.save.apply_part_name,
+            model: s.save.apply_part_model,
+            class: s.save.apply_part_class,
+            slots: s.save.apply_part_slots,
+            inventory: s.save.apply_part_inventory,
+            technologies: s.save.apply_part_tech,
+            origin: s.save.apply_part_origin,
+        },
+        "",
+        "",
+        s.save.apply_pending,
+        confirm_disabled,
+        confirm,
+        .Save(.ApplyClose),
+        { move id => .Save(.ApplyPick(move id)) },
+        .Save(.ApplyNew),
+        .Save(.ApplyOverlay),
+        { move value => .Save(.ApplyOverlayIndex(move value)) },
+        .Save(.ApplyDepthModel),
+        .Save(.ApplyDepthTech),
+        { move id => .Save(.ApplyPart(move id)) },
+        .Save(.ApplyConfirm),
+    )
+}
+
+priv fn current_apply_draw_file(s: AppState) -> Option<archive.core.NmsItemFile> {
+    if !s.save.apply_source_json.is_empty() {
+        let parsed = try archive.core.parse_nms_item(s.save.apply_source_json)
+        if parsed is .Ok(item) { return .Some(item) }
+    }
+    if decode_detail(s.save.apply_detail_json) is .Some(detail) {
+        return detail_to_nms_item(detail, iso_from_unix_ms(s.now_ms))
+    }
+    .None
+}
+
+priv fn dest_draw_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.apply_dest_index else { return .None }
+    session_find_slot(s.session, s.save.apply_dest_category, index)
+}

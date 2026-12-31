@@ -33,3 +33,9 @@ pub fn pack_nmsitem_zip(items: Vec<NmsItemFile>) -> Vec<u8> fails { zip.Error } 
     }
     archive.to_bytes()
 }
+
+pub fn try_pack_nmsitem_zip(items: Vec<NmsItemFile>) -> Option<Vec<u8>> {
+    let packed = try pack_nmsitem_zip(items)
+    if packed is .Ok(bytes) { return .Some(bytes) }
+    .None
+}

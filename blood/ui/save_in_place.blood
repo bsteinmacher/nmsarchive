@@ -1,0 +1,31 @@
+/// Relato do salvar neste arquivo: backup, download do par, ou disco mais novo.
+namespace archive.ui
+
+pub fn edited_save_name(file_name: str) -> str {
+    let name = if file_name.is_empty() { "save.hg" } else { file_name.clone() }
+    let lower = std.text.ascii_lower_str(name)
+    if lower.ends_with(".hg") {
+        let stem = name[..name.len() - 3u64].clone()
+        return "$stem-edited.hg"
+    }
+    "$name-edited.hg"
+}
+
+pub fn save_report_unbound() -> str {
+    message("save.unbound")
+}
+
+pub fn save_report_downloaded(backup: str, file: str) -> str {
+    fill_named(fill_named(message("save.downloadedPair"), "backup", backup), "file", file)
+}
+
+pub fn save_report_saved(file: str, backup: str) -> str {
+    fill_named(fill_named(message("save.savedWithBackup"), "file", file), "backup", backup)
+}
+
+test "nome do arquivo editado troca o sufixo hg" {
+    assert edited_save_name("save2.hg") == "save2-edited.hg"
+    assert edited_save_name("SAVE.HG") == "SAVE-edited.hg"
+    assert edited_save_name("") == "save-edited.hg"
+    assert save_report_saved("save2.hg", "save2-2026.hg").contains("save2.hg")
+}

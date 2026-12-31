@@ -1,0 +1,51 @@
+/// Área de arquivo avulso. O input cobre a área toda: a ilha ainda não recebe drop.
+namespace archive.ui
+
+pub const SAVE_FILE_MAX_BYTES: u64 = 67108864u64
+pub const SAVE_INPUT_KEY: str = "save-file"
+
+pub fn draw_upload_dropzone<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    loading: bool,
+    on_pick: M,
+) {
+    v.div(class: "relative flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-6 py-12 text-center text-sm text-muted-foreground") { v =>
+        if loading {
+            icon_loader(mut v, "size-6 animate-spin")
+        } else {
+            icon_upload(mut v, "size-6")
+        }
+        v.p { v =>
+            if loading { v.text(message("save.decoding")) } else { v.text(message("save.dropSave")) }
+        }
+        v.el("input", key: SAVE_INPUT_KEY, class: "absolute inset-0 z-10 cursor-pointer opacity-0", disabled: loading) { v =>
+            v.attr("type", "file")
+            v.attr("accept", ".hg,.json,application/octet-stream")
+            v.attr("data-nms-save", "true")
+            v.attr("aria-label", message("save.chooseSave"))
+            v.on(web.CHANGE) { _ev => .Some(on_pick.clone()) }
+        }
+        draw_button(mut v, "choose-save", .Default, .Default, "relative z-0", loading, on_pick.clone()) { v =>
+            v.text(message("save.chooseSave"))
+        }
+    }
+}
+
+test "dropzone mostra o input de save na area toda" {
+    let html = web.render_html { v =>
+        draw_upload_dropzone(mut v, false, ())
+    }
+    assert html.contains("Solte um save.hg aqui.")
+    assert html.contains("Escolher save.hg")
+    assert html.contains("type=\"file\"")
+    assert html.contains("data-nms-save=\"true\"")
+    assert html.contains("absolute inset-0")
+}
+
+test "dropzone em leitura troca o texto" {
+    let html = web.render_html { v =>
+        draw_upload_dropzone(mut v, true, ())
+    }
+    assert html.contains("Abrindo o save…")
+    assert html.contains("disabled")
+}

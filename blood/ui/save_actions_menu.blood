@@ -1,0 +1,99 @@
+/// Menu Salvar do trilho: neste arquivo ou baixar o editado.
+namespace archive.ui
+
+pub fn draw_save_actions_menu<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    menu: DropdownMenu,
+    send: (move DropdownMenu.Event) -> M,
+    dirty: bool,
+    writing: bool,
+    ready: bool,
+    can_save_here: bool,
+    confirm_stale: web.ui.Dialog,
+    stale_send: (move web.ui.Dialog.Event) -> M,
+    on_stale_cancel: M,
+    on_stale_save: M,
+) {
+    let variant: ButtonVariant = if dirty { .Default } else { .Outline }
+    let trigger_class = button_class(variant, .Default, "w-full")
+    let save_here = message("save.saveHere")
+    let download_edited = message("save.downloadEdited")
+    let save_off = writing || !can_save_here
+    let download_off = writing || !ready
+    let _ = draw_dropdown_menu_top_disabled(menu, mut v, "save-actions", send, { v =>
+        v.class(trigger_class.clone())
+        v.attr("data-slot", "button")
+        if writing { v.attr("disabled", "true") }
+        icon_save(mut v)
+        if writing { v.text(message("common.saving")) } else { v.text(message("common.save")) }
+        icon_chevron_up(mut v, "ms-auto")
+    }, [save_here, download_edited], [save_off, download_off], "w-full")
+    if confirm_stale.open {
+        let _ = draw_dialog(
+            confirm_stale,
+            mut v,
+            "disk-changed",
+            stale_send,
+            message("save.diskChangedTitle"),
+            message("save.diskChangedBody"),
+            "sm:max-w-md",
+            true,
+            "Fechar",
+            on_stale_cancel.clone(),
+            { _v => () },
+            { _v => () },
+            { v =>
+                draw_dialog_footer(mut v, "") { v =>
+                    draw_button(mut v, "stale-menu-cancel", .Outline, .Default, "", false, on_stale_cancel.clone()) { v =>
+                        v.text(message("common.cancel"))
+                    }
+                    draw_button(mut v, "stale-menu-save", .Default, .Default, "", false, on_stale_save.clone()) { v =>
+                        v.text(message("save.saveAnyway"))
+                    }
+                }
+            },
+        )
+    }
+}
+
+test "menu salvar oferece gravar e baixar" {
+    let html = web.render_html { v =>
+        draw_save_actions_menu(
+            mut v,
+            DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 },
+            { move _ev => () },
+            true,
+            false,
+            true,
+            true,
+            web.ui.Dialog.new(),
+            { move _ev => () },
+            (),
+            (),
+        )
+    }
+    assert html.contains("Salvar")
+    assert html.contains("Salvar neste arquivo")
+    assert html.contains("Baixar arquivo editado")
+}
+
+test "arquivo avulso desabilita gravar neste arquivo" {
+    let html = web.render_html { v =>
+        draw_save_actions_menu(
+            mut v,
+            DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 },
+            { move _ev => () },
+            false,
+            false,
+            true,
+            false,
+            web.ui.Dialog.new(),
+            { move _ev => () },
+            (),
+            (),
+        )
+    }
+    assert html.contains("data-disabled=\"true\"")
+    assert html.contains("Salvar neste arquivo")
+    assert html.contains("Baixar arquivo editado")
+}

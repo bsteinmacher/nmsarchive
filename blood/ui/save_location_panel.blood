@@ -1,0 +1,370 @@
+/// Pasta do jogo no dashboard. A escolha pelo navegador não entra.
+namespace archive.ui
+
+priv const PATH_INPUT: str = "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30"
+
+pub fn location_mode_of(loc: SaveLocation, session: SaveSession, name: str) -> str {
+    if session.origin == .Some(SessionOrigin.Directory) && session.summary is .Some(summary) && name == loc.bound_name && !loc.disk_stale {
+        return summary.game_mode_label.clone()
+    }
+    for row in loc.summaries {
+        if row.0 == name { return row.1.game_mode_label.clone() }
+    }
+    ""
+}
+
+pub fn location_slot_label(loc: SaveLocation, session: SaveSession, slot: LocationSlot) -> str {
+    let selected = location_entry(loc.slots, loc.selected_name)
+    let selected_mode = if selected is .Some(file) {
+        let belongs = false
+        for item in slot.files {
+            if item.name == file.name { belongs = true }
+        }
+        if belongs { location_mode_of(loc, session, file.name) } else { "" }
+    } else {
+        ""
+    }
+    let mode = if !selected_mode.is_empty() {
+        selected_mode
+    } else {
+        let found = ""
+        for file in slot.files {
+            let label = location_mode_of(loc, session, file.name)
+            if found.is_empty() && !label.is_empty() { found = label }
+        }
+        found
+    }
+    let slot_n = "${slot.slot}"
+    if mode.is_empty() {
+        fill_named(message("save.slotOnly"), "slot", slot_n)
+    } else {
+        fill_named(fill_named(message("save.slotOption"), "slot", slot_n), "mode", mode)
+    }
+}
+
+priv fn location_files_of(loc: SaveLocation) -> Vec<LocationFile> {
+    let selected = location_entry(loc.slots, loc.selected_name)
+    let slot_number = if selected is .Some(_) {
+        let n = 0u64
+        for slot in loc.slots {
+            for file in slot.files {
+                if file.name == loc.selected_name { n = slot.slot }
+            }
+        }
+        n
+    } else if loc.slots.len() > 0u64 {
+        loc.slots[0].slot
+    } else {
+        0u64
+    }
+    for slot in loc.slots {
+        if slot.slot == slot_number { return slot.files.clone() }
+    }
+    []
+}
+
+priv fn newest_location_name(files: Vec<LocationFile>) -> str {
+    let entries = Vec.new<archive.core.SaveFileEntry>()
+    for file in files {
+        let .Some(identity) = archive.core.identify_save_file(file.name) else { continue }
+        let stamp = if file.last_modified < 0i64 { 0u64 } else { file.last_modified.to_u64() }
+        entries.push(archive.core.SaveFileEntry {
+            name: identity.name,
+            slot: identity.slot,
+            kind: identity.kind,
+            index: identity.index,
+            last_modified: stamp,
+        })
+    }
+    if archive.core.newest_save(entries) is .Some(file) { return file.name }
+    ""
+}
+
+priv fn draw_unselected_folder<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    custom_path: str,
+    picking: bool,
+    on_pick: M,
+    on_path: (move str) -> M,
+    on_use_path: M,
+) {
+    v.div(class: "grid gap-3") { v =>
+        draw_button(mut v, "choose-folder", .Default, .Default, "justify-self-start", picking, on_pick) { v =>
+            icon_folder_open(mut v)
+            if picking { v.text(message("save.choosing")) } else { v.text(message("save.chooseFolder")) }
+        }
+        v.div(class: "flex items-center gap-2") { v =>
+            let path_class = "$PATH_INPUT flex-1"
+            v.el("input", key: "folder-path", class: path_class) { v =>
+                v.attr("type", "text")
+                v.attr("placeholder", message("save.pathPlaceholder"))
+                v.attr("aria-label", message("save.pathLabel"))
+                v.value(custom_path.clone())
+                v.on(web.INPUT) { ev =>
+                    if ev.composing { .None } else { .Some(on_path(ev.value.clone())) }
+                }
+                v.on(web.KEY_DOWN) { ev =>
+                    if ev.key == "Enter" { .Some(on_use_path.clone()) } else { .None }
+                }
+            }
+            draw_button(mut v, "use-path", .Outline, .Default, "", custom_path.trim().is_empty() || picking, on_use_path.clone()) { v =>
+                v.text(message("save.usePath"))
+            }
+        }
+    }
+}
+
+pub fn draw_save_location_panel<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    loc: SaveLocation,
+    session: SaveSession,
+    expanded: bool,
+    custom_path: str,
+    picking: bool,
+    confirm_stale: web.ui.Dialog,
+    on_toggle: M,
+    on_pick: M,
+    on_path: (move str) -> M,
+    on_use_path: M,
+    on_account: (move str) -> M,
+    on_slot: (move str) -> M,
+    on_file: (move str) -> M,
+    on_clear: M,
+    on_reload: M,
+    on_save: M,
+    on_open: M,
+    stale_send: (move web.ui.Dialog.Event) -> M,
+    on_stale_cancel: M,
+    on_stale_overwrite: M,
+) {
+    let busy = loc.scanning || loc.writing || session.status is .Loading || !loc.hydrated
+    let files = location_files_of(loc)
+    let newest = newest_location_name(files)
+    let selected = location_entry(loc.slots, loc.selected_name)
+    let slot_number = if selected is .Some(_) {
+        let n = ""
+        for slot in loc.slots {
+            for file in slot.files {
+                if file.name == loc.selected_name { n = "${slot.slot}" }
+            }
+        }
+        n
+    } else if loc.slots.len() > 0u64 {
+        let first = loc.slots[0].slot
+        "$first"
+    } else {
+        ""
+    }
+    let same_folder = !loc.save_folder_name.is_empty() && loc.save_folder_name == loc.backup_folder_name
+    let linked = !loc.bound_name.is_empty() && loc.bound_name == loc.selected_name && session.origin == .Some(SessionOrigin.Directory) && (session.status is .Ready || session.status is .Loading)
+    draw_collapsible_card(mut v, "folder", message("save.folderTitle"), "", message("save.folderExpand"), message("save.folderCollapse"), expanded, on_toggle, "grid gap-4", { v =>
+        if !loc.hydrated {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("save.searchingFolder")) }
+        } else if !loc.supported {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("save.browserNoFolder")) }
+        } else if loc.save_folder_name.is_empty() {
+            draw_unselected_folder(mut v, custom_path, picking, on_pick, on_path, on_use_path)
+        } else {
+            v.div(class: "grid gap-4 sm:grid-cols-2") { v =>
+                if loc.local_folders.len() > 1u64 {
+                    v.el("label", class: "grid gap-1.5 sm:col-span-2") { v =>
+                        v.span(class: "text-xs text-muted-foreground") { v => v.text(message("save.account")) }
+                        draw_select(mut v, "folder-account", "folder-account", loc.save_folder_path, busy, "", on_account) { v =>
+                            for folder in loc.local_folders {
+                                let label = "${folder.storage} · ${folder.name}"
+                                draw_option(mut v, folder.path.clone(), label)
+                            }
+                        }
+                    }
+                }
+                v.div(class: "grid gap-1") { v =>
+                    v.p(class: "text-xs text-muted-foreground") { v => v.text(message("save.origin")) }
+                    v.p(class: "text-sm") { v => v.text(archive.core.storage_from_folder_name(loc.save_folder_name)) }
+                }
+                v.div(class: "grid gap-1") { v =>
+                    v.p(class: "text-xs text-muted-foreground") { v => v.text(message("save.folder")) }
+                    v.div(class: "flex min-w-0 items-center gap-1") { v =>
+                        let shown = if loc.save_folder_path.is_empty() { loc.save_folder_name.clone() } else { loc.save_folder_path.clone() }
+                        v.p(class: "min-w-0 flex-1 truncate font-mono text-sm") { v =>
+                            v.attr("title", shown.clone())
+                            v.text(shown.clone())
+                        }
+                        draw_button(mut v, "remove-folder", .Secondary, .IconXs, "shrink-0 rounded-full", busy, on_clear) { v =>
+                            v.attr("aria-label", message("save.removeFolder"))
+                            icon_x(mut v)
+                        }
+                    }
+                }
+                v.el("label", class: "grid gap-1.5 sm:col-span-2") { v =>
+                    v.span(class: "text-xs text-muted-foreground") { v => v.text(message("save.slot")) }
+                    draw_select(mut v, "folder-slot", "folder-slot", slot_number, busy || loc.slots.len() == 0u64, "", on_slot) { v =>
+                        if loc.slots.len() == 0u64 { draw_option(mut v, "", message("common.none")) }
+                        for slot in loc.slots {
+                            let value = "${slot.slot}"
+                            let label = location_slot_label(loc, session, slot)
+                            draw_option(mut v, value, label)
+                        }
+                    }
+                }
+                v.el("label", class: "grid gap-1.5 sm:col-span-2") { v =>
+                    v.span(class: "text-xs text-muted-foreground") { v => v.text(message("save.file")) }
+                    draw_select(mut v, "folder-file", "folder-file", loc.selected_name, busy || files.len() == 0u64, "", on_file) { v =>
+                        if files.len() == 0u64 { draw_option(mut v, "", message("common.none")) }
+                        for file in files {
+                            let when = format_short_datetime(file.last_modified)
+                            let ident = archive.core.identify_save_file(file.name)
+                            let kind = if ident is .Some(id) && id.kind is .Auto { message("save.autoSave") } else { message("save.playerSave") }
+                            let recent = if file.name == newest { message("save.mostRecent") } else { "" }
+                            let label = "$kind · ${file.name} · $when$recent"
+                            draw_option(mut v, file.name.clone(), label)
+                        }
+                    }
+                }
+            }
+            v.div(class: "grid gap-1 text-sm text-muted-foreground") { v =>
+                v.p { v =>
+                    v.text(message("save.modified"))
+                    v.text(" ")
+                    v.span(class: "text-foreground") { v =>
+                        if selected is .Some(file) {
+                            v.text(format_medium_datetime(file.last_modified))
+                        } else {
+                            v.text("—")
+                        }
+                    }
+                }
+                v.p { v =>
+                    v.text(message("save.backupIn"))
+                    v.text(" ")
+                    v.span(class: "font-mono text-foreground") { v =>
+                        if loc.backup_folder_name.is_empty() {
+                            v.text(message("save.defaultBackup"))
+                        } else {
+                            v.text(loc.backup_folder_name.clone())
+                        }
+                    }
+                }
+                if same_folder {
+                    v.p { v => v.text(message("save.sameBackupName")) }
+                }
+            }
+            if loc.disk_stale {
+                v.p(class: "rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm") { v =>
+                    v.text(message("save.diskStale"))
+                }
+            }
+            v.div(class: "flex flex-wrap gap-2") { v =>
+                draw_button(mut v, "reload-disk", .Outline, .Default, "", busy || loc.selected_name.is_empty(), on_reload) { v =>
+                    icon_refresh_cw(mut v)
+                    v.text(message("save.reload"))
+                }
+                if linked {
+                    draw_button(mut v, "save-here", .Default, .Default, "", busy, on_save) { v =>
+                        icon_save(mut v)
+                        if loc.writing { v.text(message("common.saving")) } else { v.text(message("save.saveHere")) }
+                    }
+                } else {
+                    draw_button(mut v, "open-file", .Default, .Default, "", busy || loc.selected_name.is_empty(), on_open) { v =>
+                        icon_folder_open(mut v)
+                        v.text(message("save.openThisFile"))
+                    }
+                }
+            }
+        }
+        if !loc.error.is_empty() {
+            v.p(class: "text-sm text-destructive") { v => v.text(loc.error.clone()) }
+        }
+    })
+    if confirm_stale.open {
+        let _ = draw_dialog(
+            confirm_stale,
+            mut v,
+            "disk-stale-save",
+            stale_send,
+            message("save.diskChangedSaveTitle"),
+            message("save.diskChangedSaveBody"),
+            "sm:max-w-md",
+            true,
+            "Fechar",
+            on_stale_cancel.clone(),
+            { _v => () },
+            { _v => () },
+            { v =>
+                draw_dialog_footer(mut v, "") { v =>
+                    draw_button(mut v, "stale-cancel", .Outline, .Default, "", false, on_stale_cancel.clone()) { v =>
+                        v.text(message("common.cancel"))
+                    }
+                    draw_button(mut v, "stale-overwrite", .Default, .Default, "", false, on_stale_overwrite.clone()) { v =>
+                        v.text(message("save.overwrite"))
+                    }
+                }
+            },
+        )
+    }
+}
+
+pub fn draw_save_folder_settings<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    loc: SaveLocation,
+    expanded: bool,
+    custom_path: str,
+    picking: bool,
+    on_toggle: M,
+    on_pick: M,
+    on_path: (move str) -> M,
+    on_use_path: M,
+    on_clear: M,
+) {
+    draw_collapsible_card(mut v, "settings-folder", message("save.folderTitle"), "", message("save.folderExpand"), message("save.folderCollapse"), expanded, on_toggle, "grid gap-3 text-sm", { v =>
+        if !loc.hydrated {
+            v.p(class: "text-muted-foreground") { v => v.text(message("save.searchingFolder")) }
+        } else if loc.save_folder_path.is_empty() {
+            draw_unselected_folder(mut v, custom_path, picking, on_pick, on_path, on_use_path)
+        } else {
+            v.p(class: "flex min-w-0 items-center gap-1") { v =>
+                v.span(class: "text-muted-foreground") { v => v.text(message("save.savesLabel")) }
+                v.el("code", class: "min-w-0 flex-1 truncate") { v => v.text(loc.save_folder_path.clone()) }
+                draw_button(mut v, "settings-remove-folder", .Secondary, .IconXs, "shrink-0 rounded-full", false, on_clear) { v =>
+                    v.attr("aria-label", message("save.removeFolder"))
+                    icon_x(mut v)
+                }
+            }
+        }
+        v.p { v =>
+            v.span(class: "text-muted-foreground") { v => v.text(message("save.backupsLabel")) }
+            if loc.backup_folder_name.is_empty() {
+                v.text(message("save.defaultBackup"))
+            } else {
+                v.el("code") { v => v.text(loc.backup_folder_name.clone()) }
+            }
+        }
+    })
+}
+
+test "painel da pasta fechado so mostra o cabecalho" {
+    let html = web.render_html { v =>
+        draw_save_location_panel(mut v, SaveLocation {}, SaveSession {}, false, "", false, web.ui.Dialog.new(), (), (), { move _s => () }, (), { move _s => () }, { move _s => () }, { move _s => () }, (), (), (), (), { move _ev => () }, (), ())
+    }
+    assert html.contains("Pasta do jogo")
+    assert html.contains("Abrir pasta do jogo")
+    assert !html.contains("Escolher pasta")
+}
+
+test "painel aberto sem pasta pede o caminho" {
+    let loc = SaveLocation { hydrated: true, supported: true }
+    let html = web.render_html { v =>
+        draw_save_location_panel(mut v, loc, SaveSession {}, true, "", false, web.ui.Dialog.new(), (), (), { move _s => () }, (), { move _s => () }, { move _s => () }, { move _s => () }, (), (), (), (), { move _ev => () }, (), ())
+    }
+    assert html.contains("Escolher pasta")
+    assert html.contains("Usar este caminho")
+    assert html.contains("Caminho da pasta dos saves")
+}
+
+test "rotulo do slot inclui o modo quando existe" {
+    let loc = SaveLocation {
+        summaries: [("save.hg", SlotSummary { game_mode_label: "Normal" })],
+        selected_name: "save.hg",
+    }
+    let slot = LocationSlot { slot: 1u64, files: [LocationFile { name: "save.hg", last_modified: 1i64 }] }
+    assert location_slot_label(loc, SaveSession {}, slot) == "Slot 1 · Normal"
+}
