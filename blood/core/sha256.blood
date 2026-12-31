@@ -1,0 +1,5 @@
+namespace archive.core
+
+pub fn sha256_hex(bytes: [u8]) -> str {
+    std.enc.hex_str(std.crypto.sha256(bytes))
+}

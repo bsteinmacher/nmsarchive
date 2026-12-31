@@ -3,6 +3,6 @@ Package {
     name: "archive.core"
     version: "0.1.0"
     caps: []
-    test_caps: []
-    deps: [Dep { name: "lz4", source: .Blood }]
+    test_caps: [.Fs]
+    deps: [Dep { name: "lz4", source: .Blood }, Dep { name: "zip", source: .Blood }]
 }

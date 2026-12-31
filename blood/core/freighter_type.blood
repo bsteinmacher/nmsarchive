@@ -1,0 +1,27 @@
+namespace archive.core
+
+pub fn freighter_type_from_filename(filename: str) -> str {
+    if filename.is_empty() { return "" }
+    let upper = std.text.ascii_upper_str(filename)
+    if upper.contains("PIRATEFREIGHTER") { return "Pirate" }
+    if upper.contains("CAPITALFREIGHTER") { return "Capital" }
+    if upper.contains("FREIGHTERTINY") { return "Freighter" }
+    if upper.contains("FREIGHTER") { return "Freighter" }
+    name_from_filename(filename)
+}
+
+pub fn frigate_class_label(value: str) -> str {
+    match value {
+        "Combat" => "Combat",
+        "Exploration" => "Exploration",
+        "Mining" => "Mining",
+        "Diplomacy" => "Diplomacy",
+        "Support" => "Support",
+        "Normandy" => "Normandy",
+        "DeepSpace" => "Leviathan",
+        "DeepSpaceCommon" => "Organic",
+        "Pirate" => "Pirate",
+        "GhostShip" => "Ghost",
+        _ => value.clone(),
+    }
+}

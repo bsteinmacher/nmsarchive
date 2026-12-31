@@ -1,0 +1,63 @@
+namespace archive.core
+
+pub fn multitool_types() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("Pistol")
+    out.push("Rifle")
+    out.push("Experimental")
+    out.push("Alien")
+    out.push("Exotic / Royal")
+    out.push("Sentinel")
+    out.push("Atlantid")
+    out.push("Voltaic Staff")
+    out
+}
+
+pub fn is_multitool_type(label: str) -> bool {
+    for item in multitool_types() {
+        if item == label { return true }
+    }
+    false
+}
+
+pub fn normalize_multitool_type(label: str) -> str {
+    let trimmed = label.trim()
+    if trimmed.is_empty() || trimmed == "Multi-tool" { return "" }
+    match trimmed {
+        "Pistol" => "Pistol",
+        "Rifle" => "Rifle",
+        "Experimental" => "Experimental",
+        "Alien" => "Alien",
+        "Royal" => "Exotic / Royal",
+        "Exotic / Royal" => "Exotic / Royal",
+        "Sentinel" => "Sentinel",
+        "Atlantid" => "Atlantid",
+        "Staff" => "Voltaic Staff",
+        "Atlas Staff" => "Voltaic Staff",
+        "Voltaic Staff" => "Voltaic Staff",
+        _ => "",
+    }
+}
+
+pub fn archive_multitool_type(label: str) -> str {
+    let normalized = normalize_multitool_type(label)
+    if !normalized.is_empty() { return normalized }
+    if label == "Multi-tool" { return "" }
+    label.trim()
+}
+
+pub fn multitool_type_from_filename(filename: str) -> str {
+    if filename.is_empty() { return "" }
+    let upper = std.text.ascii_upper_str(filename)
+    if upper.contains("STAFFMULTITOOLATLAS") { return "Voltaic Staff" }
+    if upper.contains("ATLASMULTITOOL") { return "Atlas" }
+    if upper.contains("STAFFMULTITOOL") { return "Voltaic Staff" }
+    if upper.contains("ROYALMULTITOOL") { return "Exotic / Royal" }
+    if upper.contains("SENTINEL") { return "Sentinel" }
+    if upper.contains("ROBOT") { return "Sentinel" }
+    if upper.contains("ATLANTID") { return "Atlantid" }
+    if upper.contains("ATLANTEAN") { return "Atlantid" }
+    if upper.contains("FISHING") { return "Fishing" }
+    if upper.contains("MULTITOOL") { return "Multi-tool" }
+    name_from_filename(filename)
+}

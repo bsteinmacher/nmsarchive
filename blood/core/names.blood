@@ -1,0 +1,54 @@
+namespace archive.core
+
+pub fn strip_caret(value: str) -> str {
+    let i = 0u64
+    let bytes = std.bytes.of_str(value)
+    while i < bytes.len() && bytes[i] == 94u8 {
+        i += 1u64
+    }
+    value[i..].clone().trim()
+}
+
+pub fn display_id(value: std.json.Value) -> str {
+    if as_string(value) is .Some(raw) {
+        if raw.is_empty() { return "" }
+        return strip_caret(raw)
+    }
+    ""
+}
+
+priv fn ui_skip(part: str) -> bool {
+    let u = std.text.ascii_upper_str(part)
+    u == "UI" || u == "SPECIES" || u == "NAME" || u == "TITLE"
+}
+
+pub fn companion_species_tag(creature_id: std.json.Value) -> str {
+    let id = display_id(creature_id)
+    if id.is_empty() { return "" }
+    if !std.text.ascii_upper_str(id).starts_with("UI_") { return id }
+    let parts = id.split("_")
+    let core = Vec.new<str>()
+    for part in parts {
+        if part.is_empty() { continue }
+        if ui_skip(part) { continue }
+        core.push(part.clone())
+    }
+    std.text.join(core, "_")
+}
+
+pub fn nested_enum(value: std.json.Value, key: str) -> str {
+    if json_get(value, key) is .Some(found) {
+        let id = display_id(found)
+        if !id.is_empty() { return id }
+    }
+    display_id(value)
+}
+
+pub fn biome_label(value: std.json.Value) -> str {
+    nested_enum(value, "Biome")
+}
+
+pub fn empty_slot_label(index: u64) -> str {
+    let n = index + 1u64
+    "Slot $n vazio"
+}

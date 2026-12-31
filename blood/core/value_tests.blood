@@ -1,0 +1,21 @@
+namespace archive.core
+
+test "normalizeSeed lowercases hex and reads the save tuple" {
+    let tuple = std.json.Value.parse("[true,\"0xABCDEF\"]")?
+    assert normalize_seed(tuple) == "0xabcdef"
+    assert normalize_seed(json_str("ABCDEF")) == "0xabcdef"
+    assert normalize_seed(json_i64(255i64)) == "0xff"
+    assert normalize_seed(json_null()) == "0x0"
+}
+
+test "nameFromFilename strips SCENE.MBIN" {
+    assert name_from_filename("MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN") == "FIGHTER_PROC"
+}
+
+test "object_set replaces and appends" {
+    let obj = std.json.Value.parse("{\"a\":1}")?
+    let next = object_set(obj, "b", json_i64(2i64))
+    assert next.encode() == "{\"a\":1,\"b\":2}"
+    let again = object_set(next, "a", json_i64(9i64))
+    assert again.encode() == "{\"a\":9,\"b\":2}"
+}

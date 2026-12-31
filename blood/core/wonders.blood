@@ -1,0 +1,174 @@
+namespace archive.core
+
+pub fn wonder_seed_from_payload(payload: std.json.Value) -> str {
+    let record = json_get(payload, "record") ?? payload
+    normalize_seed(json_get(record, "GenerationID") ?? json_null())
+}
+
+pub fn is_empty_wonder_slot(record: std.json.Value, extra: std.json.Value) -> bool {
+    let name = (as_string(json_get(extra, "CustomName") ?? json_null()) ?? "").trim()
+    name.is_empty() && normalize_seed(json_get(record, "GenerationID") ?? json_null()) == "0x0"
+}
+
+priv fn is_wonder_payload(payload: std.json.Value) -> bool {
+    json_has(payload, "record") && json_has(payload, "extra")
+}
+
+priv fn wonder_stat_text(record: std.json.Value) -> str {
+    let value = json_get(record, "WonderStatValue") ?? json_null()
+    if as_string(value) is .Some(text) { return text }
+    if as_number(value) is .Some(n) {
+        if n == n.to_i64().to_f64() {
+            return "${n.to_i64()}"
+        }
+        return "$n"
+    }
+    ""
+}
+
+pub fn list_wonders(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(records) = player_array(player, "WonderCustomRecords") else { return out }
+    let .Some(extras) = player_array(player, "WonderCustomRecordsExtraData") else { return out }
+    let i = 0u64
+    while i < records.len() {
+        let record = json_at(records, i) ?? json_empty_object()
+        let extra_v = json_at(extras, i) ?? json_empty_object()
+        let empty = is_empty_wonder_slot(record, extra_v)
+        let item_type = nested_enum(json_get(extra_v, "ActualType") ?? json_null(), "WonderType")
+        let custom = (as_string(json_get(extra_v, "CustomName") ?? json_null()) ?? "").trim()
+        let n = i + 1u64
+        let extra = Map.new<str, str>()
+        if !empty {
+            extra.insert("itemType", item_type.clone())
+            extra.insert("kind", "personal")
+        }
+        let payload = object_set(object_set(json_empty_object(), "record", record), "extra", extra_v)
+        out.push(ExtractedSlot {
+            category: .Wonder,
+            index: i,
+            name: if empty { empty_slot_label(i) } else if !custom.is_empty() { custom } else if !item_type.is_empty() { item_type.clone() } else { "Wonder $n" },
+            seed: if empty { "" } else { wonder_seed_from_payload(payload) },
+            extra: extra,
+            payload: payload,
+            empty: empty,
+            readonly: false,
+            class_name: "",
+            item_type: if empty { "" } else { item_type },
+            filename: "",
+            warning: "",
+            slot_label: "",
+            group: "",
+            ship_type: "",
+        })
+        i += 1u64
+    }
+    let sources = Vec.new<(str, str)>()
+    sources.push(("WonderCreatureRecords", "Creature"))
+    sources.push(("WonderFloraRecords", "Flora"))
+    sources.push(("WonderMineralRecords", "Mineral"))
+    sources.push(("WonderPlanetRecords", "Planet"))
+    sources.push(("WonderTreasureRecords", "Treasure"))
+    sources.push(("WonderWeirdBasePartRecords", "Weird"))
+    let auto_n = 0u64
+    for source in sources {
+        let rows = json_get(player, source.0) ?? json_empty_list()
+        let r = 0u64
+        while r < rows.len() {
+            let record = json_at(rows, r) ?? json_empty_object()
+            let extra = Map.new<str, str>()
+            extra.insert("itemType", source.1.clone())
+            extra.insert("kind", "automatic")
+            extra.insert("source", source.0.clone())
+            extra.insert("stat", wonder_stat_text(record))
+            let type_obj = object_set(json_empty_object(), "WonderType", json_str(source.1))
+            let extra_payload = object_set(json_empty_object(), "ActualType", type_obj)
+            let payload = object_set(object_set(json_empty_object(), "record", record), "extra", extra_payload)
+            let n = r + 1u64
+            out.push(ExtractedSlot {
+                category: .Wonder,
+                index: 1000u64 + auto_n,
+                name: "${source.1} $n",
+                seed: normalize_seed(json_get(record, "GenerationID") ?? json_null()),
+                extra: extra,
+                payload: payload,
+                empty: false,
+                readonly: true,
+                class_name: "",
+                item_type: source.1.clone(),
+                filename: "",
+                warning: "",
+                slot_label: "",
+                group: "automatic",
+                ship_type: "",
+            })
+            auto_n += 1u64
+            r += 1u64
+        }
+    }
+    out
+}
+
+pub fn insert_wonder(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    if !is_wonder_payload(payload) { return insert_err("Este item não pode ser aplicado.") }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(records) = player_array(player0, "WonderCustomRecords") else { return insert_err("Nenhuma maravilha neste save.") }
+    let .Some(extras) = player_array(player0, "WonderCustomRecordsExtraData") else { return insert_err("Nenhuma maravilha neste save.") }
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < records.len() {
+        if is_empty_wonder_slot(json_at(records, i) ?? json_null(), json_at(extras, i) ?? json_null()) {
+            found = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(index) = found else { return insert_err("Não há slot vazio de maravilha.") }
+    let player1 = object_set(player0, "WonderCustomRecords", list_set(records, index, json_get(payload, "record") ?? json_null()))
+    player1 = object_set(player1, "WonderCustomRecordsExtraData", list_set(extras, index, json_get(payload, "extra") ?? json_null()))
+    insert_ok(put_player_state(json, context, player1), index)
+}
+
+pub fn replace_wonder(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    if !is_wonder_payload(payload) { return insert_err("Este item não pode ser aplicado.") }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(records) = player_array(player0, "WonderCustomRecords") else { return insert_err("Nenhuma maravilha neste save.") }
+    let .Some(extras) = player_array(player0, "WonderCustomRecordsExtraData") else { return insert_err("Nenhuma maravilha neste save.") }
+    if index >= records.len() { return insert_err("Slot fora da lista.") }
+    let player1 = object_set(player0, "WonderCustomRecords", list_set(records, index, json_get(payload, "record") ?? json_null()))
+    player1 = object_set(player1, "WonderCustomRecordsExtraData", list_set(extras, index, json_get(payload, "extra") ?? json_null()))
+    insert_ok(put_player_state(json, context, player1), index)
+}
+
+pub fn clear_wonder(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(records) = player_array(player0, "WonderCustomRecords") else { return insert_err("Nenhuma maravilha neste save.") }
+    let .Some(extras) = player_array(player0, "WonderCustomRecordsExtraData") else { return insert_err("Nenhuma maravilha neste save.") }
+    if index >= records.len() { return insert_err("Slot fora da lista.") }
+    let empty_record = json_empty_object()
+    let empty_extra = json_empty_object()
+    let i = 0u64
+    while i < records.len() {
+        if i != index {
+            if is_empty_wonder_slot(json_at(records, i) ?? json_null(), json_at(extras, i) ?? json_null()) {
+                empty_record = json_at(records, i) ?? json_empty_object()
+                empty_extra = json_at(extras, i) ?? json_empty_object()
+                break
+            }
+        }
+        i += 1u64
+    }
+    let player1 = object_set(player0, "WonderCustomRecords", list_set(records, index, empty_record))
+    player1 = object_set(player1, "WonderCustomRecordsExtraData", list_set(extras, index, empty_extra))
+    insert_ok(put_player_state(json, context, player1), index)
+}

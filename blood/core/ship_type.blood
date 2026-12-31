@@ -1,0 +1,22 @@
+namespace archive.core
+
+pub fn ship_type_from_filename(filename: str) -> str {
+    if filename.is_empty() { return "" }
+    let upper = std.text.ascii_upper_str(filename)
+    if upper.contains("FIGHTERSPECIALSWITCH") { return "Fighter" }
+    if upper.contains("SENTINELSHIP") { return "Interceptor" }
+    if upper.contains("GOLDENVECTOR") { return "Exotic" }
+    if upper.contains("BIOSHIP") { return "Living Ship" }
+    if upper.contains("DROPSHIP") { return "Hauler" }
+    if upper.contains("SAILSHIP") { return "Solar" }
+    if upper.contains("WRACER") { return "Solar" }
+    if upper.contains("SOLAR") { return "Solar" }
+    if upper.contains("BIGGS") { return "Exotic" }
+    if upper.contains("EXOTIC") { return "Exotic" }
+    if upper.contains("CORVETTE") { return "Corvette" }
+    if upper.contains("S-CLASS") { return "Exotic" }
+    if upper.contains("SHUTTLE") { return "Shuttle" }
+    if upper.contains("SCIENTIFIC") { return "Explorer" }
+    if upper.contains("FIGHTER") { return "Fighter" }
+    name_from_filename(filename)
+}

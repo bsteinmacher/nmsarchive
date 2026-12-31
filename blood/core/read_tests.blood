@@ -1,0 +1,183 @@
+namespace archive.core
+
+priv fn mini_mapping() -> MappingFile fails { MappingError, std.json.Bad } {
+    parse_mapping_file(std.json.Value.parse("{\"libMBIN_version\":\"test\",\"Mapping\":[{\"Key\":\"F2P\",\"Value\":\"Version\"},{\"Key\":\"6f=\",\"Value\":\"PlayerStateData\"},{\"Key\":\"@b2\",\"Value\":\"Name\"}]}")?)?
+}
+
+test "detect json lz4 and junk" {
+    assert detect(latin1_to_bytes("{\"Version\":1}")?) is .Json
+    let magic = std.bytes.Bytes.new()
+    magic.push_u32_le(HG_MAGIC)
+    assert detect(magic.view_of()) is .Lz4
+    let junk: [u8] = [0u8, 1u8, 2u8, 3u8]
+    assert detect(junk) is .Unknown
+    let empty: [u8] = []
+    assert detect(empty) is .Unknown
+}
+
+test "lz4 synthetic literals and round trip" {
+    let json = latin1_to_bytes("{\"a\":1}")?
+    let payload = std.bytes.Bytes.new()
+    payload.push_byte(112u8)
+    payload.push_bytes(json)
+    let hg = std.bytes.Bytes.new()
+    hg.push_u32_le(HG_MAGIC)
+    hg.push_u32_le(payload.len().to_u32())
+    hg.push_u32_le(json.len().to_u32())
+    hg.push_u32_le(0u32)
+    hg.push_bytes(payload.view_of())
+    let decoded = decode_hg(hg.view_of())?
+    assert decoded.len() == json.len()
+    let i = 0u64
+    while i < json.len() {
+        assert decoded[i] == json[i]
+        i += 1u64
+    }
+    assert read_hg_blocks(hg.view_of())?.len() == 1u64
+
+    let repeated = latin1_to_bytes("{\"Version\":1,\"hello\":\"world\",\"repeat\":\"xyxyxyxyxyxyxyxyxyxyxyxyxyxyxyxyxyxyxyxy\"}")?
+    let packed = encode_hg(repeated)?
+    assert detect(packed) is .Lz4
+    let again = decode_hg(packed)?
+    assert again.len() == repeated.len()
+
+    let big = std.bytes.Bytes.new()
+    big.push_str("{\"x\":\"")
+    let n = 0u64
+    while n < HG_MAX_CHUNK + 50u64 {
+        big.push_byte(97u8)
+        n += 1u64
+    }
+    big.push_str("\"}")
+    let big_json = big.into_vec()
+    let split = encode_hg(big_json)?
+    let info = decode_hg_detailed(split)?
+    assert info.block_count == 2u64
+    assert info.bytes.len() == big_json.len()
+    assert info.blocks[0u64].uncompressed_size == HG_MAX_CHUNK
+    for block in info.blocks {
+        assert block.uncompressed_size <= HG_MAX_CHUNK
+    }
+
+    let src = std.bytes.Bytes.new()
+    n = 0u64
+    while n < 2000u64 {
+        src.push_str("abc")
+        n += 1u64
+    }
+    let src_bytes = src.into_vec()
+    let compressed = compress_block(src_bytes)?
+    assert compressed.len() < src_bytes.len()
+    let plain = decompress_block(compressed, src_bytes.len())?
+    assert plain.len() == src_bytes.len()
+}
+
+test "lz4 overlapping match of A" {
+    // O bloco à mão do teste TypeScript termina em match, sem os 5 literais finais do LZ4.
+    // pkg/lz4 recusa isso como Truncated. O round-trip abaixo cobre o mesmo RLE.
+    let src = latin1_to_bytes("AAAAAA")?
+    let packed = compress_block(src)?
+    let plain = decompress_block(packed, src.len())?
+    assert plain.len() == 6u64
+    for b in plain {
+        assert b == 65u8
+    }
+}
+
+test "json latin1 round trip keeps high bytes" {
+    let with_nul: [u8] = [123u8, 125u8, 0u8]
+    assert strip_trailing_nul(with_nul).len() == 2u64
+    let raw_bytes = std.bytes.Bytes.new()
+    raw_bytes.push_str("{\"Id\":\"AA")
+    raw_bytes.push_byte(128u8)
+    raw_bytes.push_str("BB\"}")
+    let raw = raw_bytes.into_vec()
+    assert count_high_bytes(raw) == 1u64
+    let parsed = parse_json_latin1(raw)?
+    let id = as_string(json_get(parsed, "Id") ?? json_null()) ?? ""
+    assert collect_high_byte_strings(parsed).len() == 1u64
+    let again = stringify_json_latin1(parsed)?
+    assert count_high_bytes(again) == 1u64
+    let reparsed = parse_json_latin1(again)?
+    assert (as_string(json_get(reparsed, "Id") ?? json_null()) ?? "") == id
+    let lossy_in = std.bytes.Bytes.new()
+    lossy_in.push_str("{\"x\":\"")
+    lossy_in.push_byte(128u8)
+    lossy_in.push_str("\"}")
+    assert bytes_to_utf8_lossy(lossy_in.view_of()).contains("\u{FFFD}")
+    assert bytes_to_latin1(lossy_in.view_of()).contains("\u{80}")
+}
+
+test "mapping walk deobfuscates and records unknown keys" {
+    let index = build_mapping_index(mini_mapping()?)
+    let obfuscated = std.json.Value.parse("{\"F2P\":6783,\"6f=\":{\"@b2\":\"Traveller\",\"extra\":1},\"list\":[{\"F2P\":1}]}")?
+    let unknown = Set.new<str>()
+    let readable = deobfuscate(obfuscated, index, mut unknown)
+    assert readable.encode() == "{\"Version\":6783,\"PlayerStateData\":{\"Name\":\"Traveller\",\"extra\":1},\"list\":[{\"Version\":1}]}"
+    assert unknown.contains("extra")
+    assert is_readable_save(readable)
+    assert obfuscate(readable, index).encode() == obfuscated.encode()
+
+    let unknown2 = Set.new<str>()
+    let out = deobfuscate(std.json.Value.parse("{\"Zz?\":1,\"F2P\":2}")?, index, mut unknown2)
+    assert (as_number(json_get(out, "Zz?") ?? json_null()) ?? 0.0f64) == 1.0f64
+    assert unknown2.contains("Zz?")
+
+    let unknown3 = Set.new<str>()
+    deobfuscate(std.json.Value.parse("{\"Version\":1,\"Name\":\"x\"}")?, index, mut unknown3)
+    assert unknown3.len() == 0u64
+}
+
+test "mapping versions and invalid file" {
+    assert compare_lib_mbin_version("7.1.0.1", "7.10.0.1") < 0i64
+    assert compare_lib_mbin_version("7.10.0.2", "7.10.0.1") > 0i64
+    assert compare_lib_mbin_version("7.10.0.1", "7.10.0.1") == 0i64
+    assert mapping_update_available(.Some("7.10.0.1"), .Some("7.1.0.1"))
+    assert !mapping_update_available(.Some("7.10.0.1"), .Some("7.10.0.1"))
+    assert !mapping_update_available(.Some("7.1.0.1"), .Some("7.10.0.1"))
+    assert !mapping_update_available(.None, .Some("7.1.0.1"))
+    assert !mapping_update_available(.Some("7.10.0.1"), .None)
+    assert !mapping_update_available(.Some("unknown"), .Some("7.1.0.1"))
+    let bad = try parse_mapping_file(std.json.Value.parse("{\"libMBIN_version\":\"1\"}")?)
+    assert bad.is_err()
+}
+
+test "galaxies 256 names and display range" {
+    let names = galaxy_names()
+    assert names.len() == GALAXY_COUNT
+    let unique = Set.new<str>()
+    for name in names { unique.insert(name.clone()) }
+    assert unique.len() == GALAXY_COUNT
+    assert format_galaxy(0i64) == "1 · Euclid"
+    assert parse_galaxy_display(1i64)? == 0i64
+    assert format_galaxy(9i64) == "10 · Eissentam"
+    assert format_galaxy(42i64) == "43 · Oniijialdu"
+    assert format_galaxy(255i64) == "256 · Odyalutai"
+    assert parse_galaxy_display(256i64)? == 255i64
+    assert galaxy_name(-1i64).is_none()
+    assert galaxy_name(256i64).is_none()
+    assert format_galaxy(256i64) == "Galáxia 257"
+    let bad = try parse_galaxy_display(0i64)
+    assert bad.is_err()
+    let over = try parse_galaxy_display(257i64)
+    assert over.is_err()
+}
+
+test "player summary and expedition context" {
+    let json = std.json.Value.parse("{\"Version\":6785,\"Platform\":\"Win|Final\",\"ActiveContext\":\"Seasonal\",\"CommonStateData\":{\"SaveName\":\"Traveller\",\"TotalPlayTime\":100},\"BaseContext\":{\"GameMode\":5,\"PlayerStateData\":{\"Units\":10,\"ShipOwnership\":[{\"Resource\":{\"Filename\":\"A\"}},{\"Resource\":{\"Filename\":\"\"}}]}},\"ExpeditionContext\":{\"GameMode\":6,\"PlayerStateData\":{\"Units\":1,\"ShipOwnership\":[]}}}")?
+    assert has_expedition_context(json)
+    assert initial_save_context(json) is .Expedition
+    let summary = summarize_player(json, .Main)
+    assert summary.save_name == "Traveller"
+    assert summary.game_mode == 5.0
+    assert summary.ship_count == 1u64
+    assert summary.ship_slots == 2u64
+    let no_expo = std.json.Value.parse("{\"ActiveContext\":\"Expedition\",\"BaseContext\":{\"GameMode\":5,\"PlayerStateData\":{\"Units\":10,\"ShipOwnership\":[]}}}")?
+    assert !has_expedition_context(no_expo)
+    assert initial_save_context(no_expo) is .Main
+    assert summarize_player(no_expo, .Main).units == 10.0
+}
+
+test "sha256 hex of empty input" {
+    assert sha256_hex([]) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

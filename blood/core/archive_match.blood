@@ -1,0 +1,139 @@
+namespace archive.core
+
+pub fn is_archived_freighter_base(category: str, ship_type: str, extra: Map<str, str>) -> bool {
+    if category != "base" { return false }
+    if (extra.lookup("baseType") ?? "") == FREIGHTER_BASE_TYPE { return true }
+    ship_type == "Freighter" || ship_type == "Cargueira"
+}
+
+pub fn is_archived_deep_space(category: str, ship_type: str, extra: Map<str, str>) -> bool {
+    if category != "base" { return false }
+    (extra.lookup("baseType") ?? "") == DEEP_SPACE_BASE_TYPE || ship_type == DEEP_SPACE_BASE_TYPE || ship_type == "Deep Space"
+}
+
+pub fn is_archived_space_station(category: str, ship_type: str, extra: Map<str, str>) -> bool {
+    if category != "base" { return false }
+    (extra.lookup("baseType") ?? "") == SPACE_STATION_BASE_TYPE || ship_type == SPACE_STATION_BASE_TYPE || ship_type == "Space Station"
+}
+
+pub fn archive_ui_category(category: str, ship_type: str, extra: Map<str, str>) -> str {
+    if is_archived_freighter_base(category, ship_type, extra) { return "freighter" }
+    if is_archived_deep_space(category, ship_type, extra) { return "deepspace" }
+    if is_archived_space_station(category, ship_type, extra) { return "spacestation" }
+    category.clone()
+}
+
+pub fn archive_envelope_category(category: str, ship_type: str, extra: Map<str, str>) -> Option<str> {
+    let ui = archive_ui_category(category, ship_type, extra)
+    if ui == "deepspace" || ui == "spacestation" { return .Some(ui) }
+    if is_category(category) { return .Some(category.clone()) }
+    .None
+}
+
+priv fn non_zero_seeds(a: Option<str>, b: str) -> Vec<str> {
+    let seen = Set.new<str>()
+    let out = Vec.new<str>()
+    if a is .Some(seed) {
+        let normalized = std.text.ascii_lower_str(seed)
+        if !normalized.is_empty() && normalized != "0x0" && !seen.contains(normalized) {
+            seen.insert(normalized.clone())
+            out.push(normalized)
+        }
+    }
+    let normalized_b = std.text.ascii_lower_str(b)
+    if !normalized_b.is_empty() && normalized_b != "0x0" && !seen.contains(normalized_b) {
+        out.push(normalized_b)
+    }
+    out
+}
+
+priv fn unique_companion_creature_seed_hits(items: Vec<ExtractedSlot>, seed: str) -> Vec<ExtractedSlot> {
+    let hits = Vec.new<ExtractedSlot>()
+    if seed.is_empty() || seed == "0x0" { return hits }
+    for item in items {
+        if item.empty || item.readonly || !(item.category is .Companion) { continue }
+        let creature = std.text.ascii_lower_str(normalize_seed(json_get(item.payload, "CreatureSeed") ?? json_null()))
+        if creature == seed { hits.push(item.clone()) }
+    }
+    if hits.len() == 1u64 { hits } else { Vec.new<ExtractedSlot>() }
+}
+
+pub fn matching_items(items: Vec<ExtractedSlot>, seed: str, category: str, identity_seed: Option<str>) -> Vec<ExtractedSlot> {
+    let needles = non_zero_seeds(identity_seed, seed)
+    let hits = Vec.new<ExtractedSlot>()
+    if needles.len() == 0u64 { return hits }
+    for item in items {
+        if item.empty || item.readonly { continue }
+        if category_slug(item.category) != category { continue }
+        let item_seed = std.text.ascii_lower_str(item.seed)
+        let matched = false
+        for needle in needles {
+            if item_seed == needle { matched = true }
+        }
+        if matched { hits.push(item.clone()) }
+    }
+    if hits.len() > 0u64 { return hits }
+    if category != "companion" { return hits }
+    unique_companion_creature_seed_hits(items, std.text.ascii_lower_str(seed))
+}
+
+pub fn matching_ships(ships: Vec<ExtractedSlot>, seed: str, category: str) -> Vec<ExtractedSlot> {
+    matching_items(ships, seed, category, .None)
+}
+
+pub fn save_slot_ui_category(item: ExtractedSlot) -> str {
+    if is_freighter_base_slot(item) { return "freighter" }
+    category_slug(item.category)
+}
+
+pub fn matching_archived_items(items: Vec<ArchivedItemSummary>, slot: ExtractedSlot) -> Vec<ArchivedItemSummary> {
+    let out = Vec.new<ArchivedItemSummary>()
+    let normalized = std.text.ascii_lower_str(slot.seed)
+    if slot.empty || slot.readonly || normalized.is_empty() || normalized == "0x0" { return out }
+    let ui = save_slot_ui_category(slot)
+    for item in items {
+        if archive_ui_category(item.category, item.ship_type, item.extra) != ui { continue }
+        let seeds = non_zero_seeds(item.identity_seed, item.seed)
+        let matched = false
+        for seed in seeds {
+            if seed == normalized { matched = true }
+        }
+        if matched { out.push(item.clone()) }
+    }
+    out
+}
+
+pub fn session_category_for_archived(category: str, ship_type: str, extra: Map<str, str>) -> Option<str> {
+    let ui = archive_ui_category(category, ship_type, extra)
+    if is_category(ui) { return .Some(ui) }
+    .None
+}
+
+priv fn screenshot_basename(path: str) -> str {
+    let slash = path.split("/")
+    let last = if slash.len() == 0u64 { path.clone() } else { slash[slash.len() - 1u64].clone() }
+    let win = last.split("\\")
+    if win.len() == 0u64 { last } else { win[win.len() - 1u64].clone() }
+}
+
+pub fn screenshot_public_url(path: Option<str>) -> Option<str> {
+    let .Some(name) = path else { return .None }
+    if name.is_empty() { return .None }
+    let trimmed = name.trim()
+    let lower = std.text.ascii_lower_str(trimmed)
+    let with_ext = if lower.ends_with(".webp") { trimmed.clone() } else { "$trimmed.webp" }
+    let base = screenshot_basename(with_ext)
+    if !is_screenshot_path(base) { return .None }
+    let file = std.text.ascii_lower_str(base)
+    let id = file[..file.len() - 5u64].clone()
+    .Some("/api/screenshots/$id")
+}
+
+pub fn archived_screenshot_url(items: Vec<ArchivedItemSummary>, slot: ExtractedSlot) -> Option<str> {
+    for item in matching_archived_items(items, slot) {
+        if item.screenshot_path is .Some(path) {
+            if !path.is_empty() { return screenshot_public_url(.Some(path.clone())) }
+        }
+    }
+    .None
+}

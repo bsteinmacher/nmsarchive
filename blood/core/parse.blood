@@ -1,0 +1,52 @@
+namespace archive.core
+
+pub struct ParseResult {
+    pub format: SaveFormat
+    pub json: std.json.Value
+    pub unknown_keys: Vec<str>
+    pub mapping_version: str
+    pub block_count: u64
+    pub json_byte_length: u64
+    pub summary: PlayerSummary
+    pub ships: Vec<ExtractedSlot>
+}
+
+pub fn parse_hg(bytes: [u8], mapping: MappingFile) -> ParseResult fails { SaveError } {
+    let kind = detect(bytes)
+    if kind is .Unknown { fail .UnknownFormat }
+    let json_bytes = Vec.new<u8>()
+    let block_count = 0u64
+    if kind is .Lz4 {
+        let decoded = decode_hg_detailed(bytes)?
+        json_bytes = decoded.bytes
+        block_count = decoded.block_count
+    } else {
+        json_bytes = bytes.to_vec()
+    }
+    let raw = parse_json_latin1(json_bytes)?
+    let index = build_mapping_index(mapping)
+    let unknown = Set.new<str>()
+    let json = deobfuscate(raw, index, mut unknown)
+    if !is_readable_save(json) { fail .Json }
+    let keys = Vec.new<str>()
+    for key in unknown.items_view() {
+        keys.push(key.clone())
+    }
+    keys.sort()
+    ParseResult {
+        format: kind,
+        json: json,
+        unknown_keys: keys,
+        mapping_version: mapping.lib_mbin_version.clone(),
+        block_count: block_count,
+        json_byte_length: strip_trailing_nul(json_bytes).len(),
+        summary: summarize_player(json, .Main),
+        ships: list_ships(json, .Main),
+    }
+}
+
+pub fn write_hg(mapped_json: std.json.Value, mapping: MappingFile) -> Vec<u8> fails { SaveError } {
+    let index = build_mapping_index(mapping)
+    let obfuscated = obfuscate(mapped_json, index)
+    encode_hg(stringify_json_latin1(obfuscated)?)?
+}

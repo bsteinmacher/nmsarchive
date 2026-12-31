@@ -1,0 +1,124 @@
+namespace archive.core
+
+priv fn layout_keys() -> Vec<str> {
+    let keys = Vec.new<str>()
+    keys.push("ValidSlotIndices")
+    keys.push("SpecialSlots")
+    keys.push("Class")
+    keys.push("StackSizeGroup")
+    keys.push("Width")
+    keys.push("Height")
+    keys.push("IsCool")
+    keys.push("Name")
+    keys.push("Version")
+    keys.push("NumSlotsFromTech")
+    keys
+}
+
+pub fn inventory_type(slot: std.json.Value) -> str {
+    if json_get(slot, "Type") is .Some(t) {
+        return as_string(json_get(t, "InventoryType") ?? json_null()) ?? ""
+    }
+    ""
+}
+
+pub fn is_tech_slot(slot: std.json.Value) -> bool {
+    inventory_type(slot) == "Technology"
+}
+
+pub fn extract_layout_grid(grid: std.json.Value, include_tech_slots: bool) -> std.json.Value {
+    let rec = if grid.is_object() { grid.clone() } else { json_empty_object() }
+    let out = json_empty_object()
+    for key in layout_keys() {
+        if json_get(rec, key) is .Some(v) {
+            out = object_set(out, key, v)
+        }
+    }
+    if include_tech_slots {
+        let slots = json_get(rec, "Slots") ?? json_empty_list()
+        let kept = json_empty_list()
+        let i = 0u64
+        while i < slots.len() {
+            if json_at(slots, i) is .Some(slot) {
+                if is_tech_slot(slot) {
+                    kept = list_push(kept, slot)
+                }
+            }
+            i += 1u64
+        }
+        out = object_set(out, "Slots", kept)
+    }
+    out
+}
+
+pub fn apply_layout_grid(dest: std.json.Value, layout: std.json.Value) -> std.json.Value {
+    let out = dest.clone()
+    if !layout.is_object() { return out }
+    for key in layout_keys() {
+        if json_get(layout, key) is .Some(v) {
+            out = object_set(out, key, v)
+        }
+    }
+    if json_get(layout, "Slots") is .Some(layout_slots) {
+        if layout_slots.is_array() {
+            let existing = json_get(out, "Slots") ?? json_empty_list()
+            let kept = json_empty_list()
+            let i = 0u64
+            while i < existing.len() {
+                if json_at(existing, i) is .Some(slot) {
+                    if !is_tech_slot(slot) {
+                        kept = list_push(kept, slot)
+                    }
+                }
+                i += 1u64
+            }
+            let j = 0u64
+            while j < layout_slots.len() {
+                if json_at(layout_slots, j) is .Some(slot) {
+                    kept = list_push(kept, slot)
+                }
+                j += 1u64
+            }
+            out = object_set(out, "Slots", kept)
+        }
+    }
+    out
+}
+
+pub fn count_valid_slots(grid: std.json.Value) -> u64 {
+    if json_get(grid, "ValidSlotIndices") is .Some(arr) {
+        if arr.is_array() { return arr.len() }
+    }
+    0u64
+}
+
+pub fn count_special_slots(grid: std.json.Value) -> u64 {
+    if json_get(grid, "SpecialSlots") is .Some(arr) {
+        if arr.is_array() { return arr.len() }
+    }
+    0u64
+}
+
+pub fn count_tech_slots(grid: std.json.Value) -> u64 {
+    let slots = json_get(grid, "Slots") ?? json_empty_list()
+    let n = 0u64
+    let i = 0u64
+    while i < slots.len() {
+        if json_at(slots, i) is .Some(slot) {
+            if is_tech_slot(slot) { n += 1u64 }
+        }
+        i += 1u64
+    }
+    n
+}
+
+pub fn grid_size_label(grid: std.json.Value) -> str {
+    let w = as_number(json_get(grid, "Width") ?? json_null())
+    let h = as_number(json_get(grid, "Height") ?? json_null())
+    if w is .Some(width) && h is .Some(height) {
+        let wi = width.to_i64()
+        let hi = height.to_i64()
+        return "$wi×$hi"
+    }
+    ""
+}

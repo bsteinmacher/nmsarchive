@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 1 concluída. **Próximo passo:** Fase 2, na branch `feat/blood-fase2`, criada a partir da `blood`.
+**Estado:** Fase 2 concluída. **Próximo passo:** Fase 3, na branch `feat/blood-fase3`, criada a partir da `blood`.
 
 ## Como usar
 
@@ -120,42 +120,42 @@ Destino: `blood/core/`. Porte cada arquivo junto com o teste dele.
 
 ### Leitura e gravação
 
-- [ ] Script que gera as saídas de referência com o código TypeScript. Saída de save real não entra no git
-- [ ] `nms/value.ts` (Direto)
-- [ ] `nms/detect.ts` e `nms/lz4-blocks.ts` (Direto): `pkg/lz4` com `compress_block` e `decompress_block`. Só o header de 16 bytes é escrito à mão. Nunca `compress_frame`
-- [ ] `nms/json.ts` (Adaptar): Latin-1 para UTF-8, parse, e o inverso na gravação. Acima de U+00FF sai como `\uXXXX`
-- [ ] `nms/mapping.ts` (Direto): preservar ordem e chaves desconhecidas
-- [ ] `nms/player.ts` e `nms/galaxies.ts` (Direto)
-- [ ] `nms/parse.ts` e `nms/write.ts` (Direto)
-- [ ] `sha256.ts` (Direto): `std.crypto`
+- [x] Script que gera as saídas de referência com o código TypeScript. Saída de save real não entra no git
+- [x] `nms/value.ts` (Direto)
+- [x] `nms/detect.ts` e `nms/lz4-blocks.ts` (Direto): `pkg/lz4` com `compress_block` e `decompress_block`. Só o header de 16 bytes é escrito à mão. Nunca `compress_frame`
+- [x] `nms/json.ts` (Adaptar): Latin-1 para UTF-8, parse, e o inverso na gravação. Acima de U+00FF sai como `\uXXXX`
+- [x] `nms/mapping.ts` (Direto): preservar ordem e chaves desconhecidas
+- [x] `nms/player.ts` e `nms/galaxies.ts` (Direto)
+- [x] `nms/parse.ts` e `nms/write.ts` (Direto)
+- [x] `sha256.ts` (Direto): `std.crypto`
 
 ### Categorias (`nms/extract/`)
 
-- [ ] `types.ts`, `names.ts`, `array.ts`, `inventory-layout.ts`
-- [ ] `ship-type.ts`, `multitool-type.ts`, `freighter-type.ts`
-- [ ] `ships.ts`
-- [ ] `multitools.ts`
-- [ ] `companions.ts` e `companion-battle.ts`
-- [ ] `exosuit.ts`
-- [ ] `freighters.ts`
-- [ ] `frigates.ts`
-- [ ] `squadron.ts`
-- [ ] `bases.ts`
-- [ ] `wonders.ts`
-- [ ] `index.ts` e `nms/reorder.ts`
-- [ ] `apply-depth.ts`: por último e com todos os testes. É a maior concentração de regras
+- [x] `types.ts`, `names.ts`, `array.ts`, `inventory-layout.ts`
+- [x] `ship-type.ts`, `multitool-type.ts`, `freighter-type.ts`
+- [x] `ships.ts`
+- [x] `multitools.ts`
+- [x] `companions.ts` e `companion-battle.ts`
+- [x] `exosuit.ts`
+- [x] `freighters.ts`
+- [x] `frigates.ts`
+- [x] `squadron.ts`
+- [x] `bases.ts`
+- [x] `wonders.ts`
+- [x] `index.ts` e `nms/reorder.ts`
+- [x] `apply-depth.ts`: por último e com todos os testes. É a maior concentração de regras
 
 ### Regras do arquivo (`src/lib/`)
 
-- [ ] `types/nms.ts` e `types/archive.ts`
-- [ ] `validations.ts` (Adaptar): Zod vira `@derive(std.Json)` com validação explícita
-- [ ] `nmsitem.ts` e `archive-export.ts`
-- [ ] `nmsitem-zip.ts` (Direto): `pkg/zip`
-- [ ] `auto-tags.ts`
-- [ ] `archive-match.ts`, `archive-filters.ts`, `type-groups.ts`
-- [ ] `list-columns.ts`, `item-nav.ts`, `apply-preview.ts`
-- [ ] `archive-url.ts`, `archive-view.ts`, `operation-labels.ts`
-- [ ] `nms/save-files.ts`
+- [x] `types/nms.ts` e `types/archive.ts`
+- [x] `validations.ts` (Adaptar): Zod vira `@derive(std.Json)` com validação explícita
+- [x] `nmsitem.ts` e `archive-export.ts`
+- [x] `nmsitem-zip.ts` (Direto): `pkg/zip`
+- [x] `auto-tags.ts`
+- [x] `archive-match.ts`, `archive-filters.ts`, `type-groups.ts`
+- [x] `list-columns.ts`, `item-nav.ts`, `apply-preview.ts`
+- [x] `archive-url.ts`, `archive-view.ts`, `operation-labels.ts`
+- [x] `nms/save-files.ts`
 
 **Pronto quando:** os casos de `tests/nms`, `tests/lib` e `src/types` passam em Blood, ou a exclusão está explicada no diário.
 
@@ -291,3 +291,10 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
 - **2026-12-31:** `lld` instalado; `wasm-ld` 23.1.7 disponível.
 - **2026-12-31:** Fase 0 fechada. `examples/crud` compilou (211211 bytes) e funcionou em `http://127.0.0.1:4177`. Workspace vazio em `blood/` com `archive.core`, `archive.contract`, `archive.ui`, `archive.wasm` e `archive.server`. O `blood-mcp` desta sessão caiu depois da troca de raiz; recarregar o servidor no Cursor antes da Fase 1. `npm test` continua com 213 testes. A Fase 2 continua bloqueada até as provas da Fase 1.
 - **2026-12-31:** Fase 1 fechada. Gate: continuar. Save: `save2.hg` com 14 blocos, 6.860.849 bytes de JSON, 940 bytes acima de 0x7F e `numbers_kept=true`, no nativo (261 ms) e no navegador. Desempenho no navegador: abrir 446,7 ms, editar 153,6 ms, memória WASM 174.129.152 bytes. Banco: cópia em `blood/data/spike.db`, 106 itens lidos, 1 gravado, cópia reaberta no Next em `127.0.0.1:3010` (107 itens; o item aparece na busca). O banco real ficou em `journal_mode=delete` e com o mesmo SHA-256. Interface em `127.0.0.1:4179`: diálogo sobre diálogo, SVG criado depois do clique, troca de slots por ponteiro e arquivo lido pelo input. `web.host.dispatch_bare` não serve para diálogo nem para `Cmds.read_files`; a ilha usa `web.host.dispatch`. `blood check`, `blood lint` e 7 testes Blood passam. `npm test` continua com 213 testes.
+- **2026-12-31:** Fase 2 fechada. Núcleo em `blood/core/`. `scripts/blood-golden.ts` grava `blood/tests/golden/synthetic.json` (versionável) e `saves.local.json` (gitignorado). Mapping copiado para `blood/data/mapping.json`. Saves lidos de `.others/`. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 61 testes. `npm test`: 213. Saves comparados por equivalência de JSON, não byte a byte do `.hg`. A branch `feat/blood-fase2` entra na `blood` com merge `--no-ff`. A Fase 3 ainda não começou.
+  - LZ4: o bloco à mão `[0x11,0x41,0x01,0x00]` do teste TypeScript termina em match, sem os 5 literais finais. `pkg/lz4` recusa como Truncated. O caso Blood faz round-trip de `AAAAAA`.
+  - `std.json.Value` é tratado como imutável: mutação reconstrói Object/List e clona views.
+  - `slugifyTag` não tem NFD no Blood. Tabela Latin-1 e descarte de combining marks: `Íon` vira `ion`.
+  - Teste Blood não aceita `needs`. Integração usa `provide { std.sys.SystemFs }` e `test_caps: [.Fs]`.
+  - Fora desta fase, e por isso sem port: `tests/lib/update-mapping.test.ts`, `tests/lib/screenshots.test.ts` e `tests/lib/health.test.ts` (Fase 3); `sessionActivityLabel` em `operation-labels.test.ts` (Fase 4); `topLevelSaveFiles` e `folderNameFromFiles` de `fs-access.ts` (Não portar). Download DOM, toast de export, escrita de `document.cookie` e `isTypingTarget` ficam na interface. `archivedScreenshotUrl` já devolve `/api/screenshots/{uuid}`.
+  - `apply-depth` entrou antes de ships na compilação, porque ships/MT/cargueira dependem dele; os testes de apply-depth fecharam por último.

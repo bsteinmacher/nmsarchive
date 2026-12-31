@@ -1,0 +1,357 @@
+namespace archive.core
+
+pub fn empty_ship_customisation() -> std.json.Value {
+    std.json.Value.parse("{\"SelectedPreset\":\"^\",\"CustomData\":{\"DescriptorGroups\":[],\"FCx\":\"^\",\"Colours\":[],\"TextureOptions\":[],\"BoneScales\":[],\"Scale\":1.0}}") ?? json_empty_object()
+}
+
+pub fn empty_ship_ownership() -> std.json.Value {
+    std.json.Value.parse("{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}") ?? json_empty_object()
+}
+
+pub fn is_packed_ship_payload(payload: std.json.Value) -> bool {
+    (as_string(json_get(payload, "kind") ?? json_null()) ?? "") == "ship" && (json_get(payload, "ownership") ?? json_null()).is_object()
+}
+
+pub fn unpack_ship_ownership(payload: std.json.Value) -> std.json.Value {
+    if is_packed_ship_payload(payload) {
+        return json_get(payload, "ownership") ?? json_empty_object()
+    }
+    if payload.is_object() { return payload.clone() }
+    json_empty_object()
+}
+
+priv fn customisation_has_visual(entry: std.json.Value) -> bool {
+    if json_get(entry, "CustomData") is .Some(data) {
+        let groups = json_get(data, "DescriptorGroups") ?? json_empty_list()
+        let colours = json_get(data, "Colours") ?? json_empty_list()
+        let textures = json_get(data, "TextureOptions") ?? json_empty_list()
+        return (groups.is_array() && groups.len() > 0u64) || (colours.is_array() && colours.len() > 0u64) || (textures.is_array() && textures.len() > 0u64)
+    }
+    false
+}
+
+priv fn player_ship_hull_at(player: std.json.Value, index: u64) -> Option<std.json.Value> {
+    let bases = json_get(player, "PersistentPlayerBases") ?? json_empty_list()
+    let i = 0u64
+    while i < bases.len() {
+        if json_at(bases, i) is .Some(slot) {
+            if base_persistent_type(slot) == "PlayerShipBase" {
+                if as_number(json_get(slot, "UserData") ?? json_null()) is .Some(n) {
+                    if n.to_u64() == index { return .Some(slot) }
+                }
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn pack_ship_payload(player: std.json.Value, ownership: std.json.Value, index: u64) -> std.json.Value {
+    let packed = object_set(object_set(json_empty_object(), "kind", json_str("ship")), "ownership", ownership)
+    if ship_customisation_index(index) is .Some(ccd_index) {
+        if json_get(player, "CharacterCustomisationData") is .Some(ccd) {
+            if ccd.is_array() && ccd_index < ccd.len() {
+                if json_at(ccd, ccd_index) is .Some(entry) {
+                    if customisation_has_visual(entry) {
+                        packed = object_set(packed, "customisation", entry)
+                    }
+                }
+            }
+        }
+    }
+    if player_ship_hull_at(player, index) is .Some(hull) {
+        packed = object_set(packed, "hull", hull)
+    }
+    packed
+}
+
+priv fn apply_ship_visuals(player: std.json.Value, dest_index: u64, customisation: Option<std.json.Value>, hull: Option<std.json.Value>) -> std.json.Value {
+    let next = player.clone()
+    if ship_customisation_index(dest_index) is .Some(ccd_index) {
+        if json_get(next, "CharacterCustomisationData") is .Some(ccd) {
+            if ccd.is_array() && ccd_index < ccd.len() {
+                let entry = customisation ?? empty_ship_customisation()
+                next = object_set(next, "CharacterCustomisationData", list_set(ccd, ccd_index, entry))
+            }
+        }
+    }
+    if json_get(next, "PersistentPlayerBases") is .Some(bases) {
+        if bases.is_array() {
+            let kept = json_empty_list()
+            let i = 0u64
+            while i < bases.len() {
+                if json_at(bases, i) is .Some(slot) {
+                    let drop = base_persistent_type(slot) == "PlayerShipBase" && (as_number(json_get(slot, "UserData") ?? json_null()) ?? -1.0).to_u64() == dest_index
+                    if !drop { kept = list_push(kept, slot) }
+                }
+                i += 1u64
+            }
+            if hull is .Some(h) {
+                let cloned = if h.is_object() { h.clone() } else { h.clone() }
+                kept = list_push(kept, object_set(cloned, "UserData", json_u64(dest_index)))
+            }
+            next = object_set(next, "PersistentPlayerBases", kept)
+        }
+    }
+    next
+}
+
+pub fn is_empty_ship_slot(slot: std.json.Value) -> bool {
+    let filename = as_string(json_get(json_get(slot, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? ""
+    filename.is_empty()
+}
+
+pub fn list_ships(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(ships) = player_array(player, "ShipOwnership") else { return out }
+    let i = 0u64
+    while i < ships.len() {
+        let slot = json_at(ships, i) ?? json_empty_object()
+        if is_empty_ship_slot(slot) {
+            out.push(empty_slot(.Ship, i, slot))
+        } else {
+            let resource = json_get(slot, "Resource") ?? json_empty_object()
+            let filename = as_string(json_get(resource, "Filename") ?? json_null()) ?? ""
+            let class_name = inventory_class(json_get(slot, "Inventory") ?? json_null())
+            let raw_name = as_string(json_get(slot, "Name") ?? json_null()) ?? ""
+            let name = if raw_name.is_empty() { name_from_filename(filename) } else { raw_name }
+            let seed = normalize_seed(json_get(resource, "Seed") ?? json_null())
+            let ship_type = ship_type_from_filename(filename)
+            let extra = Map.new<str, str>()
+            extra.insert("class", class_name.clone())
+            extra.insert("filename", filename.clone())
+            extra.insert("shipType", ship_type.clone())
+            out.push(ExtractedSlot {
+                category: .Ship,
+                index: i,
+                name: name,
+                seed: seed,
+                extra: extra,
+                payload: pack_ship_payload(player, slot, i),
+                empty: false,
+                readonly: false,
+                class_name: class_name,
+                item_type: ship_type.clone(),
+                filename: filename,
+                warning: "",
+                slot_label: "",
+                group: "",
+                ship_type: ship_type,
+            })
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn list_filled_ships(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    for ship in list_ships(json, context) {
+        if !ship.empty { out.push(ship.clone()) }
+    }
+    out
+}
+
+pub fn ship_seed_from_payload(payload: std.json.Value) -> str {
+    let ownership = unpack_ship_ownership(payload)
+    normalize_seed(json_get(json_get(ownership, "Resource") ?? json_null(), "Seed") ?? json_null())
+}
+
+priv fn packed_customisation(payload: std.json.Value) -> Option<std.json.Value> {
+    if is_packed_ship_payload(payload) { return json_get(payload, "customisation") }
+    .None
+}
+
+priv fn packed_hull(payload: std.json.Value) -> Option<std.json.Value> {
+    if is_packed_ship_payload(payload) { return json_get(payload, "hull") }
+    .None
+}
+
+pub fn insert_ship(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(ships) = player_array(player0, "ShipOwnership") else { return insert_err("Nenhuma nave neste save.") }
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < ships.len() {
+        if json_at(ships, i) is .Some(slot) {
+            if is_empty_ship_slot(slot) {
+                found = .Some(i)
+                break
+            }
+        }
+        i += 1u64
+    }
+    let .Some(index) = found else { return insert_err("Não há slot vazio de nave.") }
+    let ownership = strip_spec_grids(unpack_ship_ownership(payload), ship_merge())
+    let ships2 = list_set(ships, index, ownership)
+    let player1 = object_set(player0, "ShipOwnership", ships2)
+    let player2 = apply_ship_visuals(player1, index, packed_customisation(payload), packed_hull(payload))
+    insert_ok(put_player_state(json, context, player2), index)
+}
+
+pub fn replace_ship(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(ships) = player_array(player0, "ShipOwnership") else { return insert_err("Nenhuma nave neste save.") }
+    if index >= ships.len() { return insert_err("Slot fora da lista.") }
+    let ships2 = list_set(ships, index, unpack_ship_ownership(payload))
+    let player1 = object_set(player0, "ShipOwnership", ships2)
+    let player2 = apply_ship_visuals(player1, index, packed_customisation(payload), packed_hull(payload))
+    insert_ok(put_player_state(json, context, player2), index)
+}
+
+pub fn clear_ship(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(ships) = player_array(player0, "ShipOwnership") else { return insert_err("Nenhuma nave neste save.") }
+    if index >= ships.len() { return insert_err("Slot fora da lista.") }
+    let template = empty_ship_ownership()
+    let i = 0u64
+    while i < ships.len() {
+        if i != index {
+            if json_at(ships, i) is .Some(slot) {
+                if is_empty_ship_slot(slot) {
+                    template = slot
+                    break
+                }
+            }
+        }
+        i += 1u64
+    }
+    let ships2 = list_set(ships, index, template)
+    let player1 = object_set(player0, "ShipOwnership", ships2)
+    let player2 = apply_ship_visuals(player1, index, .None, .None)
+    if json_get(player2, "ShipUsesLegacyColours") is .Some(legacy) {
+        if legacy.is_array() && index < legacy.len() {
+            player2 = object_set(player2, "ShipUsesLegacyColours", list_set(legacy, index, json_bool(false)))
+        }
+    }
+    let keys = Vec.new<str>()
+    keys.push("PrimaryShip")
+    keys.push("CorvetteEditAssociatedShipIndex")
+    for key in keys {
+        if as_number(json_get(player2, key) ?? json_null()) is .Some(cur) {
+            if cur.to_u64() == index {
+                let next = 0u64
+                let j = 0u64
+                let found_filled = false
+                while j < ships2.len() {
+                    if j != index {
+                        if json_at(ships2, j) is .Some(slot) {
+                            if !is_empty_ship_slot(slot) {
+                                next = j
+                                found_filled = true
+                                break
+                            }
+                        }
+                    }
+                    j += 1u64
+                }
+                player2 = object_set(player2, key, json_u64(if found_filled { next } else { 0u64 }))
+            }
+        }
+    }
+    insert_ok(put_player_state(json, context, player2), index)
+}
+
+pub fn apply_ship(mapped_json: std.json.Value, index: u64, payload: std.json.Value, depth: ApplyDepth, context: SaveContext, parts: Option<ApplyParts>) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(ships) = player_array(player0, "ShipOwnership") else { return insert_err("Nenhuma nave neste save.") }
+    if index >= ships.len() { return insert_err("Slot fora da lista.") }
+    let dest = json_at(ships, index) ?? json_empty_object()
+    let ownership = unpack_ship_ownership(payload)
+    let merged = dest.clone()
+    if is_empty_ship_slot(dest) {
+        merged = strip_spec_grids(ownership, ship_merge())
+    } else if depth is .Model && parts is .Some(p) {
+        merged = merge_apply_parts(dest, ownership, ship_merge(), p, Vec.new<str>())
+    } else {
+        merged = merge_apply(dest, ownership, depth, ship_merge())
+    }
+    let ships2 = list_set(ships, index, merged)
+    let player1 = object_set(player0, "ShipOwnership", ships2)
+    let apply_visuals = true
+    if parts is .Some(p) {
+        apply_visuals = p.model
+    }
+    let player2 = if apply_visuals { apply_ship_visuals(player1, index, packed_customisation(payload), packed_hull(payload)) } else { player1 }
+    if json_get(player2, "ShipUsesLegacyColours") is .Some(legacy) {
+        if legacy.is_array() && index < legacy.len() {
+            player2 = object_set(player2, "ShipUsesLegacyColours", list_set(legacy, index, json_bool(false)))
+        }
+    }
+    insert_ok(put_player_state(json, context, player2), index)
+}
+
+priv fn remap_player_ship_base_user_data(player: std.json.Value, from: u64, to: u64, ship_count: u64) -> std.json.Value {
+    let .Some(bases) = player_array(player, "PersistentPlayerBases") else { return player.clone() }
+    let next = json_empty_list()
+    let i = 0u64
+    while i < bases.len() {
+        let slot = json_at(bases, i) ?? json_empty_object()
+        if base_persistent_type(slot) == "PlayerShipBase" {
+            if as_number(json_get(slot, "UserData") ?? json_null()) is .Some(cur) {
+                let n = cur.to_u64()
+                if n < ship_count {
+                    slot = object_set(slot, "UserData", json_u64(remap_slot_index(n, from, to)))
+                }
+            }
+        }
+        next = list_push(next, slot)
+        i += 1u64
+    }
+    object_set(player, "PersistentPlayerBases", next)
+}
+
+priv fn swap_ship_customisation(player: std.json.Value, from: u64, to: u64) -> std.json.Value {
+    let .Some(from_idx) = ship_customisation_index(from) else { return player.clone() }
+    let .Some(to_idx) = ship_customisation_index(to) else { return player.clone() }
+    if from_idx == to_idx { return player.clone() }
+    let .Some(ccd) = player_array(player, "CharacterCustomisationData") else { return player.clone() }
+    if from_idx >= ccd.len() || to_idx >= ccd.len() { return player.clone() }
+    let a = json_at(ccd, from_idx) ?? json_null()
+    let b = json_at(ccd, to_idx) ?? json_null()
+    object_set(player, "CharacterCustomisationData", list_set(list_set(ccd, from_idx, b), to_idx, a))
+}
+
+pub fn reorder_ship_ownership(mapped_json: std.json.Value, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    let json = mapped_json.clone()
+    let .Some(player0) = get_player_state(json, context) else { return write_err(missing_player_message(context)) }
+    let .Some(ships) = player_array(player0, "ShipOwnership") else { return write_err("Nenhuma nave neste save.") }
+    let swapped = try reorder_slots(ships, from, to)
+    if swapped.is_err() { return write_err("Slot fora da lista.") }
+    let ships2 = if swapped is .Ok(slots) { slots } else { ships.clone() }
+    let player1 = object_set(player0, "ShipOwnership", ships2)
+    let length = ships.len()
+    if json_get(player1, "ShipUsesLegacyColours") is .Some(legacy) {
+        if legacy.is_array() && legacy.len() == length {
+            let legacy_swap = try reorder_slots(legacy, from, to)
+            player1 = object_set(player1, "ShipUsesLegacyColours", if legacy_swap is .Ok(slots) { slots } else { legacy.clone() })
+        }
+    }
+    let keys = Vec.new<str>()
+    keys.push("PrimaryShip")
+    keys.push("CorvetteEditAssociatedShipIndex")
+    for key in keys {
+        if as_number(json_get(player1, key) ?? json_null()) is .Some(cur) {
+            let n = cur.to_u64()
+            if n < length {
+                player1 = object_set(player1, key, json_u64(remap_slot_index(n, from, to)))
+            }
+        }
+    }
+    player1 = remap_player_ship_base_user_data(player1, from, to, length)
+    player1 = swap_ship_customisation(player1, from, to)
+    write_ok(put_player_state(json, context, player1))
+}

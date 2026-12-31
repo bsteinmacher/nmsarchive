@@ -1,0 +1,87 @@
+namespace archive.core
+
+pub fn categories() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("exosuit")
+    out.push("multitool")
+    out.push("companion")
+    out.push("ship")
+    out.push("freighter")
+    out.push("frigate")
+    out.push("squadron")
+    out.push("base")
+    out.push("deepspace")
+    out.push("spacestation")
+    out.push("wonder")
+    out
+}
+
+pub fn reorderable_categories() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("ship")
+    out.push("multitool")
+    out.push("companion")
+    out.push("squadron")
+    out
+}
+
+pub fn sidebar_categories() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("exosuit")
+    out.push("multitool")
+    out.push("companion")
+    out.push("ship")
+    out.push("freighter")
+    out.push("frigate")
+    out.push("squadron")
+    out.push("base")
+    out.push("wonder")
+    out
+}
+
+pub fn is_reorderable_category(slug: str) -> bool {
+    for item in reorderable_categories() {
+        if item == slug { return true }
+    }
+    false
+}
+
+pub fn archive_href(category: Option<str>) -> str {
+    let .Some(slug) = category else { return "/" }
+    if slug == "deepspace" || slug == "spacestation" { return "/archive/base" }
+    "/archive/$slug"
+}
+
+pub fn save_href(category: str) -> str {
+    if category == "deepspace" || category == "spacestation" { return "/base" }
+    "/$category"
+}
+
+pub fn is_save_path(pathname: str) -> bool {
+    if pathname == "/save" || pathname.starts_with("/save/") { return true }
+    let slug = if pathname.starts_with("/") {
+        let rest = pathname[1u64..].clone()
+        let parts = rest.split("/")
+        if parts.len() == 0u64 { "" } else { parts[0u64].clone() }
+    } else {
+        ""
+    }
+    is_category(slug)
+}
+
+pub fn category_label(slug: str) -> str {
+    match slug {
+        "ship" => "Ships",
+        "multitool" => "Multi Tools",
+        "freighter" => "Freighters",
+        "frigate" => "Frigates",
+        "squadron" => "Squadron",
+        "companion" => "Companions",
+        "wonder" => "Wonders",
+        "exosuit" => "Exosuit",
+        "base" => "Bases",
+        "deepspace" => "Deep Space Bases",
+        "spacestation" => "Space Stations",
+        _ => slug.clone(),
+    }
+}

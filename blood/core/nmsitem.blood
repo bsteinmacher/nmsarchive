@@ -1,0 +1,116 @@
+namespace archive.core
+
+pub const NMSITEM_SCHEMA_VERSION: u64 = 1u64
+
+pub struct NmsItemFile {
+    pub nmsitem: u64
+    pub exported_at: str
+    pub game_version: f64
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub tags: Vec<str>
+    pub coordinates: Option<str>
+    pub galaxy: Option<f64>
+    pub payload: std.json.Value
+}
+
+@derive(Copy, Eq, Show)
+pub enum NmsItemError {
+    BadJson
+    BadSchema
+}
+
+pub fn build_nms_item(category: str, name: str, seed: str, payload: std.json.Value, game_version: f64, description: str, tags: Vec<str>, coordinates: Option<str>, galaxy: Option<f64>, exported_at: str) -> NmsItemFile fails { NmsItemError } {
+    if !is_category(category) { fail .BadSchema }
+    if !is_seed(seed) { fail .BadSchema }
+    NmsItemFile {
+        nmsitem: NMSITEM_SCHEMA_VERSION,
+        exported_at: exported_at.clone(),
+        game_version: game_version,
+        category: category.clone(),
+        name: name.clone(),
+        seed: std.text.ascii_lower_str(seed),
+        description: description.clone(),
+        tags: tags.clone(),
+        coordinates: coordinates.clone(),
+        galaxy: galaxy,
+        payload: payload.clone(),
+    }
+}
+
+pub fn parse_nms_item(text: str) -> NmsItemFile fails { NmsItemError } {
+    let json = std.json.Value.parse(text) catch { _ => fail .BadJson }
+    if !json.is_object() { fail .BadSchema }
+    let version = as_number(json_get(json, "nmsitem") ?? json_null()) ?? fail .BadSchema
+    if version.to_u64() != NMSITEM_SCHEMA_VERSION { fail .BadSchema }
+    let category = as_string(json_get(json, "category") ?? json_null()) ?? fail .BadSchema
+    if !is_category(category) { fail .BadSchema }
+    let seed = as_string(json_get(json, "seed") ?? json_null()) ?? fail .BadSchema
+    if !is_seed(seed) { fail .BadSchema }
+    let tags = Vec.new<str>()
+    if json_get(json, "tags") is .Some(list) {
+        if list.is_array() {
+            let i = 0u64
+            while i < list.len() {
+                if as_string(json_at(list, i) ?? json_null()) is .Some(tag) { tags.push(tag) }
+                i += 1u64
+            }
+        }
+    }
+    NmsItemFile {
+        nmsitem: NMSITEM_SCHEMA_VERSION,
+        exported_at: as_string(json_get(json, "exportedAt") ?? json_null()) ?? "",
+        game_version: as_number(json_get(json, "gameVersion") ?? json_null()) ?? 0.0,
+        category: category,
+        name: as_string(json_get(json, "name") ?? json_null()) ?? "",
+        seed: seed,
+        description: as_string(json_get(json, "description") ?? json_null()) ?? "",
+        tags: tags,
+        coordinates: as_string(json_get(json, "coordinates") ?? json_null()),
+        galaxy: as_number(json_get(json, "galaxy") ?? json_null()),
+        payload: json_get(json, "payload") ?? json_null(),
+    }
+}
+
+pub fn serialize_nms_item(item: NmsItemFile) -> str {
+    let obj = json_empty_object()
+    obj = object_set(obj, "nmsitem", json_u64(item.nmsitem))
+    obj = object_set(obj, "exportedAt", json_str(item.exported_at))
+    obj = object_set(obj, "gameVersion", json_f64(item.game_version))
+    obj = object_set(obj, "category", json_str(item.category))
+    obj = object_set(obj, "name", json_str(item.name))
+    obj = object_set(obj, "seed", json_str(item.seed))
+    obj = object_set(obj, "description", json_str(item.description))
+    let tags = json_empty_list()
+    for tag in item.tags {
+        tags = list_push(tags, json_str(tag))
+    }
+    obj = object_set(obj, "tags", tags)
+    if item.coordinates is .Some(coords) { obj = object_set(obj, "coordinates", json_str(coords)) }
+    if item.galaxy is .Some(galaxy) { obj = object_set(obj, "galaxy", json_f64(galaxy)) }
+    obj = object_set(obj, "payload", item.payload)
+    obj.encode()
+}
+
+pub fn payload_seed_mismatch(item: NmsItemFile) -> Option<str> {
+    let .Some(category) = parse_category(item.category) else { return .Some("categoria desconhecida") }
+    let payload_seed = seed_from_payload(category, item.payload)
+    if std.text.ascii_lower_str(payload_seed) != std.text.ascii_lower_str(item.seed) {
+        return .Some("seed do envelope (${item.seed}) ≠ payload ($payload_seed) [${category_label(item.category)}]")
+    }
+    .None
+}
+
+pub fn ship_seed_mismatch(item: NmsItemFile) -> Option<str> {
+    payload_seed_mismatch(item)
+}
+
+pub fn game_version_mismatch(item: NmsItemFile, save_json: std.json.Value) -> Option<str> {
+    let version = summarize_player(save_json, .Main).game_version
+    if item.game_version != version {
+        return .Some("Este item veio de outra versão do jogo e pode não funcionar direito.")
+    }
+    .None
+}

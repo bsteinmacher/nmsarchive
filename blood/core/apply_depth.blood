@@ -1,0 +1,358 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum ApplyDepth {
+    Model
+    Tech
+}
+
+@derive(Copy, Eq, Show)
+pub struct ApplyParts {
+    pub name: bool
+    pub model: bool
+    pub class: bool
+    pub slots: bool
+    pub inventory: bool
+    pub technologies: bool
+    pub origin: bool
+}
+
+pub struct ApplyMergeSpec {
+    pub visual: Vec<str>
+    pub grids: Vec<str>
+    pub keep: Vec<str>
+    pub layout_key: str
+}
+
+pub fn default_apply_parts(category: Category) -> ApplyParts {
+    let freighter = category is .Freighter
+    ApplyParts {
+        name: freighter,
+        model: true,
+        class: !freighter,
+        slots: false,
+        inventory: false,
+        technologies: false,
+        origin: freighter,
+    }
+}
+
+pub fn ship_merge() -> ApplyMergeSpec {
+    let visual = Vec.new<str>()
+    visual.push("Resource")
+    visual.push("Seed")
+    let grids = Vec.new<str>()
+    grids.push("Inventory")
+    grids.push("Inventory_TechOnly")
+    grids.push("Inventory_Cargo")
+    let keep = Vec.new<str>()
+    keep.push("Name")
+    keep.push("Location")
+    keep.push("Position")
+    keep.push("Direction")
+    ApplyMergeSpec { visual: visual, grids: grids, keep: keep, layout_key: "InventoryLayout" }
+}
+
+pub fn multitool_merge() -> ApplyMergeSpec {
+    let visual = Vec.new<str>()
+    visual.push("Resource")
+    visual.push("Seed")
+    visual.push("CustomisationData")
+    visual.push("IsLarge")
+    visual.push("ScreenData")
+    let grids = Vec.new<str>()
+    grids.push("Store")
+    let keep = Vec.new<str>()
+    keep.push("Name")
+    ApplyMergeSpec { visual: visual, grids: grids, keep: keep, layout_key: "" }
+}
+
+pub fn freighter_merge() -> ApplyMergeSpec {
+    let visual = Vec.new<str>()
+    visual.push("Resource")
+    visual.push("HomeSystemSeed")
+    let grids = Vec.new<str>()
+    grids.push("Inventory")
+    grids.push("Inventory_TechOnly")
+    grids.push("Inventory_Cargo")
+    let keep = Vec.new<str>()
+    keep.push("HomeSystemSeed")
+    ApplyMergeSpec { visual: visual, grids: grids, keep: keep, layout_key: "" }
+}
+
+priv fn copy_inventory_class(dest: std.json.Value, source: std.json.Value) -> std.json.Value {
+    let class_name = as_string(json_get(json_get(source, "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? ""
+    if class_name.is_empty() { return dest.clone() }
+    let prev = json_get(dest, "Class") ?? json_empty_object()
+    object_set(dest, "Class", object_set(prev, "InventoryClass", json_str(class_name)))
+}
+
+pub fn strip_grid_cargo(grid: std.json.Value) -> std.json.Value {
+    if !grid.is_object() { return grid.clone() }
+    let slots = json_get(grid, "Slots") ?? json_empty_list()
+    let kept = json_empty_list()
+    let i = 0u64
+    while i < slots.len() {
+        if json_at(slots, i) is .Some(slot) {
+            if is_tech_slot(slot) { kept = list_push(kept, slot) }
+        }
+        i += 1u64
+    }
+    object_set(grid, "Slots", kept)
+}
+
+pub fn strip_spec_grids(rec: std.json.Value, spec: ApplyMergeSpec) -> std.json.Value {
+    let next = rec.clone()
+    for grid_key in spec.grids {
+        if json_get(next, grid_key) is .Some(grid) {
+            next = object_set(next, grid_key, strip_grid_cargo(grid))
+        }
+    }
+    next
+}
+
+pub fn merge_grid(dest_grid: std.json.Value, source_grid: std.json.Value, depth: ApplyDepth) -> std.json.Value {
+    if !source_grid.is_object() { return dest_grid.clone() }
+    if depth is .Tech {
+        let next = strip_grid_cargo(source_grid)
+        if json_get(dest_grid, "Name") is .Some(name) {
+            return object_set(next, "Name", name)
+        }
+        return next
+    }
+    copy_inventory_class(if dest_grid.is_object() { dest_grid.clone() } else { json_empty_object() }, source_grid)
+}
+
+pub fn merge_apply(dest: std.json.Value, source: std.json.Value, depth: ApplyDepth, spec: ApplyMergeSpec) -> std.json.Value {
+    let dest_rec = if dest.is_object() { dest.clone() } else { json_empty_object() }
+    if depth is .Tech {
+        let next = strip_spec_grids(source, spec)
+        for key in spec.keep {
+            if json_get(dest_rec, key) is .Some(v) {
+                next = object_set(next, key, v)
+            }
+        }
+        for grid_key in spec.grids {
+            if json_get(next, grid_key) is .Some(grid) {
+                next = object_set(next, grid_key, merge_grid(json_get(dest_rec, grid_key) ?? json_null(), grid, .Tech))
+            }
+        }
+        return next
+    }
+    let next = dest_rec.clone()
+    for key in spec.visual {
+        if json_get(source, key) is .Some(v) {
+            next = object_set(next, key, v)
+        }
+    }
+    for grid_key in spec.grids {
+        if json_has(source, grid_key) || json_has(next, grid_key) {
+            next = object_set(next, grid_key, merge_grid(json_get(next, grid_key) ?? json_null(), json_get(source, grid_key) ?? json_null(), depth))
+        }
+    }
+    next
+}
+
+priv fn slot_xy(slot: std.json.Value) -> Option<(f64, f64)> {
+    if json_get(slot, "Index") is .Some(index) {
+        let x = as_number(json_get(index, "X") ?? json_null())
+        let y = as_number(json_get(index, "Y") ?? json_null())
+        if x is .Some(xv) && y is .Some(yv) {
+            return .Some((xv, yv))
+        }
+    }
+    .None
+}
+
+priv fn fits_grid(slot: std.json.Value, grid: std.json.Value) -> bool {
+    let .Some(xy) = slot_xy(slot) else { return true }
+    if json_get(grid, "ValidSlotIndices") is .Some(valid) {
+        if valid.is_array() && valid.len() > 0u64 {
+            let points = true
+            let i = 0u64
+            while i < valid.len() {
+                if json_at(valid, i) is .Some(entry) {
+                    if as_number(json_get(entry, "X") ?? json_null()).is_none() || as_number(json_get(entry, "Y") ?? json_null()).is_none() {
+                        points = false
+                    }
+                } else {
+                    points = false
+                }
+                i += 1u64
+            }
+            if points {
+                let j = 0u64
+                while j < valid.len() {
+                    if json_at(valid, j) is .Some(entry) {
+                        let x = as_number(json_get(entry, "X") ?? json_null()) ?? -1.0
+                        let y = as_number(json_get(entry, "Y") ?? json_null()) ?? -1.0
+                        if x == xy.0 && y == xy.1 { return true }
+                    }
+                    j += 1u64
+                }
+                return false
+            }
+            return true
+        }
+    }
+    let w = as_number(json_get(grid, "Width") ?? json_null())
+    let h = as_number(json_get(grid, "Height") ?? json_null())
+    if w is .Some(width) && h is .Some(height) {
+        return xy.0 >= 0.0 && xy.1 >= 0.0 && xy.0 < width && xy.1 < height
+    }
+    true
+}
+
+priv fn slot_layout_keys() -> Vec<str> {
+    let keys = Vec.new<str>()
+    keys.push("ValidSlotIndices")
+    keys.push("SpecialSlots")
+    keys.push("StackSizeGroup")
+    keys.push("Width")
+    keys.push("Height")
+    keys.push("IsCool")
+    keys.push("Version")
+    keys.push("NumSlotsFromTech")
+    keys
+}
+
+pub fn merge_grid_parts(dest_grid: std.json.Value, source_grid: std.json.Value, parts: ApplyParts) -> std.json.Value {
+    let touches = parts.class || parts.slots || parts.name || parts.inventory || parts.technologies
+    if !touches { return dest_grid.clone() }
+    if !source_grid.is_object() { return dest_grid.clone() }
+    let dest = if dest_grid.is_object() { dest_grid.clone() } else { json_empty_object() }
+    if parts.class { dest = copy_inventory_class(dest, source_grid) }
+    if parts.name {
+        if json_get(source_grid, "Name") is .Some(name) {
+            dest = object_set(dest, "Name", name)
+        }
+    }
+    if parts.slots {
+        for key in slot_layout_keys() {
+            if json_get(source_grid, key) is .Some(v) {
+                dest = object_set(dest, key, v)
+            }
+        }
+    }
+    if parts.slots || parts.inventory || parts.technologies {
+        let dest_slots = json_get(dest, "Slots") ?? json_empty_list()
+        let source_slots = json_get(source_grid, "Slots") ?? json_empty_list()
+        let tech_src = if parts.technologies { source_slots.clone() } else { dest_slots.clone() }
+        let cargo_src = if parts.inventory { source_slots.clone() } else { dest_slots.clone() }
+        let ordered = json_empty_list()
+        if parts.inventory && parts.technologies {
+            ordered = source_slots.clone()
+        } else {
+            let i = 0u64
+            while i < tech_src.len() {
+                if json_at(tech_src, i) is .Some(slot) {
+                    if is_tech_slot(slot) { ordered = list_push(ordered, slot) }
+                }
+                i += 1u64
+            }
+            let j = 0u64
+            while j < cargo_src.len() {
+                if json_at(cargo_src, j) is .Some(slot) {
+                    if !is_tech_slot(slot) { ordered = list_push(ordered, slot) }
+                }
+                j += 1u64
+            }
+        }
+        let kept = json_empty_list()
+        let k = 0u64
+        while k < ordered.len() {
+            if json_at(ordered, k) is .Some(slot) {
+                if fits_grid(slot, dest) { kept = list_push(kept, slot) }
+            }
+            k += 1u64
+        }
+        dest = object_set(dest, "Slots", kept)
+    }
+    dest
+}
+
+pub fn merge_apply_parts(dest: std.json.Value, source: std.json.Value, spec: ApplyMergeSpec, parts: ApplyParts, origin_keys: Vec<str>) -> std.json.Value {
+    let next = if dest.is_object() { dest.clone() } else { json_empty_object() }
+    if parts.model {
+        for key in spec.visual {
+            if origin_keys.contains(key) { continue }
+            if json_get(source, key) is .Some(v) {
+                next = object_set(next, key, v)
+            }
+        }
+    }
+    if parts.name {
+        if json_get(source, "Name") is .Some(name) {
+            next = object_set(next, "Name", name)
+        }
+    }
+    if parts.origin {
+        for key in origin_keys {
+            if json_get(source, key) is .Some(v) {
+                next = object_set(next, key, v)
+            }
+        }
+    }
+    if parts.slots && !spec.layout_key.is_empty() {
+        if json_get(source, spec.layout_key) is .Some(v) {
+            next = object_set(next, spec.layout_key, v)
+        }
+    }
+    for grid_key in spec.grids {
+        if json_has(source, grid_key) || json_has(next, grid_key) {
+            next = object_set(next, grid_key, merge_grid_parts(json_get(next, grid_key) ?? json_null(), json_get(source, grid_key) ?? json_null(), parts))
+        }
+    }
+    next
+}
+
+pub fn zero_companion_treats(payload: std.json.Value) -> std.json.Value {
+    if !payload.is_object() { return payload.clone() }
+    let treats = json_empty_list()
+    treats = list_push(treats, json_i64(0i64))
+    treats = list_push(treats, json_i64(0i64))
+    treats = list_push(treats, json_i64(0i64))
+    object_set(payload, "PetBattlerTreatsEaten", treats)
+}
+
+pub fn uses_apply_depth(category: str) -> bool {
+    category == "ship" || category == "multitool" || category == "freighter"
+}
+
+pub fn uses_slot_picker(category: str) -> bool {
+    uses_apply_depth(category) || category == "squadron"
+}
+
+pub fn apply_target_slots(category: Category, slots: Vec<ExtractedSlot>) -> Vec<ExtractedSlot> {
+    let usable = Vec.new<ExtractedSlot>()
+    for slot in slots {
+        if slot.readonly || slot.group == "automatic" { continue }
+        if category is .Freighter && slot.index != 0u64 { continue }
+        usable.push(slot.clone())
+    }
+    usable
+}
+
+pub fn default_apply_index(slots: Vec<ExtractedSlot>) -> Option<u64> {
+    for slot in slots {
+        if slot.empty { return .Some(slot.index) }
+    }
+    if slots.len() == 1u64 { return .Some(slots[0u64].index) }
+    .None
+}
+
+pub fn payload_type_label(category: Category, payload: std.json.Value) -> str {
+    let filename = if category is .Ship && is_packed_ship_payload(payload) {
+        as_string(json_get(json_get(unpack_ship_ownership(payload), "Resource") ?? json_null(), "Filename") ?? json_null()) ?? ""
+    } else {
+        as_string(json_get(json_get(payload, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? ""
+    }
+    if category is .Ship { return ship_type_from_filename(filename) }
+    if category is .Multitool { return multitool_type_from_filename(filename) }
+    if category is .Freighter { return freighter_type_from_filename(filename) }
+    ""
+}
+
+pub fn uses_apply_choices(category: str) -> bool {
+    uses_apply_depth(category) || category == "companion"
+}

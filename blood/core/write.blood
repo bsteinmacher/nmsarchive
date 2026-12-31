@@ -1,0 +1,45 @@
+namespace archive.core
+
+pub const UNITS_MIN: f64 = 0.0
+pub const UNITS_MAX: f64 = 4294967295.0
+
+@derive(Copy)
+pub struct PlayerCurrencies {
+    pub units: Option<f64>
+    pub nanites: Option<f64>
+    pub specials: Option<f64>
+}
+
+pub fn units_outside_range(units: f64) -> bool {
+    units < UNITS_MIN || units > UNITS_MAX
+}
+
+pub fn insert_category_item(mapped_json: std.json.Value, category: Category, payload: std.json.Value, seed: Option<str>, context: SaveContext) -> InsertResult {
+    insert_item(mapped_json, category, payload, seed, context)
+}
+
+pub fn apply_category_item(mapped_json: std.json.Value, category: Category, payload: std.json.Value, seed: Option<str>, context: SaveContext, request: Option<ApplyRequest>) -> InsertResult {
+    apply_item(mapped_json, category, payload, seed, context, request)
+}
+
+pub fn clear_category_slot(mapped_json: std.json.Value, category: Category, index: u64, context: SaveContext) -> InsertResult {
+    clear_item(mapped_json, category, index, context)
+}
+
+pub fn reorder_category_slots(mapped_json: std.json.Value, category: Category, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    reorder_category(mapped_json, category, from, to, context)
+}
+
+pub fn set_player_currencies(mapped_json: std.json.Value, coins: PlayerCurrencies, context: SaveContext) -> WriteResult {
+    let json = mapped_json.clone()
+    let .Some(player0) = get_player_state(json, context) else { return write_err(missing_player_message(context)) }
+    let player1 = player0.clone()
+    if coins.units is .Some(units) { player1 = object_set(player1, "Units", json_f64(units)) }
+    if coins.nanites is .Some(nanites) { player1 = object_set(player1, "Nanites", json_f64(nanites)) }
+    if coins.specials is .Some(specials) { player1 = object_set(player1, "Specials", json_f64(specials)) }
+    write_ok(put_player_state(json, context, player1))
+}
+
+pub fn encode_mapped_save(mapped_json: std.json.Value, mapping: MappingFile) -> Vec<u8> fails { SaveError } {
+    write_hg(mapped_json, mapping)?
+}

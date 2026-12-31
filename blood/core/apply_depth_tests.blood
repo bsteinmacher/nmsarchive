@@ -1,0 +1,232 @@
+namespace archive.core
+
+priv fn dest_ship() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"Name\":\"Minha nave\",\"Location\":2,\"Position\":[1,2,3,4],\"Direction\":[0,1,0,0],\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Width\":5,\"Height\":3,\"ValidSlotIndices\":[0,1],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_TECH\",\"Index\":{\"X\":0,\"Y\":0}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"DEST_CARGO\",\"Index\":{\"X\":1,\"Y\":0},\"Amount\":4}],\"Name\":\"grid-dest\"},\"InventoryLayout\":{\"Slots\":8,\"Seed\":[true,\"0xAAA\"],\"Level\":1}}")?
+}
+
+priv fn source_ship() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"Name\":\"Fighter arquivada\",\"Location\":9,\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x222\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Width\":8,\"Height\":6,\"ValidSlotIndices\":[0,1,2,3],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":3,\"Y\":2}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_TECH\",\"Index\":{\"X\":2,\"Y\":1}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"SRC_CARGO\",\"Index\":{\"X\":4,\"Y\":1},\"Amount\":4}],\"BaseStatValues\":[{\"BaseStatID\":\"Ship_Damage\",\"Value\":1}],\"Name\":\"grid-src\"},\"InventoryLayout\":{\"Slots\":30,\"Seed\":[true,\"0xBBB\"],\"Level\":3}}")?
+}
+
+priv fn save_with_ship(ship: std.json.Value, empty: bool) -> std.json.Value {
+    let slots = list_push(json_empty_list(), ship)
+    if empty {
+        slots = list_push(slots, std.json.Value.parse("{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}") ?? json_empty_object())
+    }
+    let player = object_set(object_set(object_set(json_empty_object(), "ShipOwnership", slots), "ShipUsesLegacyColours", std.json.Value.parse("[true,true]") ?? json_empty_list()), "CharacterCustomisationData", std.json.Value.parse("[{},{},{},{\"CustomData\":{\"Colours\":[\"old\"]}}]") ?? json_empty_list())
+    object_set(object_set(json_empty_object(), "Version", json_i64(1i64)), "BaseContext", object_set(json_empty_object(), "PlayerStateData", player))
+}
+
+priv fn ownership_at(json: std.json.Value, index: u64) -> std.json.Value {
+    json_at(json_get(get_player_state(json, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), index) ?? json_null()
+}
+
+priv fn held_parts() -> ApplyParts {
+    ApplyParts { name: false, model: true, class: true, slots: false, inventory: false, technologies: false, origin: false }
+}
+
+test "apply ship reskin keeps or takes inventory by parts" {
+    let dest = std.json.Value.parse("{\"Name\":\"Minha nave\",\"Location\":2,\"Position\":[1,2,3,4],\"Direction\":[0,1,0,0],\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Width\":5,\"Height\":3,\"ValidSlotIndices\":[{\"X\":0,\"Y\":0},{\"X\":1,\"Y\":0}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_TECH\",\"Index\":{\"X\":0,\"Y\":0}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"DEST_CARGO\",\"Index\":{\"X\":1,\"Y\":0},\"Amount\":4}],\"Name\":\"grid-dest\"},\"InventoryLayout\":{\"Slots\":8,\"Seed\":[true,\"0xAAA\"],\"Level\":1}}")?
+    let source = std.json.Value.parse("{\"Name\":\"Fighter arquivada\",\"Location\":9,\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x222\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Width\":8,\"Height\":6,\"ValidSlotIndices\":[{\"X\":0,\"Y\":0},{\"X\":2,\"Y\":1},{\"X\":4,\"Y\":1}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":3,\"Y\":2}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_TECH\",\"Index\":{\"X\":2,\"Y\":1}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"SRC_CARGO\",\"Index\":{\"X\":4,\"Y\":1},\"Amount\":4}],\"BaseStatValues\":[{\"BaseStatID\":\"Ship_Damage\",\"Value\":1}],\"Name\":\"grid-src\"},\"InventoryLayout\":{\"Slots\":30,\"Seed\":[true,\"0xBBB\"],\"Level\":3}}")?
+    let kept = apply_item(save_with_ship(dest, false), .Ship, source, .Some("0x222"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .Some(held_parts()), companion_level: "" }))
+    assert kept is .Ok { .. }
+    if kept is .Ok { json, .. } {
+        let slots = json_get(json_get(ownership_at(json, 0u64), "Inventory") ?? json_null(), "Slots") ?? json_empty_list()
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "DEST_TECH"
+        assert (as_string(json_get(json_at(slots, 1u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "DEST_CARGO"
+    }
+    let taken_parts = ApplyParts { name: false, model: true, class: true, slots: true, inventory: true, technologies: true, origin: false }
+    let taken = apply_item(save_with_ship(dest, false), .Ship, source, .Some("0x222"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .Some(taken_parts), companion_level: "" }))
+    assert taken is .Ok { .. }
+    if taken is .Ok { json, .. } {
+        let inv = json_get(ownership_at(json, 0u64), "Inventory") ?? json_null()
+        let slots = json_get(inv, "Slots") ?? json_empty_list()
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_TECH"
+        assert (as_string(json_get(json_at(slots, 1u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_CARGO"
+        assert (as_number(json_get(inv, "Width") ?? json_null()) ?? 0.0) == 8.0
+    }
+}
+
+test "apply ship create on empty slot keeps only tech" {
+    let result = apply_item(save_with_ship(dest_ship()?, true), .Ship, source_ship()?, .None, .Main, .None)
+    assert result is .Ok { index: 1u64, .. }
+    if result is .Ok { json, .. } {
+        let ship = ownership_at(json, 1u64)
+        assert (as_string(json_get(ship, "Name") ?? json_null()) ?? "") == "Fighter arquivada"
+        let slots = json_get(json_get(ship, "Inventory") ?? json_null(), "Slots") ?? json_empty_list()
+        assert slots.len() == 1u64
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_TECH"
+    }
+}
+
+test "apply companion level zero clears treats" {
+    let json = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"Pets\":[{\"CreatureID\":\"kept\",\"CustomName\":\"A\",\"PetBattlerTreatsEaten\":[1,4,7]},{\"CreatureID\":\"\",\"CustomName\":\"\"}]}}}")?
+    let payload = std.json.Value.parse("{\"CreatureID\":\"bird\",\"CustomName\":\"Arquivado\",\"PetBattlerTreatsEaten\":[1,4,7]}")?
+    let result = apply_item(json, .Companion, payload, .Some("0x1"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .None, parts: .None, companion_level: "zero" }))
+    assert result is .Ok { .. }
+    if result is .Ok { json: next, .. } {
+        let pet = json_at(json_get(get_player_state(next, .Main) ?? json_null(), "Pets") ?? json_null(), 0u64) ?? json_null()
+        assert json_eq(json_get(pet, "PetBattlerTreatsEaten") ?? json_null(), std.json.Value.parse("[0,0,0]")?)
+        assert (as_string(json_get(pet, "CustomName") ?? json_null()) ?? "") == "Arquivado"
+    }
+}
+
+test "apply multitool model keeps store and syncs held weapon" {
+    let save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"Multitools\":[{\"Name\":\"Minha MT\",\"Seed\":[true,\"0x1\"],\"Resource\":{\"Filename\":\"MODELS/ROYALMULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}]}}]}}}")?
+    let payload = std.json.Value.parse("{\"Name\":\"Arquivada\",\"Seed\":[true,\"0x9\"],\"Resource\":{\"Filename\":\"MODELS/STAFFMULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x9\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":2,\"Y\":2}}]}}")?
+    let result = apply_item(save, .Multitool, payload, .Some("0x9"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .None, companion_level: "" }))
+    assert result is .Ok { .. }
+    if result is .Ok { json, .. } {
+        let tool = json_at(json_get(get_player_state(json, .Main) ?? json_null(), "Multitools") ?? json_null(), 0u64) ?? json_null()
+        let store = json_get(tool, "Store") ?? json_null()
+        assert (as_string(json_get(tool, "Name") ?? json_null()) ?? "") == "Minha MT"
+        assert (as_string(json_get(json_get(tool, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? "").contains("STAFF")
+        assert (as_string(json_get(json_get(store, "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? "") == "S"
+        assert (as_string(json_get(json_at(json_get(store, "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "KEEP"
+        assert json_eq(json_get(store, "SpecialSlots") ?? json_null(), std.json.Value.parse("[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}]")?)
+    }
+
+    let staff_save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"ActiveMultioolIndex\":0,\"CurrentWeapon\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/MULTITOOL.SCENE.MBIN\",\"GenerationSeed\":[true,\"0x55907B79D95B675B\"]},\"Multitools\":[{\"Name\":\"Minha MT\",\"Seed\":[true,\"0x1\"],\"IsLarge\":false,\"PrimaryMode\":5,\"SecondaryMode\":17,\"ScreenData\":{\"ScreenScale\":1},\"CustomisationData\":{\"DescriptorGroups\":[]},\"Resource\":{\"Filename\":\"MODELS/ROYALMULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}]}},{\"Name\":\"Outra\",\"Seed\":[true,\"0x2\"],\"Resource\":{\"Filename\":\"MODELS/MULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"A\"},\"Slots\":[]}}]}}}")?
+    let staff = std.json.Value.parse("{\"Name\":\"Arquivada\",\"Seed\":[true,\"0xD9CD93CC260E592E\"],\"IsLarge\":true,\"PrimaryMode\":2,\"SecondaryMode\":8,\"ScreenData\":{\"ScreenScale\":0.03,\"ScreenOffset\":[0.02,0.12,-0.1],\"ScreenRotation\":[0,1,0,1.92]},\"CustomisationData\":{\"DescriptorGroups\":[\"^STAFF_HEAD_1\",\"^STAFF_CORE_1\",\"^STAFF_POLE_1\"],\"Colours\":[{\"Colour\":[0.41,0.12,0.05,1]}]},\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN\",\"Seed\":[false,\"0x0\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":4,\"Y\":0}}]}}")?
+    let applied = apply_item(staff_save, .Multitool, staff, .Some("0xd9cd93cc260e592e"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .None, companion_level: "" }))
+    assert applied is .Ok { .. }
+    if applied is .Ok { json, .. } {
+        let player = get_player_state(json, .Main) ?? json_null()
+        let tool = json_at(json_get(player, "Multitools") ?? json_null(), 0u64) ?? json_null()
+        assert (as_string(json_get(tool, "Name") ?? json_null()) ?? "") == "Minha MT"
+        assert (as_number(json_get(tool, "PrimaryMode") ?? json_null()) ?? 0.0) == 5.0
+        assert (as_number(json_get(tool, "SecondaryMode") ?? json_null()) ?? 0.0) == 17.0
+        assert (json_get(tool, "IsLarge") ?? json_null()).as_bool() == .Some(true)
+        assert json_eq(json_get(tool, "CustomisationData") ?? json_null(), json_get(staff, "CustomisationData") ?? json_null())
+        assert json_eq(json_get(tool, "ScreenData") ?? json_null(), json_get(staff, "ScreenData") ?? json_null())
+        assert (as_string(json_get(json_at(json_get(json_get(tool, "Store") ?? json_null(), "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "KEEP"
+        assert (as_string(json_get(json_get(player, "CurrentWeapon") ?? json_null(), "Filename") ?? json_null()) ?? "") == "MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN"
+        assert json_eq(json_get(json_get(player, "CurrentWeapon") ?? json_null(), "GenerationSeed") ?? json_null(), std.json.Value.parse("[true,\"0xD9CD93CC260E592E\"]")?)
+    }
+    let inactive = apply_item(staff_save, .Multitool, staff, .Some("0xd9cd93cc260e592e"), .Main, .Some(ApplyRequest { index: .Some(1u64), depth: .Some(.Model), parts: .None, companion_level: "" }))
+    assert inactive is .Ok { .. }
+    if inactive is .Ok { json, .. } {
+        assert json_eq(json_get(get_player_state(json, .Main) ?? json_null(), "CurrentWeapon") ?? json_null(), json_get(get_player_state(staff_save, .Main) ?? json_null(), "CurrentWeapon") ?? json_null())
+    }
+}
+
+test "reorder active multitool carries held weapon" {
+    let json = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"ActiveMultioolIndex\":0,\"CurrentWeapon\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN\",\"GenerationSeed\":[true,\"0xD9CD93CC260E592E\"]},\"Multitools\":[{\"Name\":\"Staff\",\"Seed\":[true,\"0xD9CD93CC260E592E\"],\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN\",\"Seed\":[false,\"0x0\"]}},{\"Name\":\"Rifle\",\"Seed\":[true,\"0x55907B79D95B675B\"],\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/MULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x55907B79D95B675B\"]}}]}}}")?
+    let result = reorder_category(json, .Multitool, 0u64, 1u64, .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next } {
+        let player = get_player_state(next, .Main) ?? json_null()
+        assert (as_number(json_get(player, "ActiveMultioolIndex") ?? json_null()) ?? 0.0) == 1.0
+        assert json_eq(json_get(player, "CurrentWeapon") ?? json_null(), std.json.Value.parse("{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN\",\"GenerationSeed\":[true,\"0xD9CD93CC260E592E\"]}")?)
+    }
+}
+
+test "apply freighter model tech and reskin" {
+    let save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"PlayerFreighterName\":\"Meu freighter\",\"CurrentFreighterHomeSystemSeed\":[true,\"0xHOME\"],\"FreighterUniverseAddress\":[true,\"0xADDR\"],\"CurrentFreighter\":{\"Filename\":\"MODELS/PIRATEFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"FreighterInventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}],\"Name\":\"inv\"},\"FreighterInventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"C\"}},\"FreighterInventory_Cargo\":{\"Class\":{\"InventoryClass\":\"C\"}}}}}")?
+    let payload = std.json.Value.parse("{\"kind\":\"current\",\"Resource\":{\"Filename\":\"MODELS/CAPITALFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4}],\"Name\":\"other\"},\"Inventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"S\"},\"Name\":\"tech\"},\"Inventory_Cargo\":{\"Class\":{\"InventoryClass\":\"S\"}},\"PlayerFreighterName\":\"Arquivado\",\"CurrentFreighterHomeSystemSeed\":[true,\"0xOTHER\"],\"FreighterUniverseAddress\":[true,\"0xARCH\"]}")?
+    let model = apply_item(save, .Freighter, payload, .Some("0x2"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .None, companion_level: "" }))
+    assert model is .Ok { .. }
+    if model is .Ok { json, .. } {
+        let player = get_player_state(json, .Main) ?? json_null()
+        assert (as_string(json_get(player, "PlayerFreighterName") ?? json_null()) ?? "") == "Arquivado"
+        assert json_eq(json_get(player, "CurrentFreighterHomeSystemSeed") ?? json_null(), std.json.Value.parse("[true,\"0xOTHER\"]")?)
+        assert json_eq(json_get(player, "FreighterUniverseAddress") ?? json_null(), std.json.Value.parse("[true,\"0xARCH\"]")?)
+        assert (as_string(json_get(json_get(player, "CurrentFreighter") ?? json_null(), "Filename") ?? json_null()) ?? "").contains("CAPITAL")
+        let inv = json_get(player, "FreighterInventory") ?? json_null()
+        assert (as_string(json_get(json_get(inv, "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? "") == "S"
+        assert (as_string(json_get(inv, "Name") ?? json_null()) ?? "") == "other"
+        assert (as_string(json_get(json_at(json_get(inv, "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "KEEP"
+        assert (as_string(json_get(json_get(player, "FreighterInventory_TechOnly") ?? json_null(), "Name") ?? json_null()) ?? "") == "tech"
+    }
+
+    let reskin_save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"PlayerFreighterName\":\"Meu freighter\",\"CurrentFreighterHomeSystemSeed\":[true,\"0xHOME\"],\"FreighterUniverseAddress\":[true,\"0xADDR\"],\"CurrentFreighter\":{\"Filename\":\"MODELS/PIRATEFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"FreighterInventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}],\"Name\":\"inv\"},\"FreighterInventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"S\"}},\"FreighterInventory_Cargo\":{\"Class\":{\"InventoryClass\":\"S\"}}}}}")?
+    let reskin_payload = std.json.Value.parse("{\"kind\":\"current\",\"Resource\":{\"Filename\":\"MODELS/CAPITALFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"A\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4}],\"Name\":\"Iris\"},\"Inventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"A\"}},\"Inventory_Cargo\":{\"Class\":{\"InventoryClass\":\"A\"}},\"PlayerFreighterName\":\"Iris\",\"CurrentFreighterHomeSystemSeed\":[true,\"0xOTHER\"],\"FreighterUniverseAddress\":[true,\"0xARCH\"]}")?
+    let parts = ApplyParts { name: true, model: true, class: false, slots: false, inventory: false, technologies: false, origin: true }
+    let reskin = apply_item(reskin_save, .Freighter, reskin_payload, .Some("0x2"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Model), parts: .Some(parts), companion_level: "" }))
+    assert reskin is .Ok { .. }
+    if reskin is .Ok { json, .. } {
+        let player = get_player_state(json, .Main) ?? json_null()
+        assert (as_string(json_get(player, "PlayerFreighterName") ?? json_null()) ?? "") == "Iris"
+        assert json_eq(json_get(player, "CurrentFreighterHomeSystemSeed") ?? json_null(), std.json.Value.parse("[true,\"0xOTHER\"]")?)
+        assert (as_string(json_get(json_get(player, "CurrentFreighter") ?? json_null(), "Filename") ?? json_null()) ?? "").contains("CAPITAL")
+        let inv = json_get(player, "FreighterInventory") ?? json_null()
+        assert (as_string(json_get(json_get(inv, "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? "") == "S"
+        assert (as_string(json_get(inv, "Name") ?? json_null()) ?? "") == "Iris"
+        assert (as_string(json_get(json_at(json_get(inv, "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "KEEP"
+    }
+
+    let fleet_save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"CurrentFreighter\":{\"Filename\":\"A\",\"Seed\":[true,\"0x1\"]},\"FreighterFleet\":[{\"HomeSystemSeed\":[true,\"0xHOME\"],\"Resource\":{\"Filename\":\"MODELS/PIRATEFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}],\"Name\":\"Minha\"},\"Inventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"C\"}},\"Inventory_Cargo\":{\"Class\":{\"InventoryClass\":\"C\"}}}]}}}")?
+    let fleet_payload = std.json.Value.parse("{\"kind\":\"fleet\",\"HomeSystemSeed\":[true,\"0xOTHER\"],\"Resource\":{\"Filename\":\"MODELS/CAPITALFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4}],\"Name\":\"Arquivada\"},\"Inventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"S\"}},\"Inventory_Cargo\":{\"Class\":{\"InventoryClass\":\"S\"}}}")?
+    let fleet = apply_item(fleet_save, .Freighter, fleet_payload, .Some("0x2"), .Main, .Some(ApplyRequest { index: .Some(1u64), depth: .Some(.Model), parts: .None, companion_level: "" }))
+    assert fleet is .Ok { .. }
+    if fleet is .Ok { json, .. } {
+        let slot = json_at(json_get(get_player_state(json, .Main) ?? json_null(), "FreighterFleet") ?? json_null(), 0u64) ?? json_null()
+        assert json_eq(json_get(slot, "HomeSystemSeed") ?? json_null(), std.json.Value.parse("[true,\"0xOTHER\"]")?)
+        assert (as_string(json_get(json_get(slot, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? "").contains("CAPITAL")
+        let inv = json_get(slot, "Inventory") ?? json_null()
+        assert (as_string(json_get(inv, "Name") ?? json_null()) ?? "") == "Arquivada"
+        assert (as_string(json_get(json_at(json_get(inv, "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "KEEP"
+        assert (as_string(json_get(json_get(inv, "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? "") == "S"
+    }
+}
+
+test "apply multitool and current freighter tech empty cargo" {
+    let mt_save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"Multitools\":[{\"Name\":\"Minha MT\",\"Seed\":[true,\"0x1\"],\"Resource\":{\"Filename\":\"MODELS/ROYALMULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"C\"},\"Width\":4,\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4},{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_TECH\",\"Index\":{\"X\":1,\"Y\":0}}]}}]}}}")?
+    let mt_payload = std.json.Value.parse("{\"Name\":\"Arquivada\",\"Seed\":[true,\"0x9\"],\"Resource\":{\"Filename\":\"MODELS/STAFFMULTITOOL.SCENE.MBIN\",\"Seed\":[true,\"0x9\"]},\"Store\":{\"Class\":{\"InventoryClass\":\"S\"},\"Width\":8,\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4},{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_TECH\",\"Index\":{\"X\":2,\"Y\":1}}]}}")?
+    let mt = apply_item(mt_save, .Multitool, mt_payload, .Some("0x9"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Tech), parts: .None, companion_level: "" }))
+    assert mt is .Ok { .. }
+    if mt is .Ok { json, .. } {
+        let tool = json_at(json_get(get_player_state(json, .Main) ?? json_null(), "Multitools") ?? json_null(), 0u64) ?? json_null()
+        let store = json_get(tool, "Store") ?? json_null()
+        assert (as_string(json_get(tool, "Name") ?? json_null()) ?? "") == "Minha MT"
+        assert (as_number(json_get(store, "Width") ?? json_null()) ?? 0.0) == 8.0
+        let slots = json_get(store, "Slots") ?? json_empty_list()
+        assert slots.len() == 1u64
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_TECH"
+    }
+
+    let fr_save = std.json.Value.parse("{\"BaseContext\":{\"PlayerStateData\":{\"PlayerFreighterName\":\"Meu freighter\",\"CurrentFreighterHomeSystemSeed\":[true,\"0xHOME\"],\"CurrentFreighter\":{\"Filename\":\"MODELS/PIRATEFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"FreighterInventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"KEEP\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4},{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_TECH\",\"Index\":{\"X\":0,\"Y\":1}}],\"Name\":\"inv\"},\"FreighterInventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_ONLY\",\"Index\":{\"X\":0,\"Y\":0}}]},\"FreighterInventory_Cargo\":{\"Class\":{\"InventoryClass\":\"C\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"DEST_CARGO\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}]},\"FreighterLayout\":{\"Slots\":10}}}}")?
+    let fr_payload = std.json.Value.parse("{\"kind\":\"current\",\"Resource\":{\"Filename\":\"MODELS/CAPITALFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"NEW\",\"Index\":{\"X\":1,\"Y\":1},\"Amount\":4},{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_TECH\",\"Index\":{\"X\":2,\"Y\":1}}],\"Name\":\"other\"},\"Inventory_TechOnly\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_ONLY\",\"Index\":{\"X\":0,\"Y\":0}}]},\"Inventory_Cargo\":{\"Class\":{\"InventoryClass\":\"S\"},\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"SRC_CARGO\",\"Index\":{\"X\":0,\"Y\":0},\"Amount\":4}]},\"PlayerFreighterName\":\"Arquivado\",\"FreighterLayout\":{\"Slots\":40},\"CurrentFreighterHomeSystemSeed\":[true,\"0xOTHER\"]}")?
+    let fr = apply_item(fr_save, .Freighter, fr_payload, .Some("0x2"), .Main, .Some(ApplyRequest { index: .Some(0u64), depth: .Some(.Tech), parts: .None, companion_level: "" }))
+    assert fr is .Ok { .. }
+    if fr is .Ok { json, .. } {
+        let player = get_player_state(json, .Main) ?? json_null()
+        assert (as_string(json_get(player, "PlayerFreighterName") ?? json_null()) ?? "") == "Meu freighter"
+        assert json_eq(json_get(player, "CurrentFreighterHomeSystemSeed") ?? json_null(), std.json.Value.parse("[true,\"0xHOME\"]")?)
+        assert json_eq(json_get(player, "FreighterLayout") ?? json_null(), std.json.Value.parse("{\"Slots\":40}")?)
+        assert (as_string(json_get(json_at(json_get(json_get(player, "FreighterInventory") ?? json_null(), "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_TECH"
+        assert (as_string(json_get(json_at(json_get(json_get(player, "FreighterInventory_TechOnly") ?? json_null(), "Slots") ?? json_null(), 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_ONLY"
+        assert (json_get(json_get(player, "FreighterInventory_Cargo") ?? json_null(), "Slots") ?? json_empty_list()).len() == 0u64
+        assert (as_string(json_get(json_get(player, "FreighterInventory") ?? json_null(), "Name") ?? json_null()) ?? "") == "inv"
+    }
+}
+
+test "applyTargetSlots freighter only index 0" {
+    let slots = Vec.new<ExtractedSlot>()
+    let a = ExtractedSlot { category: .Freighter, index: 0u64, name: "", seed: "0x1", extra: Map.new<str, str>(), payload: json_empty_object(), empty: false, readonly: false, class_name: "S", item_type: "Freighter", filename: "", warning: "", slot_label: "", group: "", ship_type: "" }
+    let b = a.clone()
+    b.index = 1u64
+    let c = a.clone()
+    c.index = 2u64
+    c.readonly = true
+    slots.push(a)
+    slots.push(b)
+    slots.push(c)
+    let targets = apply_target_slots(.Freighter, slots)
+    assert targets.len() == 1u64
+    assert targets[0u64].index == 0u64
+    let ships = Vec.new<ExtractedSlot>()
+    let s0 = ExtractedSlot { category: .Ship, index: 0u64, name: "", seed: "0x1", extra: Map.new<str, str>(), payload: json_empty_object(), empty: false, readonly: false, class_name: "S", item_type: "Fighter", filename: "", warning: "", slot_label: "", group: "", ship_type: "Fighter" }
+    let s1 = s0.clone()
+    s1.index = 1u64
+    let s2 = s0.clone()
+    s2.index = 2u64
+    s2.readonly = true
+    ships.push(s0)
+    ships.push(s1)
+    ships.push(s2)
+    let ship_targets = apply_target_slots(.Ship, ships)
+    assert ship_targets.len() == 2u64
+    assert ship_targets[0u64].index == 0u64
+    assert ship_targets[1u64].index == 1u64
+}

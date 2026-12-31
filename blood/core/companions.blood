@@ -1,0 +1,204 @@
+namespace archive.core
+
+pub fn is_empty_companion_slot(slot: std.json.Value) -> bool {
+    display_id(json_get(slot, "CreatureID") ?? json_null()).is_empty()
+}
+
+@overflow(wrap)
+priv fn fold_hex(acc: u64, hex: str) -> u64 {
+    let body = if hex.starts_with("0x") || hex.starts_with("0X") { hex[2u64..].clone() } else { hex.clone() }
+    let n = parse_hex_u64(body)
+    acc ^ (n + 11400714819323198485u64 + (acc << 6u64) + (acc >> 2u64))
+}
+
+priv fn parse_hex_u64(body: str) -> u64 {
+    let n = 0u64
+    for c in body.chars() {
+        let u: u32 = c
+        let d = if u >= 48u32 && u <= 57u32 {
+            (u - 48u32).to_u64()
+        } else if u >= 97u32 && u <= 102u32 {
+            (u - 87u32).to_u64()
+        } else if u >= 65u32 && u <= 70u32 {
+            (u - 55u32).to_u64()
+        } else {
+            0u64
+        }
+        n = n * 16u64 + d
+    }
+    n
+}
+
+@overflow(wrap)
+priv fn fold_text(acc: u64, text: str) -> u64 {
+    let mix = acc
+    for c in text.chars() {
+        let u: u32 = c
+        mix = fold_hex(mix, "0x${hex_of_u32(u)}")
+    }
+    mix
+}
+
+priv fn hex_of_u32(n: u32) -> str {
+    if n == 0u32 { return "0" }
+    let digits = "0123456789abcdef"
+    let out = ""
+    let x = n.to_u64()
+    while x > 0u64 {
+        let d = x % 16u64
+        let ch = digits[d..d + 1u64].clone()
+        out = "$ch$out"
+        x = x / 16u64
+    }
+    out
+}
+
+priv fn u64_to_hex(n: u64) -> str {
+    if n == 0u64 { return "0" }
+    let digits = "0123456789abcdef"
+    let out = ""
+    let x = n
+    while x > 0u64 {
+        let d = x % 16u64
+        let ch = digits[d..d + 1u64].clone()
+        out = "$ch$out"
+        x = x / 16u64
+    }
+    out
+}
+
+pub fn companion_seed_from_payload(payload: std.json.Value) -> str {
+    if !payload.is_object() { return "0x0" }
+    let creature = normalize_seed(json_get(payload, "CreatureSeed") ?? json_null())
+    let secondary = normalize_seed(json_get(payload, "CreatureSecondarySeed") ?? json_null())
+    let species = normalize_seed(json_get(payload, "SpeciesSeed") ?? json_null())
+    let genus = normalize_seed(json_get(payload, "GenusSeed") ?? json_null())
+    let colour = normalize_seed(json_get(payload, "ColourBaseSeed") ?? json_null())
+    let id = display_id(json_get(payload, "CreatureID") ?? json_null())
+    if creature == "0x0" && secondary == "0x0" && species == "0x0" && genus == "0x0" && colour == "0x0" && id.is_empty() {
+        return "0x0"
+    }
+    let mix = 0u64
+    mix = fold_hex(mix, creature)
+    mix = fold_hex(mix, secondary)
+    mix = fold_hex(mix, species)
+    mix = fold_hex(mix, genus)
+    mix = fold_hex(mix, colour)
+    if !id.is_empty() { mix = fold_text(mix, id) }
+    if mix == 0u64 { return "0x0" }
+    "0x${u64_to_hex(mix)}"
+}
+
+priv fn companion_name(rec: std.json.Value) -> str {
+    let custom = (as_string(json_get(rec, "CustomName") ?? json_null()) ?? "").trim()
+    if !custom.is_empty() { return custom }
+    let species = display_id(json_get(rec, "CustomSpeciesName") ?? json_null())
+    if !species.is_empty() { return species }
+    let id = display_id(json_get(rec, "CreatureID") ?? json_null())
+    if !id.is_empty() { return id }
+    "Companion"
+}
+
+pub fn list_companions(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(pets) = player_array(player, "Pets") else { return out }
+    let i = 0u64
+    while i < pets.len() {
+        let slot = json_at(pets, i) ?? json_empty_object()
+        if is_empty_companion_slot(slot) {
+            out.push(empty_slot(.Companion, i, slot))
+        } else {
+            let item_type = companion_species_tag(json_get(slot, "CreatureID") ?? json_null())
+            let descriptors = json_get(slot, "Descriptors") ?? json_empty_list()
+            let battle = companion_battle_stats(slot)
+            let extra = Map.new<str, str>()
+            extra.insert("biome", battle.biome.clone())
+            extra.insert("species", item_type.clone())
+            extra.insert("descriptors", "${descriptors.len()}")
+            extra.insert("element", battle.element.clone())
+            extra.insert("level", battle.level.clone())
+            out.push(ExtractedSlot {
+                category: .Companion,
+                index: i,
+                name: companion_name(slot),
+                seed: companion_seed_from_payload(slot),
+                extra: extra,
+                payload: slot,
+                empty: false,
+                readonly: false,
+                class_name: "",
+                item_type: item_type,
+                filename: "",
+                warning: "",
+                slot_label: "",
+                group: "",
+                ship_type: "",
+            })
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn reorder_companions(mapped_json: std.json.Value, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return write_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return write_err(missing_player_message(context)) }
+    let .Some(pets) = player_array(player0, "Pets") else { return write_err("Nenhum companheiro neste save.") }
+    let swapped = try reorder_slots(pets, from, to)
+    if swapped.is_err() { return write_err("Slot fora da lista.") }
+    let pets2 = if swapped is .Ok(slots) { slots } else { pets.clone() }
+    let player1 = object_set(player0, "Pets", pets2)
+    let length = pets.len()
+    if json_get(player1, "UnlockedPetSlots") is .Some(unlocked) {
+        if unlocked.is_array() && unlocked.len() == length {
+            let unlocked_swap = try reorder_slots(unlocked, from, to)
+            player1 = object_set(player1, "UnlockedPetSlots", if unlocked_swap is .Ok(slots) { slots } else { unlocked.clone() })
+        }
+    }
+    if json_get(player1, "PetAccessoryCustomisation") is .Some(acc) {
+        if acc.is_array() && acc.len() == length {
+            let acc_swap = try reorder_slots(acc, from, to)
+            player1 = object_set(player1, "PetAccessoryCustomisation", if acc_swap is .Ok(slots) { slots } else { acc.clone() })
+        }
+    }
+    player1 = object_set(player1, "PetBattleTeam", remap_pet_battle_team(json_get(player1, "PetBattleTeam") ?? json_null(), from, to, length))
+    write_ok(put_player_state(json, context, player1))
+}
+
+pub fn insert_companion(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    insert_at_first_empty(mapped_json, "Pets", payload, { slot => is_empty_companion_slot(slot) }, "Não há slot vazio de companheiro.", context)
+}
+
+pub fn replace_companion(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    replace_at_index(mapped_json, "Pets", index, payload, context)
+}
+
+pub fn clear_companion(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let fallback = std.json.Value.parse("{\"CreatureID\":\"\",\"CustomName\":\"\",\"CreatureSeed\":[false,\"0x0\"]}") ?? json_empty_object()
+    empty_slot_at(mapped_json, "Pets", index, { slot => is_empty_companion_slot(slot) }, fallback, context)
+}
+
+priv fn remap_pet_battle_team(team: std.json.Value, from: u64, to: u64, length: u64) -> std.json.Value {
+    if !team.is_object() { return team.clone() }
+    let .Some(members) = json_get(team, "TeamMembers") else { return team.clone() }
+    if !members.is_array() { return team.clone() }
+    let next = json_empty_list()
+    let i = 0u64
+    while i < members.len() {
+        let member = json_at(members, i) ?? json_null()
+        if member.is_object() {
+            if as_number(json_get(member, "PetIndex") ?? json_null()) is .Some(idx) {
+                let n = idx.to_u64()
+                if n < length {
+                    member = object_set(member, "PetIndex", json_u64(remap_slot_index(n, from, to)))
+                }
+            }
+        }
+        next = list_push(next, member)
+        i += 1u64
+    }
+    object_set(team, "TeamMembers", next)
+}

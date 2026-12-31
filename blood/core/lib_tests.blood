@@ -1,0 +1,703 @@
+namespace archive.core
+
+priv fn tags_of(labels: Vec<str>) -> Vec<ArchivedItemTag> {
+    let out = Vec.new<ArchivedItemTag>()
+    for label in labels {
+        out.push(ArchivedItemTag { slug: slugify_tag(label), label: label.clone() })
+    }
+    out
+}
+
+priv fn summary_item(category: str, class_name: str, ship_type: str, labels: Vec<str>, extra: Map<str, str>) -> ArchivedItemSummary {
+    let item = empty_archived_summary()
+    item.category = category.clone()
+    item.class_name = class_name.clone()
+    item.ship_type = ship_type.clone()
+    item.tags = tags_of(labels)
+    item.extra = extra.clone()
+    item
+}
+
+priv fn slot_item(category: Category, class_name: str, item_type: str, extra: Map<str, str>) -> ExtractedSlot {
+    ExtractedSlot {
+        category: category,
+        index: 0u64,
+        name: "Item",
+        seed: "0x1",
+        extra: extra.clone(),
+        payload: json_empty_object(),
+        empty: false,
+        readonly: false,
+        class_name: class_name.clone(),
+        item_type: item_type.clone(),
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: item_type.clone(),
+    }
+}
+
+test "slugifyTag and parseTagInput" {
+    assert slugify_tag(" S-class Exotic ") == "s-class-exotic"
+    assert slugify_tag("Íon") == "ion"
+    let parsed = parse_tag_input("exotic, Exotic,  ,s-class")
+    assert parsed.len() == 2u64
+    assert parsed[0u64] == "exotic"
+    assert parsed[1u64] == "s-class"
+    assert validate_archive_item("ship", "X", "0xabc", "   ", .None).is_some()
+    assert validate_archive_item("ship", "X", "0xabc", "Golden Vector", .None).is_none()
+    assert validate_archive_item("ship", "X", "0xabc", "ok", .Some("../secret.webp")).is_some()
+    assert validate_archive_item("ship", "X", "0xabc", "ok", .Some("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp")).is_none()
+    assert validate_save_metadata("save.hg", "Win|Final", "abc").is_some()
+}
+
+test "sha256 of nmsarchive" {
+    let hex = sha256_hex(std.bytes.of_str("nmsarchive"))
+    assert hex.len() == 64u64
+    assert sha256_hex(std.bytes.of_str("nmsarchive")) == hex
+    assert sha256_hex(std.bytes.of_str("other")) != hex
+}
+
+test "nmsitem envelope stays version 1" {
+    let payload = std.json.Value.parse("{\"Name\":\"Golden Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABC\"]}}")?
+    let item = build_nms_item("ship", "Golden Vector", "0xABC", payload, 6783.0, "", Vec.new<str>(), .None, .Some(0.0), "2026-12-31T00:00:00.000Z")?
+    let round = parse_nms_item(serialize_nms_item(item))?
+    assert round.nmsitem == 1u64
+    assert NMSITEM_SCHEMA_VERSION == 1u64
+    assert round.seed == "0xabc"
+    assert round.category == "ship"
+    assert ship_seed_mismatch(round).is_none()
+    let bad_seed = build_nms_item("ship", "X", "0x1", payload, 1.0, "", Vec.new<str>(), .None, .None, "t")?
+    assert ship_seed_mismatch(bad_seed).is_some()
+    let bad = try parse_nms_item("{\"name\":\"x\"}")
+    assert bad.is_err()
+    let packed = std.json.Value.parse("{\"kind\":\"ship\",\"ownership\":{\"Name\":\"Golden Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABC\"]}},\"customisation\":{\"SelectedPreset\":\"^\",\"CustomData\":{\"DescriptorGroups\":[\"^DROPS_COCKS13\"]}}}")?
+    let packed_item = build_nms_item("ship", "Golden Vector", "0xABC", packed, 6783.0, "", Vec.new<str>(), .None, .Some(0.0), "t")?
+    let packed_round = parse_nms_item(serialize_nms_item(packed_item))?
+    assert packed_round.nmsitem == 1u64
+    assert ship_seed_mismatch(packed_round).is_none()
+    assert (as_string(json_get(packed_round.payload, "kind") ?? json_null()) ?? "") == "ship"
+    let deep = build_nms_item("deepspace", "Orbital", "0x10", std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"}}")?, 6785.0, "", Vec.new<str>(), .None, .None, "t")?
+    assert parse_nms_item(serialize_nms_item(deep))?.category == "deepspace"
+    let station = build_nms_item("spacestation", "Estação", "0x20", std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"}}")?, 6785.0, "", Vec.new<str>(), .None, .None, "t")?
+    assert parse_nms_item(serialize_nms_item(station))?.category == "spacestation"
+}
+
+test "nmsitem zip packs unique names" {
+    let payload = std.json.Value.parse("{\"Name\":\"A\"}")?
+    let a = build_nms_item("ship", "A", "0x1", payload, 1.0, "", Vec.new<str>(), .None, .None, "t")?
+    let b = build_nms_item("ship", "A", "0x1", payload, 1.0, "", Vec.new<str>(), .None, .None, "t")?
+    let items = Vec.new<NmsItemFile>()
+    items.push(a)
+    items.push(b)
+    let bytes = pack_nmsitem_zip(items)?
+    let archive = zip.Archive.from_bytes(bytes)?
+    assert archive.entries().len() == 2u64
+}
+
+test "matching ships and companions" {
+    let ships = Vec.new<ExtractedSlot>()
+    let zero = slot_item(.Ship, "S", "Fighter", Map.new<str, str>())
+    zero.seed = "0x0"
+    zero.index = 0u64
+    let zero2 = zero.clone()
+    zero2.index = 1u64
+    ships.push(zero)
+    ships.push(zero2)
+    assert matching_ships(ships, "0x0", "ship").len() == 0u64
+    let mixed = Vec.new<ExtractedSlot>()
+    let empty = slot_item(.Ship, "S", "Fighter", Map.new<str, str>())
+    empty.empty = true
+    empty.seed = "0xabc"
+    empty.index = 0u64
+    let hit = slot_item(.Ship, "S", "Fighter", Map.new<str, str>())
+    hit.seed = "0xABC"
+    hit.index = 1u64
+    let other = slot_item(.Ship, "S", "Fighter", Map.new<str, str>())
+    other.seed = "0xdef"
+    other.index = 2u64
+    mixed.push(empty)
+    mixed.push(hit)
+    mixed.push(other)
+    let found = matching_ships(mixed, "0xabc", "ship")
+    assert found.len() == 1u64
+    assert found[0u64].index == 1u64
+
+    let pets = Vec.new<ExtractedSlot>()
+    let p0 = slot_item(.Companion, "", "HOVER_PET", Map.new<str, str>())
+    p0.seed = "0xaaa"
+    p0.index = 0u64
+    p0.payload = std.json.Value.parse("{\"CreatureSeed\":[true,\"0xdf23350a15d95e55\"]}")?
+    let p8 = p0.clone()
+    p8.seed = "0xbbb"
+    p8.index = 8u64
+    let p2 = slot_item(.Companion, "", "HOVER_PET", Map.new<str, str>())
+    p2.seed = "0xccc"
+    p2.index = 2u64
+    p2.payload = std.json.Value.parse("{\"CreatureSeed\":[true,\"0xfeeb82d5970bdec9\"]}")?
+    pets.push(p0)
+    pets.push(p8)
+    pets.push(p2)
+    let unique = matching_items(pets, "0xfeeb82d5970bdec9", "companion", .None)
+    assert unique.len() == 1u64
+    assert unique[0u64].index == 2u64
+    assert matching_items(pets, "0xdf23350a15d95e55", "companion", .None).len() == 0u64
+
+    let identity = Vec.new<ExtractedSlot>()
+    let ids = Vec.new<(u64, str)>()
+    ids.push((0u64, "0xaaa"))
+    ids.push((3u64, "0xbbb"))
+    ids.push((6u64, "0xccc"))
+    ids.push((7u64, "0xddd"))
+    ids.push((8u64, "0xeee"))
+    for pair in ids {
+        let pet = slot_item(.Companion, "", "HOVER_PET", Map.new<str, str>())
+        pet.index = pair.0
+        pet.seed = pair.1.clone()
+        identity.push(pet)
+    }
+    assert matching_items(identity, "0x0", "companion", .Some("0xccc"))[0u64].index == 6u64
+    assert matching_items(identity, "0x0", "companion", .Some("0xddd"))[0u64].index == 7u64
+    assert matching_items(identity, "0xdf23350a15d95e55", "companion", .Some("0xaaa"))[0u64].index == 0u64
+    assert matching_items(identity, "0xdf23350a15d95e55", "companion", .Some("0xeee"))[0u64].index == 8u64
+
+    let freighter_extra = Map.new<str, str>()
+    freighter_extra.insert("baseType", "FreighterBase")
+    assert is_archived_freighter_base("base", "Freighter", freighter_extra)
+    assert archive_ui_category("base", "", freighter_extra) == "freighter"
+    assert is_archived_freighter_base("base", "Cargueira", Map.new<str, str>())
+    assert !is_archived_freighter_base("base", "Planet", Map.new<str, str>())
+    assert archive_ui_category("base", "Planet", Map.new<str, str>()) == "base"
+    let deep_extra = Map.new<str, str>()
+    deep_extra.insert("baseType", "PlayerSpaceBase")
+    assert is_archived_deep_space("base", "", deep_extra)
+    assert archive_ui_category("base", "", deep_extra) == "deepspace"
+    let station_extra = Map.new<str, str>()
+    station_extra.insert("baseType", "PlayerSpaceStationBase")
+    assert is_archived_space_station("base", "PlayerSpaceStationBase", Map.new<str, str>())
+    assert archive_ui_category("base", "", station_extra) == "spacestation"
+    assert archive_ui_category("deepspace", "", Map.new<str, str>()) == "deepspace"
+    assert archive_ui_category("spacestation", "", Map.new<str, str>()) == "spacestation"
+
+    let slot = slot_item(.Ship, "S", "Fighter", Map.new<str, str>())
+    slot.seed = "0xabc"
+    slot.index = 1u64
+    let archived = Vec.new<ArchivedItemSummary>()
+    let a = empty_archived_summary()
+    a.id = "a"
+    a.category = "ship"
+    a.seed = "0xABC"
+    a.screenshot_path = .Some("11111111-1111-1111-1111-111111111111.webp")
+    let b = empty_archived_summary()
+    b.id = "b"
+    b.category = "ship"
+    b.seed = "0xdef"
+    archived.push(a)
+    archived.push(b)
+    assert matching_archived_items(archived, slot)[0u64].id == "a"
+    assert archived_screenshot_url(archived, slot) == .Some("/api/screenshots/11111111-1111-1111-1111-111111111111")
+    assert archived_screenshot_url(Vec.new<ArchivedItemSummary>(), slot).is_none()
+    let pet_slot = slot_item(.Companion, "", "HOVER_PET", Map.new<str, str>())
+    pet_slot.seed = "0xccc"
+    pet_slot.index = 6u64
+    let companions = Vec.new<ArchivedItemSummary>()
+    let quad = empty_archived_summary()
+    quad.id = "quad"
+    quad.category = "companion"
+    quad.seed = "0x0"
+    quad.identity_seed = .Some("0xccc")
+    quad.screenshot_path = .Some("22222222-2222-2222-2222-222222222222.webp")
+    let fiend = empty_archived_summary()
+    fiend.id = "fiend"
+    fiend.category = "companion"
+    fiend.seed = "0x0"
+    fiend.identity_seed = .Some("0xbbb")
+    companions.push(quad)
+    companions.push(fiend)
+    assert matching_archived_items(companions, pet_slot)[0u64].id == "quad"
+}
+
+test "archive filters and type groups" {
+    let exotic = ArchiveFilterable {
+        name: "Golden Vector",
+        description: "Exotic de Euclid",
+        notes: "",
+        seed: "0xabc",
+        class_name: "S",
+        ship_type: "Exotic",
+        galaxy: .Some(0i64),
+        tags: tags_of({
+            let t = Vec.new<str>()
+            t.push("exotic")
+            t.push("s-class")
+            t
+        }),
+        extra: Map.new<str, str>(),
+    }
+    let fighter = ArchiveFilterable {
+        name: "Horizon",
+        description: "Fighter comum",
+        notes: "",
+        seed: "0xdef",
+        class_name: "A",
+        ship_type: "Fighter",
+        galaxy: .Some(255i64),
+        tags: tags_of({
+            let t = Vec.new<str>()
+            t.push("fighter")
+            t
+        }),
+        extra: Map.new<str, str>(),
+    }
+    let filters = ArchiveFilterInput { class_name: .Some("S"), item_type: .None, tags: {
+        let t = Vec.new<str>()
+        t.push("exotic")
+        t
+    }, galaxy: .None, q: .None, seed: .None }
+    assert matches_archive_filters(exotic, filters)
+    assert !matches_archive_filters(fighter, filters)
+    let exotic_only_class = exotic.clone()
+    exotic_only_class.tags = tags_of({
+        let t = Vec.new<str>()
+        t.push("s-class")
+        t
+    })
+    assert !matches_archive_filters(exotic_only_class, filters)
+    assert matches_archive_filters(fighter, ArchiveFilterInput { class_name: .None, item_type: .Some("fighter"), tags: Vec.new<str>(), galaxy: .Some(255i64), q: .None, seed: .None })
+    assert !matches_archive_filters(fighter, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .Some(0i64), q: .None, seed: .None })
+    assert matches_archive_filters(exotic, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .Some("golden"), seed: .None })
+    assert matches_archive_filters(exotic, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .Some("euclid"), seed: .None })
+    let noted = exotic.clone()
+    noted.notes = "Achei no portal"
+    assert matches_archive_filters(noted, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .Some("portal"), seed: .None })
+    assert !matches_archive_filters(exotic, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .Some("hauler"), seed: .None })
+    let iced = exotic.clone()
+    iced.extra.insert("element", "Ice")
+    iced.extra.insert("biome", "Frozen")
+    assert matches_archive_filters(iced, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .Some("ice"), seed: .None })
+    assert matches_archive_filters(exotic, ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .Some("0xABC") })
+    assert !has_active_archive_filters(ArchiveFilterInput { class_name: .None, item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .None })
+    assert has_active_archive_filters(ArchiveFilterInput { class_name: .Some("S"), item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .None })
+    let pet = exotic.clone()
+    pet.class_name = "S/S/S"
+    pet.ship_type = "TREX"
+    pet.tags = Vec.new<ArchivedItemTag>()
+    assert matches_archive_filters(pet, ArchiveFilterInput { class_name: .Some("SSS"), item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .None })
+    assert !matches_archive_filters(pet, ArchiveFilterInput { class_name: .Some("S"), item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .None })
+    pet.class_name = "SSS"
+    assert matches_archive_filters(pet, ArchiveFilterInput { class_name: .Some("SSS"), item_type: .None, tags: Vec.new<str>(), galaxy: .None, q: .None, seed: .None })
+
+    let items = Vec.new<(str, str)>()
+    items.push(("ship", "Fighter"))
+    items.push(("companion", "TREX"))
+    items.push(("multitool", "Staff"))
+    items.push(("deepspace", "Deep Space"))
+    items.push(("base", "Planet"))
+    items.push(("ship", "Hauler"))
+    let groups = group_archive_types(items)
+    assert groups.len() == 4u64
+    assert groups[0u64].id == "multitool"
+    assert groups[1u64].id == "companion"
+    assert groups[2u64].id == "ship"
+    assert groups[3u64].id == "base"
+    assert groups[2u64].types[0u64] == "Fighter"
+    assert groups[2u64].types[1u64] == "Hauler"
+    assert groups[3u64].types[0u64] == "Deep Space"
+    assert groups[3u64].types[1u64] == "Planet"
+
+    let left = empty_filter_options()
+    left.classes.push("S")
+    left.types.push("Pirate")
+    left.type_groups.push(ArchiveTypeGroup { id: "freighter", label: "Freighters", types: {
+        let t = Vec.new<str>()
+        t.push("Pirate")
+        t
+    } })
+    left.tags.push(ArchivedItemTag { slug: "s", label: "S" })
+    let right = empty_filter_options()
+    right.classes.push("A")
+    right.types.push("Ghost")
+    right.type_groups.push(ArchiveTypeGroup { id: "frigate", label: "Frigates", types: {
+        let t = Vec.new<str>()
+        t.push("Ghost")
+        t
+    } })
+    right.tags.push(ArchivedItemTag { slug: "s", label: "S" })
+    let parts = Vec.new<ArchiveFilterOptions>()
+    parts.push(left)
+    parts.push(right)
+    let merged = merge_archive_filter_options(parts)
+    assert merged.type_groups.len() == 2u64
+    assert merged.type_groups[0u64].id == "freighter"
+    assert merged.type_groups[1u64].id == "frigate"
+    assert merged.classes[0u64] == "A"
+    assert merged.classes[1u64] == "S"
+    assert merged.tags.len() == 1u64
+    assert merged.tags[0u64].slug == "s"
+}
+
+test "auto tags order and replacements" {
+    let ship_extra = Map.new<str, str>()
+    ship_extra.insert("galaxy", "1 · Euclid")
+    ship_extra.insert("planet", "Home")
+    let ship_tags = auto_tags_from_slot(slot_item(.Ship, "S", "Fighter", ship_extra))
+    assert ship_tags.len() == 3u64
+    assert ship_tags[0u64] == "S Class"
+    assert ship_tags[1u64] == "Fighter"
+    assert ship_tags[2u64] == "Ship"
+    let base_extra = Map.new<str, str>()
+    base_extra.insert("galaxy", "1 · Euclid")
+    base_extra.insert("planet", "Home")
+    base_extra.insert("planetType", "Lush")
+    let base_tags = auto_tags_from_slot(slot_item(.Base, "S", "HabitableBase", base_extra))
+    assert base_tags[0u64] == "HabitableBase"
+    assert base_tags[1u64] == "S"
+    assert base_tags[2u64] == "1 · Euclid"
+    assert base_tags[3u64] == "Home"
+    assert base_tags[4u64] == "Lush"
+    let mt = auto_tags_from_slot(slot_item(.Multitool, "S", "Atlas Staff", Map.new<str, str>()))
+    assert mt[0u64] == "S Class"
+    assert mt[1u64] == "Voltaic Staff"
+    assert mt[2u64] == "Multi-tool"
+    let generic_mt = auto_tags_from_slot(slot_item(.Multitool, "A", "Multi-tool", Map.new<str, str>()))
+    assert generic_mt[0u64] == "A Class"
+    assert generic_mt[1u64] == "Multi-tool"
+    let freighter_tags = auto_tags_from_slot(slot_item(.Freighter, "S", "Pirate", Map.new<str, str>()))
+    assert freighter_tags[0u64] == "S Class"
+    assert freighter_tags[1u64] == "Pirate"
+    assert freighter_tags[2u64] == "Freighter"
+    let frigate_extra = Map.new<str, str>()
+    frigate_extra.insert("traits", "2")
+    let frigate_tags = auto_tags_from_slot(slot_item(.Frigate, "S", "Ghost", frigate_extra))
+    assert frigate_tags[0u64] == "S Class"
+    assert frigate_tags[1u64] == "Ghost"
+    assert frigate_tags[2u64] == "Frigate"
+    assert frigate_tags[3u64] == "2"
+    let pet_extra = Map.new<str, str>()
+    pet_extra.insert("element", "Toxic")
+    pet_extra.insert("biome", "Toxic")
+    pet_extra.insert("level", "30")
+    pet_extra.insert("galaxy", "1 · Euclid")
+    let pet = auto_tags_from_slot(slot_item(.Companion, "SSS", "TREX", pet_extra))
+    assert pet[0u64] == "SSS Class"
+    assert pet[1u64] == "Toxic"
+    assert pet[2u64] == "TREX"
+    assert pet[3u64] == "Level 30"
+    assert pet[4u64] == "Toxic Biome"
+    let squad_extra = Map.new<str, str>()
+    squad_extra.insert("rank", "Ace")
+    squad_extra.insert("race", "Vy'keen")
+    squad_extra.insert("unlocked", "true")
+    let squad = auto_tags_from_slot(slot_item(.Squadron, "Ace", "Exotic", squad_extra))
+    assert squad[0u64] == "Ace"
+    assert squad[1u64] == "Exotic"
+    assert squad[2u64] == "Squadron"
+    assert squad[3u64] == "Vy'keen"
+    let replaced = replace_multitool_type_tag({
+        let t = Vec.new<str>()
+        t.push("Multi-tool")
+        t.push("S")
+        t
+    }, "Pistol")
+    assert replaced[0u64] == "S"
+    assert replaced[1u64] == "Pistol"
+    assert replaced[2u64] == "Multi-tool"
+    let rifle = replace_multitool_type_tag({
+        let t = Vec.new<str>()
+        t.push("Voltaic Staff")
+        t.push("atlas")
+        t
+    }, "Rifle")
+    assert rifle.len() == 1u64
+    assert rifle[0u64] == "Rifle"
+    let kept_manual = replace_multitool_type_tag({
+        let t = Vec.new<str>()
+        t.push("A Class")
+        t.push("Experimental")
+        t.push("Multi-tool")
+        t.push("Twitch")
+        t
+    }, "Rifle")
+    assert kept_manual[0u64] == "A Class"
+    assert kept_manual[1u64] == "Rifle"
+    assert kept_manual[2u64] == "Multi-tool"
+    assert kept_manual[3u64] == "Twitch"
+    let classed = replace_class_tag({
+        let t = Vec.new<str>()
+        t.push("Ice")
+        t.push("B")
+        t.push("Twitch")
+        t
+    }, "SSS")
+    assert classed[0u64] == "SSS Class"
+    assert classed[1u64] == "Ice"
+    assert classed[2u64] == "Twitch"
+    let aligned = align_auto_tags({
+        let t = Vec.new<str>()
+        t.push("A")
+        t.push("Twitch")
+        t.push("Explorer")
+        t.push("Original")
+        t
+    }, {
+        let t = Vec.new<str>()
+        t.push("A Class")
+        t.push("Explorer")
+        t.push("Ship")
+        t
+    })
+    assert aligned.len() == 5u64
+    assert aligned[0u64] == "A Class"
+    assert aligned[3u64] == "Twitch"
+    assert aligned[4u64] == "Original"
+    let biome_align = align_auto_tags({
+        let t = Vec.new<str>()
+        t.push("Ice")
+        t.push("Twitch")
+        t.push("Level 0")
+        t.push("Frozen")
+        t.push("Original")
+        t.push("SIXLEGCOW")
+        t.push("B")
+        t
+    }, {
+        let t = Vec.new<str>()
+        t.push("B Class")
+        t.push("Ice")
+        t.push("SIXLEGCOW")
+        t.push("Level 0")
+        t.push("Frozen Biome")
+        t
+    })
+    assert biome_align[0u64] == "B Class"
+    assert biome_align[4u64] == "Frozen Biome"
+    assert biome_align[5u64] == "Twitch"
+    assert biome_align[6u64] == "Original"
+    let mt_align = align_auto_tags({
+        let t = Vec.new<str>()
+        t.push("Experimental")
+        t.push("A")
+        t.push("Twitch")
+        t.push("Original")
+        t
+    }, {
+        let t = Vec.new<str>()
+        t.push("A Class")
+        t.push("Experimental")
+        t.push("Multi-tool")
+        t
+    })
+    assert mt_align[0u64] == "A Class"
+    assert mt_align[2u64] == "Multi-tool"
+    assert mt_align[3u64] == "Twitch"
+    let ship_archived = empty_archived_summary()
+    ship_archived.category = "ship"
+    ship_archived.galaxy = .Some(0i64)
+    ship_archived.ship_type = "Fighter"
+    ship_archived.class_name = "S"
+    let ship_from_archive = auto_tags_from_archived(ship_archived)
+    assert ship_from_archive[0u64] == "S Class"
+    assert ship_from_archive[1u64] == "Fighter"
+    assert ship_from_archive[2u64] == "Ship"
+    let base_archived = empty_archived_summary()
+    base_archived.category = "base"
+    base_archived.galaxy = .Some(0i64)
+    base_archived.ship_type = "HabitableBase"
+    base_archived.class_name = "S"
+    base_archived.extra.insert("planet", "Home")
+    let base_from_archive = auto_tags_from_archived(base_archived)
+    assert base_from_archive[0u64] == "HabitableBase"
+    assert base_from_archive[2u64] == "1 · Euclid"
+    assert base_from_archive[3u64] == "Home"
+}
+
+test "list columns item nav preview url and save files" {
+    assert data_columns(.Ship).len() == 2u64
+    assert data_columns(.Ship)[0u64].header == "Class"
+    assert data_columns(.Ship)[1u64].header == "Type"
+    assert data_columns(.Multitool)[0u64].header == "Class"
+    assert data_columns(.Multitool)[1u64].header == "Type"
+    assert data_columns(.Companion)[0u64].header == "Class"
+    assert data_columns(.Companion)[1u64].header == "Level"
+    assert data_columns(.Companion)[2u64].header == "Element"
+    assert data_columns(.Companion)[3u64].header == "Biome"
+    assert data_columns(.Freighter)[0u64].header == "Class"
+    assert data_columns(.Frigate)[2u64].header == "Traits"
+    assert data_columns(.Squadron)[0u64].header == "Rank"
+    assert data_columns(.Squadron)[2u64].header == "Race"
+    assert data_columns(.Base)[0u64].id == "itemType"
+    assert data_columns(.Base)[1u64].id == "objects"
+    assert data_columns(.Base)[0u64].header == "Type"
+    assert data_columns(.Base)[1u64].header == "Objects"
+    assert all_view_columns()[0u64].header == "Category"
+    assert all_view_columns()[1u64].header == "Type"
+    assert all_view_columns()[2u64].header == "Class"
+    let extra_src = std.json.Value.parse("{\"traits\":\"4\",\"objects\":\"12\",\"slots\":\"48\",\"tech\":\"6\",\"supercharged\":\"1\",\"seed\":\"0x1\"}")?
+    let extra = pick_list_extra(extra_src)
+    assert (extra.lookup("traits") ?? "") == "4"
+    assert extra.lookup("seed").is_none()
+    let frigate = summary_item("frigate", "S", "Leviathan", {
+        let t = Vec.new<str>()
+        t.push("S Class")
+        t.push("Leviathan")
+        t.push("Frigate")
+        t.push("Expedition")
+        t.push("Living Frigate")
+        t
+    }, Map.new<str, str>())
+    let visible = table_tag_labels(frigate, data_columns(.Frigate))
+    assert visible.len() == 2u64
+    assert visible[0u64] == "Expedition"
+    assert visible[1u64] == "Living Frigate"
+    let interior = summary_item("base", "", "Freighter", {
+        let t = Vec.new<str>()
+        t.push("256 · Odyalutai")
+        t.push("687 objects")
+        t.push("Freighter")
+        t
+    }, {
+        let extra = Map.new<str, str>()
+        extra.insert("objects", "687")
+        extra
+    })
+    let interior_tags = table_tag_labels(interior, data_columns(.Base))
+    assert interior_tags.len() == 1u64
+    assert interior_tags[0u64] == "256 · Odyalutai"
+
+    let items = Vec.new<ExtractedSlot>()
+    let a = slot_item(.Companion, "", "TREX", Map.new<str, str>())
+    a.index = 0u64
+    let empty = a.clone()
+    empty.index = 1u64
+    empty.empty = true
+    empty.name = "Slot 2 vazio"
+    let c = a.clone()
+    c.index = 2u64
+    items.push(a.clone())
+    items.push(empty)
+    items.push(c)
+    let neighbors = neighbor_slots(items, .Some(items[0u64].clone()))
+    assert neighbors.prev.is_none()
+    assert neighbors.next is .Some(n) && n.index == 2u64
+    let back = neighbor_slots(items, .Some(items[2u64].clone()))
+    assert back.prev is .Some(p) && p.index == 0u64
+    assert back.next.is_none()
+    let readonly_items = Vec.new<ExtractedSlot>()
+    let locked = a.clone()
+    locked.readonly = true
+    locked.index = 0u64
+    let mid = a.clone()
+    mid.index = 1u64
+    let last = a.clone()
+    last.index = 2u64
+    readonly_items.push(locked)
+    readonly_items.push(mid)
+    readonly_items.push(last)
+    let skip = neighbor_slots(readonly_items, .Some(readonly_items[1u64].clone()))
+    assert skip.prev.is_none()
+    assert skip.next is .Some(n) && n.index == 2u64
+
+    assert preview_direct_apply(.Exosuit, Vec.new<ExtractedSlot>(), "0x1") is .Exosuit
+    let pets = Vec.new<ExtractedSlot>()
+    let filled = slot_item(.Companion, "", "", Map.new<str, str>())
+    filled.index = 0u64
+    let vacant = filled.clone()
+    vacant.index = 1u64
+    vacant.empty = true
+    vacant.slot_label = ""
+    pets.push(filled)
+    pets.push(vacant)
+    assert preview_direct_apply(.Companion, pets, "0xabc") is .Slot { slot: "2" }
+    let full = Vec.new<ExtractedSlot>()
+    let rex = slot_item(.Companion, "", "", Map.new<str, str>())
+    rex.seed = "0xabc"
+    rex.name = "Rex"
+    rex.index = 0u64
+    full.push(rex)
+    assert preview_direct_apply(.Companion, full, "0xABC") is .Replace { name: "Rex", slot: "1" }
+    let frigates = Vec.new<ExtractedSlot>()
+    let fr = slot_item(.Frigate, "S", "Combat", Map.new<str, str>())
+    fr.seed = "0x1"
+    frigates.push(fr)
+    assert preview_direct_apply(.Frigate, frigates, "0x2") is .Append
+    let stations = Vec.new<ExtractedSlot>()
+    let i = 0u64
+    while i < 20u64 {
+        let st = slot_item(.Spacestation, "", "", Map.new<str, str>())
+        st.index = i
+        st.seed = "0x1"
+        stations.push(st)
+        i += 1u64
+    }
+    assert preview_direct_apply(.Spacestation, stations, "0x99") is .Blocked { reason: "stationLimit" }
+
+    let state = ArchiveUrlState { class_name: .Some("S"), item_type: .None, tags: {
+        let t = Vec.new<str>()
+        t.push("exotic")
+        t
+    }, galaxy_display: .Some(256i64), q: .None, view: "table" }
+    let qs = serialize_archive_search(state)
+    let parsed = parse_archive_search(qs)
+    assert parsed.class_name == .Some("S")
+    assert parsed.tags[0u64] == "exotic"
+    assert parsed.galaxy_display == .Some(256i64)
+    assert parsed.view == "table"
+    assert parse_archive_view_cookie(.Some("table")) == .Some("table")
+    assert parse_archive_view_cookie(.Some("lista")).is_none()
+    assert archive_view_cookie_assignment("table").contains("nmsarchive-view=table")
+
+    assert format_operation_label("archive", { key => if key == "archive" { .Some("Arquivou") } else { .None } }) == "Arquivou"
+    assert format_operation_label("custom_op", { _ => .None }) == "custom_op"
+    assert log_subject(.Some("Golden Vector"), json_null()) == .Some("Golden Vector")
+    assert log_subject(.None, std.json.Value.parse("{\"fileName\":\"save2.hg\"}")?) == .Some("save2.hg")
+    assert log_subject(.None, std.json.Value.parse("{\"label\":\"Units\"}")?) == .Some("Units")
+    assert log_subject(.None, json_empty_object()).is_none()
+
+    assert identify_save_file("save.hg") is .Some(id) && id.slot == 1u64 && id.kind is .Manual && id.index == 1u64
+    assert identify_save_file("save2.hg") is .Some(id) && id.kind is .Auto && id.index == 2u64
+    assert identify_save_file("save3.hg") is .Some(id) && id.slot == 2u64
+    assert identify_save_file("save10.hg") is .Some(id) && id.slot == 5u64 && id.kind is .Auto
+    assert identify_save_file("mf_save4.hg").is_none()
+    assert identify_save_file("accountdata.hg").is_none()
+    assert identify_save_file("save4.hg old").is_none()
+    assert identify_save_file("save4-2026-09-30-15-26-07.hg").is_none()
+    let files = Vec.new<(str, u64)>()
+    files.push(("mf_save.hg", 9u64))
+    files.push(("save.hg", 1u64))
+    files.push(("save2.hg", 2u64))
+    files.push(("save4.hg", 4u64))
+    files.push(("save3.hg", 3u64))
+    files.push(("save4.hg old", 8u64))
+    let slots = group_save_slots(files)
+    assert slots.len() == 2u64
+    assert slots[0u64].slot == 1u64
+    assert slots[1u64].slot == 2u64
+    assert slots[1u64].files[0u64].name == "save3.hg"
+    assert slots[1u64].files[1u64].name == "save4.hg"
+    let tie = Vec.new<(str, u64)>()
+    tie.push(("save3.hg", 10u64))
+    tie.push(("save4.hg", 10u64))
+    assert newest_overall(group_save_slots(tie)) is .Some(f) && f.name == "save4.hg"
+    assert newest_save(slots[1u64].files) is .Some(f) && f.name == "save4.hg"
+    assert newest_overall(slots) is .Some(f) && f.name == "save4.hg"
+    assert preferred_save_file_name(false, .Some("save.hg"), slots) == .Some("save4.hg")
+    assert preferred_save_file_name(true, .Some("save.hg"), slots) == .Some("save.hg")
+    assert storage_from_folder_name("st_76561198056936612") == "Steam"
+    assert storage_from_folder_name("DefaultUser") == "GOG"
+    assert storage_from_folder_name("NMS") == "Pasta"
+    assert backup_file_name("save4.hg", 2026u64, 9u64, 30u64, 15u64, 26u64, 7u64) == "save4-2026-09-30-15-26-07.hg"
+    assert backup_file_name("save.hg", 2026u64, 9u64, 30u64, 15u64, 26u64, 7u64) == "save-2026-09-30-15-26-07.hg"
+}
+
+test "companion species tags" {
+    assert companion_species_tag(json_str("^HOVER_PET")) == "HOVER_PET"
+    assert companion_species_tag(json_str("TREX")) == "TREX"
+    assert companion_species_tag(json_str("^BONECAT")) == "BONECAT"
+    assert companion_species_tag(json_str("BLOB")) == "BLOB"
+    assert companion_species_tag(json_str("^UI_FIEND_NAME")) == "FIEND"
+    assert companion_species_tag(json_str("UI_HOVERPET_SPECIES")) == "HOVERPET"
+    assert companion_species_tag(json_str("UI_PETQUAD_SPECIES")) == "PETQUAD"
+    assert companion_species_tag(json_str("UI_BONECAT_SPECIES")) == "BONECAT"
+    assert !companion_species_tag(json_str("UI_FIEND_NAME")).starts_with("UI_")
+}

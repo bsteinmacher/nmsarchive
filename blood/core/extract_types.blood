@@ -1,0 +1,119 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum Category {
+    Exosuit
+    Multitool
+    Companion
+    Ship
+    Freighter
+    Frigate
+    Squadron
+    Base
+    Deepspace
+    Spacestation
+    Wonder
+}
+
+pub fn category_slug(c: Category) -> str {
+    match c {
+        .Exosuit => "exosuit",
+        .Multitool => "multitool",
+        .Companion => "companion",
+        .Ship => "ship",
+        .Freighter => "freighter",
+        .Frigate => "frigate",
+        .Squadron => "squadron",
+        .Base => "base",
+        .Deepspace => "deepspace",
+        .Spacestation => "spacestation",
+        .Wonder => "wonder",
+    }
+}
+
+pub fn parse_category(slug: str) -> Option<Category> {
+    match slug {
+        "exosuit" => .Some(.Exosuit),
+        "multitool" => .Some(.Multitool),
+        "companion" => .Some(.Companion),
+        "ship" => .Some(.Ship),
+        "freighter" => .Some(.Freighter),
+        "frigate" => .Some(.Frigate),
+        "squadron" => .Some(.Squadron),
+        "base" => .Some(.Base),
+        "deepspace" => .Some(.Deepspace),
+        "spacestation" => .Some(.Spacestation),
+        "wonder" => .Some(.Wonder),
+        _ => .None,
+    }
+}
+
+pub fn is_category(slug: str) -> bool {
+    parse_category(slug).is_some()
+}
+
+pub struct ExtractedSlot {
+    pub category: Category
+    pub index: u64
+    pub name: str
+    pub seed: str
+    pub extra: Map<str, str>
+    pub payload: std.json.Value
+    pub empty: bool
+    pub readonly: bool
+    pub class_name: str
+    pub item_type: str
+    pub filename: str
+    pub warning: str
+    pub slot_label: str
+    pub group: str
+    pub ship_type: str
+}
+
+pub fn empty_slot(category: Category, index: u64, payload: std.json.Value) -> ExtractedSlot {
+    ExtractedSlot {
+        category: category,
+        index: index,
+        name: empty_slot_label(index),
+        seed: "",
+        extra: Map.new<str, str>(),
+        payload: payload.clone(),
+        empty: true,
+        readonly: false,
+        class_name: "",
+        item_type: "",
+        filename: "",
+        warning: "",
+        slot_label: "",
+        group: "",
+        ship_type: "",
+    }
+}
+
+@derive(Eq, Show)
+pub enum InsertResult {
+    Ok { json: std.json.Value, index: u64 }
+    Err { error: str }
+}
+
+@derive(Eq, Show)
+pub enum WriteResult {
+    Ok { json: std.json.Value }
+    Err { error: str }
+}
+
+pub fn insert_ok(json: std.json.Value, index: u64) -> InsertResult {
+    .Ok { json: json.clone(), index: index }
+}
+
+pub fn insert_err(error: str) -> InsertResult {
+    .Err { error: error.clone() }
+}
+
+pub fn write_ok(json: std.json.Value) -> WriteResult {
+    .Ok { json: json.clone() }
+}
+
+pub fn write_err(error: str) -> WriteResult {
+    .Err { error: error.clone() }
+}

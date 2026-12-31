@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-31T17:37:58.845Z",
+  "note": "Sintético. Pode ser versionado. Save real não entra no git.",
+  "detectJson": "json",
+  "mappingMini": {
+    "libMBIN_version": "test",
+    "Mapping": [
+      {
+        "Key": "F2P",
+        "Value": "Version"
+      },
+      {
+        "Key": "6f=",
+        "Value": "PlayerStateData"
+      }
+    ]
+  }
+}

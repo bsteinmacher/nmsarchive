@@ -1,0 +1,150 @@
+namespace archive.core
+
+pub struct ApplyRequest {
+    pub index: Option<u64>
+    pub depth: Option<ApplyDepth>
+    pub parts: Option<ApplyParts>
+    pub companion_level: str
+}
+
+pub fn list_category(json: std.json.Value, category: Category, context: SaveContext) -> Vec<ExtractedSlot> {
+    match category {
+        .Ship => list_ships(json, context),
+        .Multitool => list_multitools(json, context),
+        .Companion => list_companions(json, context),
+        .Exosuit => list_exosuit(json, context),
+        .Freighter => list_freighters(json, context),
+        .Frigate => list_frigates(json, context),
+        .Squadron => list_squadron_pilots(json, context),
+        .Base => list_bases(json, context),
+        .Deepspace => list_deep_space_bases(json, context),
+        .Spacestation => list_space_station_bases(json, context),
+        .Wonder => list_wonders(json, context),
+    }
+}
+
+pub fn seed_from_payload(category: Category, payload: std.json.Value) -> str {
+    match category {
+        .Ship => ship_seed_from_payload(payload),
+        .Multitool => multitool_seed_from_payload(payload),
+        .Companion => companion_seed_from_payload(payload),
+        .Exosuit => "0x0",
+        .Freighter => freighter_seed_from_payload(payload),
+        .Frigate => frigate_seed_from_payload(payload),
+        .Squadron => squadron_ship_seed(unpack_squadron_payload(payload).0),
+        .Base => base_seed_from_payload(payload),
+        .Deepspace => base_seed_from_payload(payload),
+        .Spacestation => base_seed_from_payload(payload),
+        .Wonder => wonder_seed_from_payload(payload),
+    }
+}
+
+pub fn insert_item(json: std.json.Value, category: Category, payload: std.json.Value, seed: Option<str>, context: SaveContext) -> InsertResult {
+    let resolved = resolve_insert_category(category, payload)
+    let first = match resolved {
+        .Ship => insert_ship(json, payload, context),
+        .Multitool => insert_multitool(json, payload, context),
+        .Companion => insert_companion(json, payload, context),
+        .Exosuit => insert_exosuit(json, payload, context),
+        .Freighter => insert_freighter(json, payload, context),
+        .Frigate => insert_frigate(json, payload, context),
+        .Squadron => insert_squadron(json, payload, context),
+        .Base => insert_base(json, payload, context),
+        .Deepspace => insert_deep_space_base(json, payload, context),
+        .Spacestation => insert_space_station_base(json, payload, context),
+        .Wonder => insert_wonder(json, payload, context),
+    }
+    if first is .Ok { .. } { return first }
+    if resolved is .Frigate { return first }
+    let needles = Set.new<str>()
+    if seed is .Some(s) {
+        let lower = std.text.ascii_lower_str(s)
+        if !lower.is_empty() && lower != "0x0" { needles.insert(lower) }
+    }
+    let from_payload = std.text.ascii_lower_str(seed_from_payload(resolved, payload))
+    if !from_payload.is_empty() && from_payload != "0x0" { needles.insert(from_payload) }
+    if needles.len() == 0u64 { return first }
+    for item in list_category(json, resolved, context) {
+        if item.empty || item.readonly || item.group == "automatic" { continue }
+        if needles.contains(std.text.ascii_lower_str(item.seed)) {
+            return replace_item(json, resolved, item.index, payload, context)
+        }
+    }
+    first
+}
+
+pub fn replace_item(json: std.json.Value, category: Category, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    match category {
+        .Ship => replace_ship(json, index, payload, context),
+        .Multitool => replace_multitool(json, index, payload, context),
+        .Companion => replace_companion(json, index, payload, context),
+        .Exosuit => insert_exosuit(json, payload, context),
+        .Freighter => replace_freighter(json, index, payload, context),
+        .Frigate => replace_frigate(json, index, payload, context),
+        .Squadron => replace_squadron(json, index, payload, context),
+        .Base => replace_base(json, index, payload, context),
+        .Deepspace => replace_base(json, index, payload, context),
+        .Spacestation => replace_base(json, index, payload, context),
+        .Wonder => replace_wonder(json, index, payload, context),
+    }
+}
+
+pub fn clear_item(json: std.json.Value, category: Category, index: u64, context: SaveContext) -> InsertResult {
+    match category {
+        .Ship => clear_ship(json, index, context),
+        .Multitool => clear_multitool(json, index, context),
+        .Companion => clear_companion(json, index, context),
+        .Exosuit => insert_err("Esta categoria não esvazia slot."),
+        .Freighter => clear_freighter(json, index, context),
+        .Frigate => clear_frigate(json, index, context),
+        .Squadron => clear_squadron(json, index, context),
+        .Base => clear_persistent_base(json, index, context),
+        .Deepspace => clear_persistent_base(json, index, context),
+        .Spacestation => clear_persistent_base(json, index, context),
+        .Wonder => clear_wonder(json, index, context),
+    }
+}
+
+pub fn reorder_category(json: std.json.Value, category: Category, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    match category {
+        .Ship => reorder_ship_ownership(json, from, to, context),
+        .Multitool => reorder_multitools(json, from, to, context),
+        .Companion => reorder_companions(json, from, to, context),
+        .Squadron => reorder_squadron(json, from, to, context),
+        _ => write_err("Esta categoria não reordena."),
+    }
+}
+
+pub fn apply_item(json: std.json.Value, category: Category, payload: std.json.Value, seed: Option<str>, context: SaveContext, request: Option<ApplyRequest>) -> InsertResult {
+    let index: Option<u64> = if request is .Some(req) { req.index } else { .None }
+    if category is .Companion {
+        let body = if request is .Some(req) && req.companion_level == "zero" { zero_companion_treats(payload) } else { payload.clone() }
+        if index is .None { return insert_item(json, category, body, seed, context) }
+        if index is .Some(i) { return replace_item(json, category, i, body, context) }
+    }
+    if category is .Squadron {
+        if index is .None { return insert_squadron(json, payload, context) }
+        if index is .Some(i) { return replace_item(json, category, i, payload, context) }
+    }
+    if category is .Ship || category is .Multitool || category is .Freighter {
+        if index is .None {
+            return match category {
+                .Ship => insert_ship(json, payload, context),
+                .Multitool => insert_multitool(json, payload, context),
+                _ => insert_freighter(json, payload, context),
+            }
+        }
+        if index is .Some(i) {
+            let overlay: ApplyDepth = if request is .Some(req) { req.depth ?? ApplyDepth.Model } else { ApplyDepth.Model }
+            let parts: Option<ApplyParts> = if overlay is .Model {
+                if request is .Some(req) { req.parts } else { .None }
+            } else {
+                .None
+            }
+            if category is .Ship { return apply_ship(json, i, payload, overlay, context, parts) }
+            if category is .Multitool { return apply_multitool(json, i, payload, overlay, context, parts) }
+            return apply_freighter(json, i, payload, overlay, context, parts)
+        }
+    }
+    insert_item(json, category, payload, seed, context)
+}

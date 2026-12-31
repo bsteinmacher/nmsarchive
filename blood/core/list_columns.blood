@@ -1,0 +1,196 @@
+namespace archive.core
+
+pub struct AdapterColumn {
+    pub id: str
+    pub header: str
+}
+
+pub fn list_column_class(id: str) -> str {
+    match id {
+        "slot" => "w-16",
+        "className" => "w-28",
+        "itemType" => "w-40",
+        "category" => "w-40",
+        "traits" => "w-24",
+        "level" => "w-20",
+        "element" => "w-32",
+        "biome" => "w-36",
+        "objects" => "w-24",
+        "race" => "w-28",
+        "slots" => "w-24",
+        "tech" => "w-24",
+        "supercharged" => "w-32",
+        "stat" => "w-28",
+        "tags" => "w-44",
+        "actions" => "w-80",
+        _ => "",
+    }
+}
+
+pub fn pick_list_extra(source: std.json.Value) -> Map<str, str> {
+    let extra = Map.new<str, str>()
+    let keys = Vec.new<str>()
+    keys.push("baseType")
+    keys.push("biome")
+    keys.push("element")
+    keys.push("level")
+    keys.push("traits")
+    keys.push("objects")
+    keys.push("slots")
+    keys.push("tech")
+    keys.push("supercharged")
+    keys.push("planet")
+    keys.push("planetType")
+    keys.push("galaxy")
+    keys.push("race")
+    for key in keys {
+        if as_string(json_get(source, key) ?? json_null()) is .Some(value) {
+            if !value.is_empty() { extra.insert(key.clone(), value) }
+        }
+    }
+    extra
+}
+
+priv fn col(id: str, header: str) -> AdapterColumn {
+    AdapterColumn { id: id.clone(), header: header.clone() }
+}
+
+pub fn adapter_columns(category: Category) -> Vec<AdapterColumn> {
+    let out = Vec.new<AdapterColumn>()
+    match category {
+        .Ship => {
+            out.push(col("className", "Class"))
+            out.push(col("itemType", "Type"))
+            out.push(col("seed", "Seed"))
+        },
+        .Multitool => {
+            out.push(col("className", "Class"))
+            out.push(col("itemType", "Type"))
+            out.push(col("seed", "Seed"))
+        },
+        .Companion => {
+            out.push(col("level", "Level"))
+            out.push(col("element", "Element"))
+            out.push(col("biome", "Biome"))
+            out.push(col("seed", "Seed"))
+        },
+        .Exosuit => {
+            out.push(col("slots", "Slots"))
+            out.push(col("tech", "Tech"))
+            out.push(col("supercharged", "Supercharged"))
+        },
+        .Freighter => {
+            out.push(col("className", "Class"))
+            out.push(col("itemType", "Type"))
+            out.push(col("seed", "Seed"))
+        },
+        .Frigate => {
+            out.push(col("className", "Class"))
+            out.push(col("itemType", "Type"))
+            out.push(col("traits", "Traits"))
+            out.push(col("seed", "Seed"))
+        },
+        .Squadron => {
+            out.push(col("className", "Rank"))
+            out.push(col("itemType", "Type"))
+            out.push(col("race", "Race"))
+            out.push(col("seed", "Seed"))
+        },
+        .Base => {
+            out.push(col("itemType", "Type"))
+            out.push(col("objects", "Objects"))
+            out.push(col("seed", "Seed"))
+        },
+        .Deepspace => {
+            out.push(col("itemType", "Type"))
+            out.push(col("objects", "Objects"))
+            out.push(col("seed", "Seed"))
+        },
+        .Spacestation => {
+            out.push(col("itemType", "Type"))
+            out.push(col("objects", "Objects"))
+            out.push(col("seed", "Seed"))
+        },
+        .Wonder => {
+            out.push(col("itemType", "Type"))
+            out.push(col("seed", "Seed"))
+        },
+    }
+    out
+}
+
+pub fn data_columns(category: Category) -> Vec<AdapterColumn> {
+    let columns = Vec.new<AdapterColumn>()
+    for col_item in adapter_columns(category) {
+        if col_item.id != "seed" { columns.push(col_item.clone()) }
+    }
+    if category is .Companion {
+        let has_class = false
+        for col_item in columns {
+            if col_item.id == "className" { has_class = true }
+        }
+        if !has_class {
+            let next = Vec.new<AdapterColumn>()
+            next.push(col("className", "Class"))
+            for col_item in columns { next.push(col_item.clone()) }
+            return next
+        }
+    }
+    columns
+}
+
+pub fn all_view_columns() -> Vec<AdapterColumn> {
+    let out = Vec.new<AdapterColumn>()
+    out.push(col("category", "Category"))
+    out.push(col("itemType", "Type"))
+    out.push(col("className", "Class"))
+    out
+}
+
+pub fn archive_data_columns(category: Option<Category>) -> Vec<AdapterColumn> {
+    if category is .Some(c) { return data_columns(c) }
+    all_view_columns()
+}
+
+pub fn archive_column_value(item: ArchivedItemSummary, col_item: AdapterColumn) -> str {
+    if col_item.id == "className" { return item.class_name.clone() }
+    if col_item.id == "itemType" { return item.ship_type.clone() }
+    if col_item.id == "category" {
+        let ui = archive_ui_category(item.category, item.ship_type, item.extra)
+        return if is_category(ui) { category_label(ui) } else { item.category.clone() }
+    }
+    item.extra.lookup(col_item.id) ?? ""
+}
+
+priv fn hide_tag(mut hidden: Set<str>, value: str) {
+    let trimmed = value.trim()
+    if trimmed.is_empty() { return }
+    let _ = hidden.insert(slugify_tag(trimmed))
+}
+
+pub fn table_tag_labels(item: ArchivedItemSummary, columns: Vec<AdapterColumn>) -> Vec<str> {
+    let hidden = Set.new<str>()
+    hide_tag(mut hidden, match item.category {
+        "ship" => "Ship",
+        "multitool" => "Multi-tool",
+        "freighter" => "Freighter",
+        "frigate" => "Frigate",
+        "squadron" => "Squadron",
+        _ => "",
+    })
+    for col_item in columns {
+        let value = archive_column_value(item, col_item).trim()
+        hide_tag(mut hidden, value)
+        if col_item.id == "className" { hide_tag(mut hidden, format_class_tag(value)) }
+        if col_item.id == "level" && !value.is_empty() && !std.text.lower(value).starts_with("level") {
+            hide_tag(mut hidden, "Level $value")
+        }
+        if col_item.id == "biome" { hide_tag(mut hidden, format_biome_tag(value)) }
+        if col_item.id == "objects" && !value.is_empty() { hide_tag(mut hidden, "$value objects") }
+    }
+    let out = Vec.new<str>()
+    for tag in item.tags {
+        if !hidden.contains(slugify_tag(tag.label)) { out.push(tag.label.clone()) }
+    }
+    out
+}
