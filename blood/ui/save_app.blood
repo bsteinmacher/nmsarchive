@@ -1,0 +1,1288 @@
+/// Estado e ações do save aberto na ilha.
+namespace archive.ui
+
+@derive(Eq, Show, std.Json)
+pub struct FolderPathBody {
+    pub path: str
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SaveUi {
+    pub source_panel: str = ""
+    pub custom_path: str = ""
+    pub picking: bool = false
+    pub view: str = "grid"
+    pub live_message: str = ""
+    pub dragging: Option<u64> = .None
+    pub over: Option<u64> = .None
+    pub selected_category: str = ""
+    pub selected_index: Option<u64> = .None
+    pub archiving_category: str = ""
+    pub archiving_index: Option<u64> = .None
+    pub confirm_delete: bool = false
+    pub clearing: bool = false
+    pub currency_field: str = ""
+    pub currency_value: str = ""
+    pub currency_error: str = ""
+    pub newer_mapping: bool = false
+    pub mapping_pending: bool = false
+    pub archive_pending: bool = false
+    pub apply_pending: bool = false
+    pub apply_picking: bool = false
+    pub apply_source_json: str = ""
+    pub apply_dest_category: str = ""
+    pub apply_dest_index: Option<u64> = .None
+    pub apply_target_new: bool = true
+    pub apply_overlay_index: Option<u64> = .None
+    pub apply_depth_model: bool = true
+    pub apply_part_name: bool = false
+    pub apply_part_model: bool = true
+    pub apply_part_class: bool = true
+    pub apply_part_slots: bool = false
+    pub apply_part_inventory: bool = false
+    pub apply_part_tech: bool = false
+    pub apply_part_origin: bool = false
+    pub apply_picked_id: str = ""
+    pub apply_items: Vec<ArchiveItem> = []
+    pub apply_loading: bool = false
+    pub apply_error: str = ""
+    pub apply_detail_json: str = ""
+    pub queued_import_json: str = ""
+    pub archived: Vec<ArchiveItem> = []
+    pub draft: ArchiveSlotDraft = ArchiveSlotDraft {}
+    pub tags: TagInputState = TagInputState {}
+    pub shot_pending: bool = false
+    pub shot_error: str = ""
+    pub pending_save_name: str = ""
+    pub pending_save_bytes: Vec<u8> = []
+    pub pending_nmsitem_text: str = ""
+    pub folder_stale: web.ui.Dialog = web.ui.Dialog.new()
+    pub discard: web.ui.Dialog = web.ui.Dialog.new()
+    pub currency: web.ui.Dialog = web.ui.Dialog.new()
+    pub detail: web.ui.Dialog = web.ui.Dialog.new()
+    pub archive_dialog: web.ui.Dialog = web.ui.Dialog.new()
+    pub apply_dialog: web.ui.Dialog = web.ui.Dialog.new()
+    pub version: web.ui.Dialog = web.ui.Dialog.new()
+    pub import_dialog: web.ui.Dialog = web.ui.Dialog.new()
+    pub rail_stale: web.ui.Dialog = web.ui.Dialog.new()
+    pub download_menu: DropdownMenu = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+    pub save_menu: DropdownMenu = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+    pub slot_menus: Vec<(str, DropdownMenu)> = []
+    pub pending_mapping_avail: u64 = 0u64
+    pub pending_mapping_update: u64 = 0u64
+    pub pending_folder_post: u64 = 0u64
+    pub pending_folder_pick: u64 = 0u64
+    pub pending_folder_delete: u64 = 0u64
+    pub pending_write: u64 = 0u64
+    pub pending_list: u64 = 0u64
+    pub pending_apply_list: u64 = 0u64
+    pub pending_apply_get: u64 = 0u64
+    pub pending_meta: u64 = 0u64
+    pub pending_archive: u64 = 0u64
+    pub pending_shot: u64 = 0u64
+    pub pending_shot_get: u64 = 0u64
+    pub write_force: bool = false
+}
+
+@derive(Eq, Show)
+pub enum SaveMsg {
+    ToggleFolder
+    ToggleLoose
+    PickFolder
+    Path(str)
+    UsePath
+    Account(str)
+    Slot(str)
+    File(str)
+    ClearFolder
+    Reload
+    SaveHere
+    OpenFile
+    FolderStaleEv(web.ui.Dialog.Event)
+    FolderStaleCancel
+    FolderStaleOverwrite
+    ContextMain
+    ContextExpedition
+    EditCurrency(str)
+    CurrencyEv(web.ui.Dialog.Event)
+    CurrencyValue(str)
+    CurrencySave
+    CurrencyClose
+    ExportShips
+    ImportNmsitem
+    CloseSave
+    DiscardEv(web.ui.Dialog.Event)
+    DiscardClose
+    DiscardBack
+    UpdateMapping
+    PickSave
+    DownloadMenu(DropdownMenu.Event)
+    SaveMenu(DropdownMenu.Event)
+    Grid
+    Table
+    Select(str, u64)
+    ArchiveSlot(str, u64)
+    ExportSlot(str, u64)
+    SlotMenu(str, DropdownMenu.Event)
+    DragStart(u64)
+    DragOver(u64)
+    DragDrop(u64)
+    DragEnd
+    DetailEv(web.ui.Dialog.Event)
+    DetailClose
+    DetailPrev
+    DetailNext
+    DetailArchive
+    DetailExport
+    DetailImport
+    AskDelete
+    CancelDelete
+    ConfirmDelete
+    CopySeed
+    ArchiveEv(web.ui.Dialog.Event)
+    ArchiveClose
+    ArchiveTitle(str)
+    ArchiveNotes(str)
+    ArchiveType(str)
+    ArchiveTags(TagInputEvent)
+    ArchiveRank(CompanionRankEvent)
+    RemovePhoto
+    PickPhoto
+    ArchiveSubmit
+    ApplyEv(web.ui.Dialog.Event)
+    ApplyClose
+    ApplyPick(str)
+    ApplyNew
+    ApplyOverlay
+    ApplyOverlayIndex(str)
+    ApplyDepthModel
+    ApplyDepthTech
+    ApplyPart(str)
+    ApplyConfirm
+    VersionEv(web.ui.Dialog.Event)
+    VersionCancel
+    VersionConfirm
+    ImportEv(web.ui.Dialog.Event)
+    ImportClose
+    RailStaleEv(web.ui.Dialog.Event)
+    RailStaleCancel
+    RailStaleSave
+    FilesSave(Result<Vec<web.FileData>, web.FileError>)
+    FilesNmsitem(Result<Vec<web.FileData>, web.FileError>)
+    GoDashboard
+    Arrow(str)
+}
+
+pub fn is_save_route(route: AppRoute) -> bool {
+    match route {
+        .Save | .SaveCategory(_) => true,
+        _ => false,
+    }
+}
+
+pub fn save_route_category(route: AppRoute) -> Option<str> {
+    match route {
+        .SaveCategory(slug) => .Some(slug.clone()),
+        _ => .None,
+    }
+}
+
+pub fn save_mount(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    s.pending_mapping = c.fetch(web.Request.get("/api/mapping")).raw()
+    if s.archive.stored_view == "table" || s.archive.stored_view == "grid" {
+        s.save.view = s.archive.stored_view.clone()
+    }
+}
+
+pub fn save_reload_list(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    let .Some(category) = save_route_category(s.route) else { return }
+    if s.session.status != SessionStatus.Ready { return }
+    s.save.pending_list = c.fetch(list_items_request(.Some(category), ArchiveUrlUi {})).raw()
+}
+
+priv fn mapping_bytes_of(s: AppState) -> Vec<u8> {
+    if !s.mapping_bytes.is_empty() { return s.mapping_bytes.clone() }
+    s.session.mapping_bytes.clone()
+}
+
+priv fn toast_ok(mut s: AppState, text: str) {
+    let _ = push_toast(mut s.toasts, text, .Success, s.now_ms)
+}
+
+priv fn toast_err(mut s: AppState, text: str) {
+    let _ = push_toast(mut s.toasts, text, .Error, s.now_ms)
+}
+
+priv fn toast_msg(mut s: AppState, text: str) {
+    let _ = push_toast(mut s.toasts, text, .Neutral, s.now_ms)
+}
+
+priv fn activity_names(s: AppState) -> (Option<str>, Option<str>) {
+    let file: Option<str> = if s.session.file_name.is_empty() { .None } else { .Some(s.session.file_name.clone()) }
+    let save: Option<str> = if s.session.summary is .Some(info) && !info.save_name.is_empty() { .Some(info.save_name.clone()) } else { .None }
+    (file, save)
+}
+
+priv fn open_folder_file(mut s: AppState, name: str, mut c: web.Cmds<AppMsg>) {
+    if name.is_empty() { return }
+    s.location.selected_name = name.clone()
+    s.session.status = .Loading
+    let url = "/api/game-folder/file?name=${web.percent_encode(name)}"
+    s.pending_file = c.fetch(web.Request.get(url)).raw()
+}
+
+priv fn load_loose_bytes(mut s: AppState, name: str, bytes: Vec<u8>, mut c: web.Cmds<AppMsg>) {
+    let mapping = mapping_bytes_of(s)
+    if mapping.is_empty() {
+        s.save.pending_save_name = name.clone()
+        s.save.pending_save_bytes = bytes.clone()
+        s.pending_mapping = c.fetch(web.Request.get("/api/mapping")).raw()
+        return
+    }
+    let loaded = try s.session.load_bytes(name, bytes, mapping, .Upload, .None)
+    if loaded is .Err(SessionFail.Message(text)) {
+        toast_err(mut s, text)
+        return
+    }
+    s.location.unbind_upload()
+    let names = activity_names(s)
+    s.activity.push(.Open, names.0, names.1, .None, s.now_ms)
+    toast_ok(mut s, fill_named(message("save.saveLoaded"), "name", s.session.file_name))
+    save_reload_list(mut s, mut c)
+}
+
+priv fn apply_parts_of(ui: SaveUi) -> archive.core.ApplyParts {
+    archive.core.ApplyParts {
+        name: ui.apply_part_name,
+        model: ui.apply_part_model,
+        class: ui.apply_part_class,
+        slots: ui.apply_part_slots,
+        inventory: ui.apply_part_inventory,
+        technologies: ui.apply_part_tech,
+        origin: ui.apply_part_origin,
+    }
+}
+
+priv fn set_apply_parts(mut ui: SaveUi, parts: archive.core.ApplyParts) {
+    ui.apply_part_name = parts.name
+    ui.apply_part_model = parts.model
+    ui.apply_part_class = parts.class
+    ui.apply_part_slots = parts.slots
+    ui.apply_part_inventory = parts.inventory
+    ui.apply_part_tech = parts.technologies
+    ui.apply_part_origin = parts.origin
+}
+
+priv fn parse_stored_item(text: str) -> Option<archive.core.NmsItemFile> {
+    if text.is_empty() { return .None }
+    let parsed = try archive.core.parse_nms_item(text)
+    if parsed is .Ok(item) { return .Some(item) }
+    .None
+}
+
+priv fn selected_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.selected_index else { return .None }
+    session_find_slot(s.session, s.save.selected_category, index)
+}
+
+priv fn archiving_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.archiving_index else { return .None }
+    session_find_slot(s.session, s.save.archiving_category, index)
+}
+
+priv fn dest_slot(s: AppState) -> Option<archive.core.ExtractedSlot> {
+    let .Some(index) = s.save.apply_dest_index else { return .None }
+    session_find_slot(s.session, s.save.apply_dest_category, index)
+}
+
+priv fn current_apply_file(s: AppState) -> Option<archive.core.NmsItemFile> {
+    if !s.save.apply_source_json.is_empty() { return parse_stored_item(s.save.apply_source_json) }
+    if s.save.apply_detail_json.is_empty() { return .None }
+    if decode_detail(s.save.apply_detail_json) is .Some(detail) {
+        return detail_to_nms_item(detail, iso_from_unix_ms(s.now_ms))
+    }
+    .None
+}
+
+priv fn reset_apply_draft(mut s: AppState) {
+    let category = if !s.save.apply_dest_category.is_empty() {
+        s.save.apply_dest_category.clone()
+    } else if current_apply_file(s) is .Some(file) {
+        file.category.clone()
+    } else {
+        "ship"
+    }
+    let kind = archive.core.parse_category(category) ?? .Ship
+    let slots = session_category_slots(s.session, category)
+    let targets = archive.core.apply_target_slots(kind, slots)
+    let filled = Vec.new<archive.core.ExtractedSlot>()
+    let empty: Option<archive.core.ExtractedSlot> = .None
+    for slot in targets {
+        if slot.empty {
+            if empty is .None { empty = .Some(slot.clone()) }
+        } else {
+            filled.push(slot.clone())
+        }
+    }
+    let dest = dest_slot(s)
+    s.save.apply_target_new = if dest is .Some(slot) && !slot.empty { false } else { empty is .Some(_) }
+    s.save.apply_overlay_index = if dest is .Some(slot) && !slot.empty {
+        .Some(slot.index)
+    } else if filled.len() > 0u64 {
+        .Some(filled[0].index)
+    } else {
+        .None
+    }
+    s.save.apply_depth_model = true
+    let parts_kind = if archive.core.uses_apply_depth(category) { kind } else { archive.core.Category.Ship }
+    set_apply_parts(mut s.save, archive.core.default_apply_parts(parts_kind))
+    s.save.apply_picked_id = ""
+    s.save.apply_detail_json = ""
+}
+
+priv fn open_apply(mut s: AppState, source_json: str, dest: Option<archive.core.ExtractedSlot>, picking: bool, mut c: web.Cmds<AppMsg>) {
+    s.save.apply_source_json = source_json.clone()
+    s.save.apply_picking = picking
+    if dest is .Some(slot) {
+        s.save.apply_dest_category = archive.core.category_slug(slot.category)
+        s.save.apply_dest_index = .Some(slot.index)
+    } else {
+        s.save.apply_dest_category = ""
+        s.save.apply_dest_index = .None
+    }
+    reset_apply_draft(mut s)
+    s.save.apply_dialog.show_modal(web.Id.root().child("apply-to-save"), mut c)
+    if picking {
+        if dest is .Some(slot) {
+            s.save.apply_loading = true
+            s.save.pending_apply_list = c.fetch(list_items_request(.Some(archive.core.category_slug(slot.category)), ArchiveUrlUi {})).raw()
+        }
+    }
+}
+
+priv fn close_apply(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    s.save.apply_dialog.close(mut c)
+    s.save.apply_source_json = ""
+    s.save.apply_picking = false
+    s.save.apply_picked_id = ""
+    s.save.apply_detail_json = ""
+    s.save.queued_import_json = ""
+}
+
+priv fn commit_apply(mut s: AppState, item: archive.core.NmsItemFile, mut c: web.Cmds<AppMsg>) {
+    let picker = archive.core.uses_slot_picker(item.category)
+    let options: Option<archive.core.ApplyRequest> = if picker && !s.save.apply_target_new {
+        let depth: Option<archive.core.ApplyDepth> = if archive.core.uses_apply_depth(item.category) {
+            .Some(if s.save.apply_depth_model { .Model } else { .Tech })
+        } else {
+            .None
+        }
+        let parts: Option<archive.core.ApplyParts> = if archive.core.uses_apply_depth(item.category) && s.save.apply_depth_model {
+            .Some(apply_parts_of(s.save))
+        } else {
+            .None
+        }
+        .Some(archive.core.ApplyRequest { index: s.save.apply_overlay_index, depth: depth, parts: parts, companion_level: "" })
+    } else {
+        .None
+    }
+    let applied = try s.session.import_item(item, options)
+    if applied is .Err(SessionFail.Message(text)) {
+        toast_err(mut s, text)
+        return
+    }
+    if applied is .Ok(index) {
+        let slot = "${index + 1u64}"
+        toast_ok(mut s, fill_named(message("archive.appliedAt"), "slot", slot))
+    }
+    close_apply(mut s, mut c)
+    s.save.import_dialog.close(mut c)
+    save_reload_list(mut s, mut c)
+}
+
+priv fn start_import_text(mut s: AppState, text: str, mut c: web.Cmds<AppMsg>) {
+    let parsed = try archive.core.parse_nms_item(text)
+    if parsed is .Err(_) {
+        toast_err(mut s, message("common.invalidFile"))
+        return
+    }
+    let .Ok(item) = parsed else { return }
+    if archive.core.uses_slot_picker(item.category) {
+        open_apply(mut s, archive.core.serialize_nms_item(item), .None, false, mut c)
+        return
+    }
+    if session_mapped_json(s.session) is .Some(json) {
+        if archive.core.game_version_mismatch(item, json) is .Some(_) {
+            s.save.queued_import_json = archive.core.serialize_nms_item(item)
+            s.save.version.show_modal(web.Id.root().child("version-mismatch"), mut c)
+            return
+        }
+    }
+    let applied = try s.session.import_item(item, .None)
+    if applied is .Err(SessionFail.Message(err)) {
+        toast_err(mut s, err)
+        return
+    }
+    if applied is .Ok(index) {
+        toast_ok(mut s, fill_named(message("common.importedSlot"), "slot", "${index + 1u64}"))
+    }
+}
+
+priv fn export_slot(mut s: AppState, category: str, index: u64, mut c: web.Cmds<AppMsg>) {
+    let exported = try s.session.export_item(category, index, iso_from_unix_ms(s.now_ms))
+    if exported is .Err(SessionFail.Message(text)) {
+        toast_err(mut s, text)
+        return
+    }
+    if exported is .Ok(file) {
+        c.download_text(archive.core.nmsitem_file_name(file), archive.core.serialize_nms_item(file), "application/json")
+        toast_ok(mut s, message("common.exportedNmsitem"))
+    }
+}
+
+priv fn download_edited(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    let bytes = try s.session.download_rewritten()
+    if bytes is .Err(SessionFail.Message(text)) {
+        toast_err(mut s, text)
+        return
+    }
+    if bytes is .Ok(data) {
+        c.download(edited_save_name(s.session.file_name), data, web.DownloadOptions {})
+        let names = activity_names(s)
+        s.activity.push(.Save, names.0, names.1, .None, s.now_ms)
+    }
+}
+
+priv fn start_write(mut s: AppState, force: bool, mut c: web.Cmds<AppMsg>) {
+    if !can_save_in_place(s.session, s.location) {
+        toast_err(mut s, save_report_unbound())
+        return
+    }
+    let bytes = try s.session.download_rewritten()
+    if bytes is .Err(SessionFail.Message(text)) {
+        toast_err(mut s, text)
+        return
+    }
+    let .Ok(data) = bytes else { return }
+    s.location.writing = true
+    s.save.write_force = force
+    let req = web.Request.post("/api/game-folder/file", .Bytes(data.clone()))
+        .with_header("Content-Type", "application/octet-stream")
+        .with_header("X-Save-Name", s.location.bound_name)
+    let stamped = if !force && s.session.disk_modified is .Some(stamp) {
+        req.with_header("X-Last-Modified", "$stamp")
+    } else {
+        req
+    }
+    s.save.pending_write = c.fetch(stamped).raw()
+    let _ = data
+}
+
+priv fn open_archive_dialog(mut s: AppState, category: str, index: u64, mut c: web.Cmds<AppMsg>) {
+    s.save.selected_index = .None
+    s.save.detail.close(mut c)
+    s.save.archiving_category = category.clone()
+    s.save.archiving_index = .Some(index)
+    s.save.draft = archive_slot_defaults(session_find_slot(s.session, category, index))
+    s.save.tags = TagInputState {}
+    s.save.archive_dialog.show_modal(web.Id.root().child("archive-item"), mut c)
+}
+
+priv fn submit_archive(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    let .Some(slot) = archiving_slot(s) else { return }
+    if slot.empty || slot.readonly { return }
+    let title = s.save.draft.description.trim()
+    if title.is_empty() {
+        s.save.draft.error = message("common.writeTitle")
+        return
+    }
+    let .Some(summary) = s.session.summary else {
+        toast_err(mut s, message("common.openSaveBeforeArchive"))
+        return
+    }
+    if s.session.sha256.is_empty() {
+        toast_err(mut s, message("common.openSaveBeforeArchive"))
+        return
+    }
+    s.save.draft.error = ""
+    s.save.archive_pending = true
+    let version: Option<i64> = .Some(summary.game_version.to_i64())
+    let galaxy: Option<i64> = .Some(summary.galaxy.to_i64())
+    let input = archive.contract.SaveMetadataInput {
+        file_name: if s.session.file_name.is_empty() { "save.hg" } else { s.session.file_name.clone() },
+        platform: if summary.platform.is_empty() { "unknown" } else { summary.platform.clone() },
+        game_version: version,
+        format_hint: if s.session.format_hint.is_empty() { .None } else { .Some(s.session.format_hint.clone()) },
+        player_name: .None,
+        save_name: if summary.save_name.is_empty() { .None } else { .Some(summary.save_name.clone()) },
+        galaxy: galaxy,
+        play_time_sec: .Some(summary.play_time_sec),
+        sha256: s.session.sha256.clone(),
+        slot_hint: .None,
+    }
+    s.save.pending_meta = c.fetch(archive.contract.saves_create_metadata().request_json(input)).raw()
+}
+
+priv fn finish_archive(mut s: AppState, save_id: str, mut c: web.Cmds<AppMsg>) {
+    let .Some(slot) = archiving_slot(s) else {
+        s.save.archive_pending = false
+        return
+    }
+    let .Some(summary) = s.session.summary else {
+        s.save.archive_pending = false
+        return
+    }
+    let category = s.save.archiving_category.clone()
+    let rank = archive.core.CompanionRank { atk: s.save.draft.rank_atk.clone(), agi: s.save.draft.rank_agi.clone(), hp: s.save.draft.rank_hp.clone() }
+    let class_name: Option<str> = if category == "companion" {
+        let class_value = archive.core.companion_class_from_rank(rank)
+        if class_value.is_empty() { .None } else { .Some(class_value) }
+    } else if slot.class_name.is_empty() {
+        .None
+    } else {
+        .Some(slot.class_name.clone())
+    }
+    let type_label = if category == "ship" || category == "multitool" {
+        let trimmed = s.save.draft.ship_type.trim()
+        if trimmed.is_empty() { slot.item_type.clone() } else { trimmed }
+    } else {
+        slot.item_type.clone()
+    }
+    let tags = if category == "multitool" { archive.core.replace_multitool_type_tag(s.save.draft.tags, type_label) } else { s.save.draft.tags.clone() }
+    let extra = if category == "companion" {
+        extra_json_value(extra_pairs(archive.core.companion_rank_extra(slot.extra, rank)))
+    } else {
+        extra_json_value(extra_pairs(slot.extra))
+    }
+    let notes: Option<str> = if s.save.draft.notes.trim().is_empty() { .None } else { .Some(s.save.draft.notes.trim()) }
+    let input = archive.contract.ArchiveItemInput {
+        category: category,
+        name: slot.name.clone(),
+        seed: if slot.seed.is_empty() { "0x0" } else { slot.seed.clone() },
+        description: s.save.draft.description.trim(),
+        metadata: archive.contract.ArchivedMetadata {
+            game_version: summary.game_version,
+            class_name: class_name,
+            ship_type: if type_label.is_empty() { .None } else { .Some(type_label) },
+            filename: if slot.filename.is_empty() { .None } else { .Some(slot.filename.clone()) },
+            extra: .Some(extra),
+            notes: notes,
+            payload: slot.payload.clone(),
+        },
+        screenshot_path: s.save.draft.screenshot_path.clone(),
+        coordinates: .None,
+        galaxy: .Some(summary.galaxy.to_i64()),
+        source_save_id: .Some(save_id.clone()),
+        tags: tags,
+    }
+    s.save.pending_archive = c.fetch(archive.contract.items_archive().request_json(input)).raw()
+}
+
+pub fn save_handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) -> bool {
+    if id == s.pending_mapping {
+        s.pending_mapping = 0u64
+        match reply {
+            .Ok(res) => {
+                if res.status == 200u16 { s.mapping_bytes = res.body.clone() }
+            },
+            .Err(_) => {},
+        }
+        if !s.save.pending_save_bytes.is_empty() {
+            let name = s.save.pending_save_name.clone()
+            let bytes = s.save.pending_save_bytes.clone()
+            s.save.pending_save_name = ""
+            s.save.pending_save_bytes = []
+            load_loose_bytes(mut s, name, bytes, mut c)
+        }
+        if !s.save.pending_nmsitem_text.is_empty() && s.session.status == SessionStatus.Ready {
+            let text = s.save.pending_nmsitem_text.clone()
+            s.save.pending_nmsitem_text = ""
+            start_import_text(mut s, text, mut c)
+        }
+        return true
+    }
+    if id == s.save.pending_mapping_avail {
+        s.save.pending_mapping_avail = 0u64
+        if reply is .Ok(res) && res.status == 200u16 {
+            let parsed = try std.json.decode<archive.contract.MappingAvailabilityOut>(res.text())
+            if parsed is .Ok(row) { s.save.newer_mapping = row.update_available }
+        }
+        return true
+    }
+    if id == s.save.pending_mapping_update {
+        s.save.pending_mapping_update = 0u64
+        s.save.mapping_pending = false
+        if reply is .Ok(res) && res.status == 200u16 {
+            s.pending_mapping = c.fetch(web.Request.get("/api/mapping")).raw()
+            let reparsed = try s.session.reparse_open_save(mapping_bytes_of(s))
+            if reparsed is .Ok(true) {
+                toast_ok(mut s, message("save.compatUpdated"))
+            } else {
+                toast_ok(mut s, message("settings.mappingUpdated"))
+            }
+        } else {
+            toast_err(mut s, message("settings.mappingFailed"))
+        }
+        return true
+    }
+    if id == s.save.pending_folder_post || id == s.save.pending_folder_delete {
+        let autoload = id == s.save.pending_folder_post
+        s.save.pending_folder_post = 0u64
+        s.save.pending_folder_delete = 0u64
+        s.location.scanning = false
+        s.save.picking = false
+        match reply {
+            .Ok(res) => {
+                if res.status == 200u16 {
+                    let status = std.json.decode<GameFolderStatusJson>(res.text()) catch { std.json.Bad { .. } => {
+                        s.location.error = "Não achei a pasta do jogo."
+                        return true
+                    } }
+                    s.location.apply_status(status, s.session, autoload)
+                    if autoload && !s.location.selected_name.is_empty() && s.location.writable {
+                        let name = s.location.selected_name.clone()
+                        open_folder_file(mut s, name, mut c)
+                    }
+                } else {
+                    s.location.error = folder_error_text(res.text())
+                }
+            },
+            .Err(_) => { s.location.error = "Não deu para falar com a pasta do jogo neste computador." },
+        }
+        return true
+    }
+    if id == s.save.pending_folder_pick {
+        s.save.pending_folder_pick = 0u64
+        s.save.picking = false
+        if reply is .Ok(res) && res.status == 200u16 {
+            let value = std.json.Value.parse(res.text()) ?? archive.core.json_empty_object()
+            let cancelled = (archive.core.json_get(value, "cancelled") ?? archive.core.json_null()).as_bool() ?? false
+            let path = archive.core.as_string(archive.core.json_get(value, "path") ?? archive.core.json_null()) ?? ""
+            if !cancelled && !path.is_empty() {
+                s.location.scanning = true
+                s.save.pending_folder_post = c.fetch(web.Request.post_json("/api/game-folder", FolderPathBody { path: path })).raw()
+            }
+        } else if reply is .Ok(res) {
+            s.location.error = folder_error_text(res.text())
+        }
+        return true
+    }
+    if id == s.save.pending_write {
+        s.save.pending_write = 0u64
+        s.location.writing = false
+        match reply {
+            .Ok(res) => {
+                if res.status == 409u16 {
+                    s.location.disk_stale = true
+                    s.save.folder_stale.show_modal(web.Id.root().child("disk-stale-save"), mut c)
+                    s.save.rail_stale.show_modal(web.Id.root().child("disk-changed"), mut c)
+                    return true
+                }
+                if res.status != 200u16 {
+                    toast_err(mut s, folder_error_text(res.text()))
+                    return true
+                }
+                let written = std.json.decode<WriteSaveJson>(res.text()) catch { std.json.Bad { .. } => {
+                    toast_err(mut s, "Não deu para gravar o save.")
+                    return true
+                } }
+                let rewritten = s.session.download_rewritten() catch { SessionFail.Message(_) => [] }
+                s.session.note_disk_write(written.last_modified, rewritten)
+                s.location.mark_saved(written.file_name, written.last_modified)
+                let names = activity_names(s)
+                s.activity.push(.Save, names.0, names.1, .None, s.now_ms)
+                toast_ok(mut s, save_report_saved(written.file_name, written.backup_name))
+            },
+            .Err(_) => { toast_err(mut s, "Não deu para falar com a pasta do jogo neste computador.") },
+        }
+        return true
+    }
+    if id == s.save.pending_list {
+        s.save.pending_list = 0u64
+        if reply is .Ok(res) && res.status == 200u16 {
+            if decode_list(res.text()) is .Some(out) { s.save.archived = items_from_list(out) }
+        }
+        return true
+    }
+    if id == s.save.pending_apply_list {
+        s.save.pending_apply_list = 0u64
+        s.save.apply_loading = false
+        if reply is .Ok(res) && res.status == 200u16 {
+            if decode_list(res.text()) is .Some(out) { s.save.apply_items = items_from_list(out) }
+        } else {
+            s.save.apply_error = rpc_error_text(reply, message("common.loadingArchive"))
+        }
+        return true
+    }
+    if id == s.save.pending_apply_get {
+        s.save.pending_apply_get = 0u64
+        if reply is .Ok(res) && res.status == 200u16 {
+            s.save.apply_detail_json = res.text()
+        } else {
+            s.save.apply_error = rpc_error_text(reply, message("common.failApply"))
+        }
+        return true
+    }
+    if id == s.save.pending_meta {
+        s.save.pending_meta = 0u64
+        if reply is .Ok(res) && res.status == 200u16 {
+            let parsed = try std.json.decode<archive.contract.SaveOut>(res.text())
+            if parsed is .Ok(row) {
+                finish_archive(mut s, row.id, mut c)
+                return true
+            }
+        }
+        s.save.archive_pending = false
+        toast_err(mut s, rpc_error_text(reply, message("common.failArchive")))
+        return true
+    }
+    if id == s.save.pending_archive {
+        s.save.pending_archive = 0u64
+        s.save.archive_pending = false
+        if reply is .Ok(res) && res.status == 200u16 {
+            let name = if archiving_slot(s) is .Some(slot) { slot.name.clone() } else { "" }
+            toast_ok(mut s, "$name foi para o arquivo pessoal.")
+            s.save.archive_dialog.close(mut c)
+            s.save.archiving_index = .None
+            s.pending_counts = c.fetch(web.Request.post_json(archive.contract.items_counts().path, archive.contract.Empty {})).raw()
+            save_reload_list(mut s, mut c)
+        } else {
+            toast_err(mut s, rpc_error_text(reply, message("common.failArchive")))
+        }
+        return true
+    }
+    if id == s.save.pending_shot {
+        s.save.pending_shot = 0u64
+        s.save.shot_pending = false
+        if reply is .Ok(res) && res.status == 200u16 {
+            if screenshot_path_from_reply(res.text()) is .Some(path) {
+                s.save.draft.screenshot_path = .Some(path)
+                s.save.shot_error = ""
+            } else {
+                s.save.shot_error = message("common.failScreenshot")
+            }
+        } else {
+            s.save.shot_error = rpc_error_text(reply, message("common.failScreenshot"))
+        }
+        return true
+    }
+    if id == s.save.pending_shot_get {
+        s.save.pending_shot_get = 0u64
+        match reply {
+            .Ok(res) => {
+                if res.status == 200u16 {
+                    s.save.pending_shot = c.fetch(screenshot_upload_request(res.body.clone())).raw()
+                } else {
+                    s.save.shot_pending = false
+                    s.save.shot_error = message("common.failScreenshot")
+                }
+            },
+            .Err(_) => {
+                s.save.shot_pending = false
+                s.save.shot_error = message("common.failScreenshot")
+            },
+        }
+        return true
+    }
+    false
+}
+
+pub fn save_handle_shot_files(mut s: AppState, result: Result<Vec<web.FileData>, web.FileError>, mut c: web.Cmds<AppMsg>) {
+    match result {
+        .Ok(files) => {
+            if files.len() == 0u64 {
+                s.save.shot_pending = false
+                return
+            }
+            let file = files[0].clone()
+            if screenshot_reject_reason(file.mime, file.size) is .Some(reason) {
+                s.save.shot_pending = false
+                s.save.shot_error = reason
+                return
+            }
+            if screenshot_ready_to_send(file.mime, file.bytes.clone()) {
+                s.save.pending_shot = c.fetch(screenshot_upload_request(file.bytes)).raw()
+            } else {
+                c.set_doc_attr("data-nms-shot-convert", "1")
+            }
+        },
+        .Err(_) => {
+            s.save.shot_pending = false
+            s.save.shot_error = message("common.failScreenshot")
+        },
+    }
+}
+
+pub fn save_handle_shot_stored(mut s: AppState, raw: Option<str>, mut c: web.Cmds<AppMsg>) {
+    c.set_doc_attr("data-nms-shot-convert", "0")
+    if raw is .Some(value) {
+        if value.starts_with("error:") {
+            s.save.shot_pending = false
+            s.save.shot_error = value[6u64..value.len()].clone()
+        } else if value.starts_with("blob:") || value.starts_with("http") {
+            s.save.pending_shot_get = c.fetch(web.Request.get(value)).raw()
+        }
+    }
+}
+
+pub fn save_on(mut s: AppState, move msg: SaveMsg, mut c: web.Cmds<AppMsg>) {
+    match move msg {
+        .ToggleFolder => {
+            s.save.source_panel = if s.save.source_panel == "folder" { "" } else { "folder" }
+        },
+        .ToggleLoose => {
+            s.save.source_panel = if s.save.source_panel == "loose" { "" } else { "loose" }
+        },
+        .PickFolder => {
+            s.save.picking = true
+            s.save.pending_folder_pick = c.fetch(web.Request.post("/api/game-folder/pick")).raw()
+        },
+        .Path(value) => { s.save.custom_path = value.clone() },
+        .UsePath => {
+            let path = s.save.custom_path.trim()
+            if path.is_empty() { return }
+            s.location.scanning = true
+            s.save.pending_folder_post = c.fetch(web.Request.post_json("/api/game-folder", FolderPathBody { path: path })).raw()
+        },
+        .Account(path) => {
+            s.location.scanning = true
+            s.save.pending_folder_post = c.fetch(web.Request.post_json("/api/game-folder", FolderPathBody { path: path })).raw()
+        },
+        .Slot(value) => {
+            for slot in s.location.slots {
+                if "${slot.slot}" == value && slot.files.len() > 0u64 {
+                    s.location.selected_name = slot.files[0].name.clone()
+                }
+            }
+        },
+        .File(name) => { s.location.selected_name = name.clone() },
+        .ClearFolder => {
+            s.location.scanning = true
+            s.save.pending_folder_delete = c.fetch(web.Request.delete("/api/game-folder")).raw()
+        },
+        .Reload | .OpenFile => {
+            let name = s.location.selected_name.clone()
+            open_folder_file(mut s, name, mut c)
+        },
+        .SaveHere => { start_write(mut s, false, mut c) },
+        .FolderStaleEv(ev) => { let _ = s.save.folder_stale.step(move ev, mut c) },
+        .FolderStaleCancel => { s.save.folder_stale.close(mut c) },
+        .FolderStaleOverwrite => {
+            s.save.folder_stale.close(mut c)
+            start_write(mut s, true, mut c)
+        },
+        .ContextMain => { s.session.set_save_context(.Main) },
+        .ContextExpedition => { s.session.set_save_context(.Expedition) },
+        .EditCurrency(field) => {
+            s.save.currency_field = field.clone()
+            s.save.currency_error = ""
+            if s.session.summary is .Some(summary) {
+                s.save.currency_value = if field == "units" { "${summary.units.to_i64()}" } else if field == "nanites" { "${summary.nanites.to_i64()}" } else { "${summary.specials.to_i64()}" }
+            }
+            s.save.currency.show_modal(web.Id.root().child("currency-edit"), mut c)
+        },
+        .CurrencyEv(ev) => {
+            if s.save.currency.step(move ev, mut c) { s.save.currency_field = "" }
+        },
+        .CurrencyValue(value) => { s.save.currency_value = value.clone() },
+        .CurrencyClose => {
+            s.save.currency.close(mut c)
+            s.save.currency_field = ""
+        },
+        .CurrencySave => {
+            let parsed = parse_currency_integer(s.save.currency_value)
+            if parsed is .None {
+                s.save.currency_error = fill_named(message("save.integerRequired"), "label", currency_field_label(s.save.currency_field))
+                return
+            }
+            let .Some(n) = parsed else { return }
+            let coins = archive.core.PlayerCurrencies {
+                units: if s.save.currency_field == "units" { .Some(n.to_f64()) } else { .None },
+                nanites: if s.save.currency_field == "nanites" { .Some(n.to_f64()) } else { .None },
+                specials: if s.save.currency_field == "specials" { .Some(n.to_f64()) } else { .None },
+            }
+            let updated = try s.session.update_currencies(coins)
+            if updated is .Err(SessionFail.Message(text)) {
+                s.save.currency_error = text.clone()
+                return
+            }
+            s.save.currency.close(mut c)
+            s.save.currency_field = ""
+        },
+        .ExportShips => {
+            let exported = try s.session.export_all_ships(iso_from_unix_ms(s.now_ms))
+            if exported is .Err(SessionFail.Message(text)) {
+                toast_err(mut s, text)
+                return
+            }
+            if exported is .Ok(items) {
+                if items.len() == 0u64 {
+                    toast_err(mut s, message("save.noFilledShips"))
+                    return
+                }
+                if archive.core.try_pack_nmsitem_zip(items) is .Some(packed) {
+                    c.download("ships.nmsitem.zip", packed, web.DownloadOptions { mime: "application/zip" })
+                } else {
+                    toast_err(mut s, message("common.failExport"))
+                }
+            }
+        },
+        .ImportNmsitem => {
+            c.read_files("nmsitem", web.Target.Select("input[data-nms-nmsitem]"), web.ReadFilesOptions { max_bytes: 10485760u64, max_files: 1u32 })
+        },
+        .CloseSave => {
+            if s.session.dirty {
+                s.save.discard.show_modal(web.Id.root().child("discard-save"), mut c)
+                return
+            }
+            let names = activity_names(s)
+            s.session.clear()
+            s.location.unbind_upload()
+            toast_msg(mut s, message("save.sessionEnded"))
+            let _ = names
+        },
+        .DiscardEv(ev) => { let _ = s.save.discard.step(move ev, mut c) },
+        .DiscardClose => {
+            s.save.discard.close(mut c)
+            let names = activity_names(s)
+            s.activity.push(.Cancel, names.0, names.1, .None, s.now_ms)
+            s.session.clear()
+            s.location.unbind_upload()
+            toast_msg(mut s, message("save.sessionEnded"))
+        },
+        .DiscardBack => { s.save.discard.close(mut c) },
+        .UpdateMapping => {
+            s.save.mapping_pending = true
+            s.save.pending_mapping_update = c.fetch(web.Request.post_json(archive.contract.settings_update_mapping().path, archive.contract.Empty {})).raw()
+        },
+        .PickSave => {
+            c.read_files("save", web.Target.Select("input[data-nms-save]"), web.ReadFilesOptions { max_bytes: SAVE_FILE_MAX_BYTES, max_files: 1u32 })
+        },
+        .DownloadMenu(ev) => {
+            if s.save.download_menu.step(move ev, mut c) is .Some(choice) {
+                if choice == 0u64 {
+                    download_edited(mut s, mut c)
+                } else {
+                    let original = try s.session.download_original()
+                    if original is .Err(SessionFail.Message(text)) {
+                        toast_err(mut s, text)
+                    } else if original is .Ok(bytes) {
+                        let name = if s.session.file_name.is_empty() { "save.hg" } else { s.session.file_name.clone() }
+                        c.download(name, bytes, web.DownloadOptions {})
+                    }
+                }
+            }
+        },
+        .SaveMenu(ev) => {
+            if s.save.save_menu.step(move ev, mut c) is .Some(choice) {
+                if choice == 0u64 {
+                    if can_save_in_place(s.session, s.location) { start_write(mut s, false, mut c) }
+                } else if s.session.status == SessionStatus.Ready {
+                    download_edited(mut s, mut c)
+                }
+            }
+        },
+        .Grid => {
+            s.save.view = "grid"
+            s.archive.stored_view = "grid"
+        },
+        .Table => {
+            s.save.view = "table"
+            s.archive.stored_view = "table"
+        },
+        .Select(category, index) => {
+            s.save.selected_category = category.clone()
+            s.save.selected_index = .Some(index)
+            s.save.confirm_delete = false
+            s.save.detail.show_modal(web.Id.root().child("save-item-detail"), mut c)
+        },
+        .ArchiveSlot(category, index) => { open_archive_dialog(mut s, category, index, mut c) },
+        .ExportSlot(category, index) => { export_slot(mut s, category, index, mut c) },
+        .SlotMenu(id, ev) => {
+            if menu_step(mut s.save.slot_menus, id.clone(), move ev, mut c) is .Some(choice) {
+                if selected_from_menu(s, id) is .Some(slot) {
+                    let category = archive.core.category_slug(slot.category)
+                    match export_menu_choice("save", choice) {
+                        .Archive => { open_archive_dialog(mut s, category, slot.index, mut c) },
+                        .Download => { export_slot(mut s, category, slot.index, mut c) },
+                        .Apply => {},
+                    }
+                }
+            }
+        },
+        .DragStart(index) => { s.save.dragging = .Some(index) },
+        .DragOver(index) => { s.save.over = .Some(index) },
+        .DragDrop(index) => {
+            if s.save.dragging is .Some(from) {
+                let category = save_route_category(s.route) ?? ""
+                let moved = try s.session.reorder_slots(category, from, index)
+                if moved is .Err(SessionFail.Message(text)) {
+                    toast_err(mut s, text)
+                } else if from != index {
+                    s.save.live_message = fill_named(fill_named(message("common.slotMoved"), "from", "${from + 1u64}"), "to", "${index + 1u64}")
+                }
+            }
+            s.save.dragging = .None
+            s.save.over = .None
+        },
+        .DragEnd => {
+            s.save.dragging = .None
+            s.save.over = .None
+        },
+        .DetailEv(ev) => {
+            if s.save.detail.step(move ev, mut c) {
+                s.save.selected_index = .None
+                s.save.confirm_delete = false
+            }
+        },
+        .DetailClose => {
+            if s.save.confirm_delete {
+                s.save.confirm_delete = false
+            } else {
+                s.save.detail.close(mut c)
+                s.save.selected_index = .None
+            }
+        },
+        .DetailPrev => { navigate_detail(mut s, true) },
+        .DetailNext => { navigate_detail(mut s, false) },
+        .DetailArchive => {
+            if selected_slot(s) is .Some(slot) {
+                open_archive_dialog(mut s, archive.core.category_slug(slot.category), slot.index, mut c)
+            }
+        },
+        .DetailExport => {
+            if selected_slot(s) is .Some(slot) {
+                export_slot(mut s, archive.core.category_slug(slot.category), slot.index, mut c)
+            }
+        },
+        .DetailImport => {
+            if selected_slot(s) is .Some(slot) {
+                s.save.import_dialog.show_modal(web.Id.root().child("apply-to-save"), mut c)
+                open_apply(mut s, "", .Some(slot), true, mut c)
+            }
+        },
+        .AskDelete => { s.save.confirm_delete = true },
+        .CancelDelete => { s.save.confirm_delete = false },
+        .ConfirmDelete => {
+            if selected_slot(s) is .Some(slot) {
+                s.save.clearing = true
+                let cleared = try s.session.clear_slot(archive.core.category_slug(slot.category), slot.index)
+                s.save.clearing = false
+                if cleared is .Err(SessionFail.Message(text)) {
+                    toast_err(mut s, text)
+                } else {
+                    toast_ok(mut s, message("common.deletedFromSave"))
+                    s.save.confirm_delete = false
+                    s.save.detail.close(mut c)
+                    s.save.selected_index = .None
+                }
+            }
+        },
+        .CopySeed => {
+            if selected_slot(s) is .Some(slot) {
+                c.clipboard_write(slot.seed, web.ClipboardOptions { reply_key: "seed" })
+            }
+        },
+        .ArchiveEv(ev) => {
+            if s.save.archive_dialog.step(move ev, mut c) { s.save.archiving_index = .None }
+        },
+        .ArchiveClose => {
+            s.save.archive_dialog.close(mut c)
+            s.save.archiving_index = .None
+        },
+        .ArchiveTitle(value) => { s.save.draft.description = value.clone() },
+        .ArchiveNotes(value) => { s.save.draft.notes = value.clone() },
+        .ArchiveType(value) => {
+            s.save.draft.ship_type = value.clone()
+            if s.save.archiving_category == "multitool" {
+                s.save.draft.tags = archive.core.replace_multitool_type_tag(s.save.draft.tags, value)
+            }
+        },
+        .ArchiveTags(ev) => {
+            let suggestions = tag_suggestions(s.archive.all_tags, s.save.draft.tags, s.save.tags.draft)
+            if s.save.tags.step(move ev, s.save.draft.tags, suggestions) is .Some(done) {
+                match done {
+                    .Pick(label) => { s.save.draft.tags = apply_tag_pick(s.save.draft.tags, label) },
+                    .Remove(i) => { s.save.draft.tags = apply_tag_remove(s.save.draft.tags, i) },
+                    _ => {},
+                }
+            }
+        },
+        .ArchiveRank(ev) => {
+            match ev {
+                .Atk(value) => { s.save.draft.rank_atk = value.clone() },
+                .Agi(value) => { s.save.draft.rank_agi = value.clone() },
+                .Hp(value) => { s.save.draft.rank_hp = value.clone() },
+            }
+            let rank = archive.core.CompanionRank { atk: s.save.draft.rank_atk.clone(), agi: s.save.draft.rank_agi.clone(), hp: s.save.draft.rank_hp.clone() }
+            s.save.draft.tags = archive.core.replace_class_tag(s.save.draft.tags, archive.core.companion_class_from_rank(rank))
+        },
+        .RemovePhoto => { s.save.draft.screenshot_path = .None },
+        .PickPhoto => {
+            s.save.shot_pending = true
+            s.save.shot_error = ""
+            c.set_doc_attr("data-nms-shot-convert", "1")
+            c.read_files("shot", web.Target.Select("input[data-nms-screenshot]"), web.ReadFilesOptions { max_bytes: SCREENSHOT_SOURCE_MAX_BYTES, max_files: 1u32 })
+        },
+        .ArchiveSubmit => { submit_archive(mut s, mut c) },
+        .ApplyEv(ev) => {
+            if s.save.apply_dialog.step(move ev, mut c) { close_apply(mut s, mut c) }
+        },
+        .ApplyClose => { close_apply(mut s, mut c) },
+        .ApplyPick(id) => {
+            s.save.apply_picked_id = id.clone()
+            s.save.pending_apply_get = c.fetch(get_item_request(id)).raw()
+        },
+        .ApplyNew => { s.save.apply_target_new = true },
+        .ApplyOverlay => { s.save.apply_target_new = false },
+        .ApplyOverlayIndex(value) => {
+            let parsed: Option<u64> = try std.num.parse_u64(value)
+            if parsed is .Some(n) { s.save.apply_overlay_index = .Some(n) }
+        },
+        .ApplyDepthModel => { s.save.apply_depth_model = true },
+        .ApplyDepthTech => { s.save.apply_depth_model = false },
+        .ApplyPart(id) => { set_apply_parts(mut s.save, apply_part_toggle(apply_parts_of(s.save), id)) },
+        .ApplyConfirm => {
+            let .Some(item) = current_apply_file(s) else { return }
+            if session_mapped_json(s.session) is .Some(json) {
+                if archive.core.game_version_mismatch(item, json) is .Some(_) {
+                    s.save.queued_import_json = archive.core.serialize_nms_item(item)
+                    s.save.version.show_modal(web.Id.root().child("version-mismatch"), mut c)
+                    return
+                }
+            }
+            commit_apply(mut s, item, mut c)
+        },
+        .VersionEv(ev) => { let _ = s.save.version.step(move ev, mut c) },
+        .VersionCancel => {
+            s.save.version.close(mut c)
+            s.save.queued_import_json = ""
+        },
+        .VersionConfirm => {
+            s.save.version.close(mut c)
+            if parse_stored_item(s.save.queued_import_json) is .Some(item) {
+                if s.save.apply_dialog.open {
+                    commit_apply(mut s, item, mut c)
+                } else {
+                    let applied = try s.session.import_item(item, .None)
+                    if applied is .Err(SessionFail.Message(text)) { toast_err(mut s, text) }
+                    if applied is .Ok(index) {
+                        toast_ok(mut s, fill_named(message("common.importedSlot"), "slot", "${index + 1u64}"))
+                    }
+                }
+            }
+            s.save.queued_import_json = ""
+        },
+        .ImportEv(ev) => { let _ = s.save.import_dialog.step(move ev, mut c) },
+        .ImportClose => {
+            s.save.import_dialog.close(mut c)
+            close_apply(mut s, mut c)
+        },
+        .RailStaleEv(ev) => { let _ = s.save.rail_stale.step(move ev, mut c) },
+        .RailStaleCancel => {
+            s.save.rail_stale.close(mut c)
+            let names = activity_names(s)
+            s.activity.push(.Cancel, names.0, names.1, .None, s.now_ms)
+        },
+        .RailStaleSave => {
+            s.save.rail_stale.close(mut c)
+            start_write(mut s, true, mut c)
+        },
+        .FilesSave(result) => {
+            match result {
+                .Ok(files) => {
+                    if files.len() == 0u64 { return }
+                    let file = files[0].clone()
+                    load_loose_bytes(mut s, file.name, file.bytes, mut c)
+                },
+                .Err(_) => { toast_err(mut s, message("common.failReadSave")) },
+            }
+        },
+        .FilesNmsitem(result) => {
+            match result {
+                .Ok(files) => {
+                    if files.len() == 0u64 { return }
+                    if files[0].text() is .Some(text) {
+                        start_import_text(mut s, text, mut c)
+                    } else {
+                        toast_err(mut s, message("common.invalidFile"))
+                    }
+                },
+                .Err(_) => { toast_err(mut s, message("common.failImport")) },
+            }
+        },
+        .GoDashboard => { c.navigate("/save") },
+        .Arrow(key) => {
+            if s.save.selected_index is .None { return }
+            if key == "ArrowLeft" { navigate_detail(mut s, true) }
+            if key == "ArrowRight" { navigate_detail(mut s, false) }
+        },
+    }
+}
+
+priv fn selected_from_menu(s: AppState, id: str) -> Option<archive.core.ExtractedSlot> {
+    let .Some(category) = save_route_category(s.route) else { return .None }
+    let slots = session_category_slots(s.session, category)
+    for slot in slots {
+        if save_slot_menu_id(slot) == id { return .Some(slot.clone()) }
+    }
+    for slot in session_category_slots(s.session, "base") {
+        if save_slot_menu_id(slot) == id { return .Some(slot.clone()) }
+    }
+    for slot in session_category_slots(s.session, "deepspace") {
+        if save_slot_menu_id(slot) == id { return .Some(slot.clone()) }
+    }
+    for slot in session_category_slots(s.session, "spacestation") {
+        if save_slot_menu_id(slot) == id { return .Some(slot.clone()) }
+    }
+    .None
+}
+
+priv fn navigate_detail(mut s: AppState, prev: bool) {
+    let .Some(slot) = selected_slot(s) else { return }
+    let nav = save_nav_slots(
+        s.save.selected_category,
+        slot,
+        save_listed_slots(s.save.selected_category, session_category_slots(s.session, s.save.selected_category)),
+        save_automatic_slots(session_category_slots(s.session, s.save.selected_category)),
+        if s.save.selected_category == "freighter" || save_route_category(s.route) == .Some("freighter") {
+            freighter_bases(s)
+        } else {
+            []
+        },
+        if save_route_category(s.route) == .Some("base") { session_category_slots(s.session, "deepspace") } else { [] },
+        if save_route_category(s.route) == .Some("base") { session_category_slots(s.session, "spacestation") } else { [] },
+    )
+    let neighbors = archive.core.neighbor_slots(nav, .Some(slot))
+    let next = if prev { neighbors.prev } else { neighbors.next }
+    if next is .Some(item) {
+        s.save.selected_category = archive.core.category_slug(item.category)
+        s.save.selected_index = .Some(item.index)
+    }
+}
+
+priv fn freighter_bases(s: AppState) -> Vec<archive.core.ExtractedSlot> {
+    let out = Vec.new<archive.core.ExtractedSlot>()
+    for slot in session_category_slots(s.session, "base") {
+        if archive.core.is_freighter_base_slot(slot) { out.push(slot.clone()) }
+    }
+    out
+}
+
+pub fn save_after_route(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    if is_save_route(s.route) { save_reload_list(mut s, mut c) }
+    if s.session.unknown_keys.len() > 0u64 {
+        s.save.pending_mapping_avail = c.fetch(web.Request.post_json(archive.contract.settings_mapping_availability().path, archive.contract.Empty {})).raw()
+    }
+}
+
+pub fn save_open_apply_from_archive(mut s: AppState, source_json: str, mut c: web.Cmds<AppMsg>) {
+    open_apply(mut s, source_json, .None, false, mut c)
+}
+
+pub fn save_after_session(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    save_reload_list(mut s, mut c)
+    if s.session.unknown_keys.len() > 0u64 {
+        s.save.pending_mapping_avail = c.fetch(web.Request.post_json(archive.contract.settings_mapping_availability().path, archive.contract.Empty {})).raw()
+    }
+}

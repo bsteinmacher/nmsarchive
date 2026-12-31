@@ -215,6 +215,16 @@ dialog.nms-sheet:not([open]) {
     flex: 1 1 auto;
     flex-direction: column;
   }
+
+  /* O mesmo miolo no diálogo: sem flex e min-height 0 a lista longa
+     do apply estoura o max-h e o corpo não rola. */
+  dialog.nms-dialog[open] > .bw-dialog__body {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow: hidden;
+  }
 }
 
 .nms-tooltip {

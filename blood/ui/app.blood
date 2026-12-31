@@ -32,6 +32,7 @@ pub struct AppState {
     pub mapping_bytes: Vec<u8>
     pub folder_cards: Vec<(str, bool)>
     pub archive: ArchiveUi
+    pub save: SaveUi
 }
 
 @derive(Eq, Show)
@@ -56,6 +57,7 @@ pub enum AppMsg {
     Tick
     Dismiss(u64)
     Archive(ArchiveMsg)
+    Save(SaveMsg)
     Noop
 }
 
@@ -83,6 +85,7 @@ pub fn app_init(move p: AppProps) -> AppState {
         mapping_bytes: [],
         folder_cards: [],
         archive: ArchiveUi { stored_view: p.stored_view.clone() },
+        save: SaveUi {},
     }
 }
 
@@ -112,6 +115,8 @@ pub fn app_mount(mut s: AppState, env: web.Env, mut c: web.Cmds<AppMsg>) {
     s.location.scanning = true
     archive_apply_search(mut s.archive, env.path, env.query)
     archive_reload(mut s, mut c)
+    save_mount(mut s, mut c)
+    save_after_route(mut s, mut c)
 }
 
 pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
@@ -130,6 +135,15 @@ pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
     sub.storage(SCREENSHOT_STORAGE_KEY) { move v => .Archive(.ShotStored(move v)) }
     sub.clipboard("seed") { ok => .Archive(.SeedCopied(ok)) }
     sub.files("shot") { move result => .Archive(.Files(move result)) }
+    sub.files("save") { move result => .Save(.FilesSave(move result)) }
+    sub.files("nmsitem") { move result => .Save(.FilesNmsitem(move result)) }
+    sub.window_key("save-nav") { move ev =>
+        if ev.key.key == "ArrowLeft" || ev.key.key == "ArrowRight" {
+            .Save(.Arrow(ev.key.key.clone()))
+        } else {
+            .Noop
+        }
+    }
     sub.every("toast-prune", std.time.seconds(1), .Tick)
     sub.responses { id, move reply =>
         .Counts(id.raw(), move reply)
@@ -150,12 +164,14 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
             apply_route(mut s, route)
             close_mobile_nav(mut s, mut c)
             if is_archive_route(route) { archive_reload(mut s, mut c) }
+            if is_save_route(route) { save_after_route(mut s, mut c) }
         },
         .Go(route) => {
             apply_route(mut s, route)
             close_mobile_nav(mut s, mut c)
             c.navigate(app_route_href(route))
             if is_archive_route(route) { archive_reload(mut s, mut c) }
+            if is_save_route(route) { save_after_route(mut s, mut c) }
         },
         .ToggleSidebar => {
             if s.mobile {
@@ -227,6 +243,7 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
         .Tick => { let _ = s.toasts.prune_expired(s.now_ms) },
         .Dismiss(id) => { let _ = s.toasts.dismiss(id) },
         .Archive(msg) => archive_on(mut s, move msg, mut c),
+        .Save(msg) => save_on(mut s, move msg, mut c),
         .Noop => {},
     }
 }
@@ -254,6 +271,7 @@ priv fn card_open(rows: Vec<(str, bool)>, key: str) -> bool {
 }
 
 priv fn handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) {
+    if save_handle_fetch(mut s, id, reply.clone(), mut c) { return }
     if archive_handle_fetch(mut s, id, reply.clone(), mut c) { return }
     if id == s.pending_counts {
         s.pending_counts = 0u64
@@ -314,6 +332,7 @@ priv fn handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.N
                     s.location.note_open(name, modified, s.session.summary)
                     let save_name: Option<str> = if s.session.summary is .Some(info) { .Some(info.save_name.clone()) } else { .None }
                     s.activity.push(.Open, .Some(s.session.file_name.clone()), save_name, .None, s.now_ms)
+                    save_after_session(mut s, mut c)
                 }
             },
             .Err(_) => {
@@ -330,16 +349,7 @@ priv fn draw_home_placeholder(mut v: web.View<AppMsg>, route: AppRoute, s: AppSt
         .NotFound => {
             v.p(class: "text-sm text-muted-foreground") { v => v.text("Nada neste endereço.") }
         },
-        .Save => {
-            draw_collapsible_card(mut v, "folder", message("save.folderTitle"), message("save.noSaveHint"), message("save.folderExpand"), message("save.folderCollapse"), card_open(s.folder_cards, "folder"), AppMsg.ToggleCard("folder"), "", { v =>
-                if !s.location.save_folder_name.is_empty() {
-                    v.p(class: "text-sm") { v => v.text(s.location.save_folder_name) }
-                }
-                if !s.location.error.is_empty() {
-                    v.p(class: "text-sm text-muted-foreground") { v => v.text(s.location.error) }
-                }
-            })
-        },
+        .Save | .SaveCategory(_) => draw_save_route(mut v, s),
         .Home | .Archive | .ArchiveCategory(_) => draw_archive_route(mut v, s),
         _ => {},
     }
@@ -349,7 +359,7 @@ pub fn app_draw(s: AppState, mut v: web.View<AppMsg>) {
     v.div(class: "min-h-svh bg-background text-foreground") { v =>
         if s.session.dirty { v.attr("data-nms-dirty", "true") } else { v.attr("data-nms-dirty", "false") }
         v.attr("data-nms-sidebar", if s.sidebar.open { "true" } else { "false" })
-        v.attr("data-nms-view", remember_view_attr(s.archive.url.view))
+        v.attr("data-nms-view", if is_save_route(s.route) { remember_view_attr(s.save.view) } else { remember_view_attr(s.archive.url.view) })
         draw_app_shell(
             mut v,
             s.path,
@@ -369,7 +379,16 @@ pub fn app_draw(s: AppState, mut v: web.View<AppMsg>) {
             .CloseRail,
             { move ev => .RailEv(move ev) },
             { v => draw_home_placeholder(mut v, s.route, s) },
+            s.save.save_menu,
+            { move ev => .Save(.SaveMenu(move ev)) },
+            s.location.writing,
+            can_save_in_place(s.session, s.location),
+            s.save.rail_stale,
+            { move ev => .Save(.RailStaleEv(move ev)) },
+            .Save(.RailStaleCancel),
+            .Save(.RailStaleSave),
         )
+        draw_save_apply_overlays(mut v, s)
         draw_toaster(s.toasts, mut v, { id => .Dismiss(id) })
     }
 }
@@ -414,7 +433,8 @@ test "rota save mostra o card da pasta do jogo" {
     assert t.state().path == "/save"
     assert html.contains("Pasta do jogo")
     assert html.contains("Abrir pasta do jogo")
-    assert !html.contains("Abrir arquivo avulso")
+    assert html.contains("Arquivo avulso")
+    assert html.contains("Nenhum save aberto")
 }
 
 test "home do arquivo pede a lista e mostra o vazio" {

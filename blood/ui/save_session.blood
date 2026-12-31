@@ -58,6 +58,7 @@ pub struct SessionSlot {
     pub slot_label: str = ""
     pub group: str = ""
     pub ship_type: str = ""
+    pub extra: Vec<(str, str)> = []
 }
 
 @derive(Eq, Show, Default, web.Wire)
@@ -152,6 +153,7 @@ priv fn slot_from_core(slot: archive.core.ExtractedSlot) -> SessionSlot {
         slot_label: slot.slot_label.clone(),
         group: slot.group.clone(),
         ship_type: slot.ship_type.clone(),
+        extra: extra_pairs(slot.extra),
     }
 }
 
@@ -198,6 +200,43 @@ priv fn mapped_json_of(s: SaveSession) -> std.json.Value fails { SessionFail } {
     if s.mapped_json.is_empty() { fail .Message(message("common.noSaveOpen")) }
     let text = std.text.from_utf8_lossy(s.mapped_json)
     std.json.Value.parse(text) catch { _ => fail .Message(message("common.noSaveOpen")) }
+}
+
+pub fn session_mapped_json(s: SaveSession) -> Option<std.json.Value> {
+    if s.mapped_json.is_empty() { return .None }
+    let text = std.text.from_utf8_lossy(s.mapped_json)
+    let parsed = try std.json.Value.parse(text)
+    if parsed is .Ok(value) { return .Some(value) }
+    .None
+}
+
+pub fn session_core_context(s: SaveSession) -> archive.core.SaveContext {
+    core_context(s.save_context)
+}
+
+pub fn session_category_slots(s: SaveSession, category: str) -> Vec<archive.core.ExtractedSlot> {
+    let .Some(json) = session_mapped_json(s) else { return [] }
+    let .Some(kind) = archive.core.parse_category(category) else { return [] }
+    archive.core.list_category(json, kind, session_core_context(s))
+}
+
+pub fn session_find_slot(s: SaveSession, category: str, index: u64) -> Option<archive.core.ExtractedSlot> {
+    for slot in session_category_slots(s, category) {
+        if slot.index == index { return .Some(slot.clone()) }
+    }
+    .None
+}
+
+pub fn slot_label_of(slot: archive.core.ExtractedSlot) -> str {
+    if !slot.slot_label.is_empty() { return slot.slot_label.clone() }
+    let n = slot.index + 1u64
+    "$n"
+}
+
+pub fn session_slot_label(slot: SessionSlot) -> str {
+    if !slot.slot_label.is_empty() { return slot.slot_label.clone() }
+    let n = slot.index + 1u64
+    "$n"
 }
 
 priv fn mapping_of(s: SaveSession) -> archive.core.MappingFile fails { SessionFail } {

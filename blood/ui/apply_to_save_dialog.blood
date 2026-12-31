@@ -1,0 +1,331 @@
+/// Aplica um .nmsitem no save. Profundidade e partes vêm do apply-depth.
+namespace archive.ui
+
+pub fn apply_part_ids(category: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("name")
+    out.push("model")
+    out.push("class")
+    out.push("slots")
+    out.push("inventory")
+    out.push("technologies")
+    if category == "freighter" { out.push("origin") }
+    out
+}
+
+pub fn apply_part_label(id: str) -> str {
+    match id {
+        "name" => message("archive.partName"),
+        "model" => message("archive.partModel"),
+        "class" => message("archive.partClass"),
+        "slots" => message("archive.partSlots"),
+        "inventory" => message("archive.partInventory"),
+        "technologies" => message("archive.partTech"),
+        "origin" => message("archive.partOrigin"),
+        _ => id.clone(),
+    }
+}
+
+pub fn apply_part_on(parts: archive.core.ApplyParts, id: str) -> bool {
+    match id {
+        "name" => parts.name,
+        "model" => parts.model,
+        "class" => parts.class,
+        "slots" => parts.slots,
+        "inventory" => parts.inventory,
+        "technologies" => parts.technologies,
+        "origin" => parts.origin,
+        _ => false,
+    }
+}
+
+pub fn apply_part_toggle(parts: archive.core.ApplyParts, id: str) -> archive.core.ApplyParts {
+    archive.core.ApplyParts {
+        name: if id == "name" { !parts.name } else { parts.name },
+        model: if id == "model" { !parts.model } else { parts.model },
+        class: if id == "class" { !parts.class } else { parts.class },
+        slots: if id == "slots" { !parts.slots } else { parts.slots },
+        inventory: if id == "inventory" { !parts.inventory } else { parts.inventory },
+        technologies: if id == "technologies" { !parts.technologies } else { parts.technologies },
+        origin: if id == "origin" { !parts.origin } else { parts.origin },
+    }
+}
+
+pub fn apply_slot_caption(slot: archive.core.ExtractedSlot) -> str {
+    let label = slot_label_of(slot)
+    let type_bits = Vec.new<str>()
+    if !slot.item_type.is_empty() { type_bits.push(game_term_label(slot.item_type)) }
+    if !slot.class_name.is_empty() { type_bits.push(fill_named(message("common.classValue"), "value", slot.class_name)) }
+    let name = if slot.empty { message("archive.emptySlot") } else { slot.name.clone() }
+    if type_bits.len() == 0u64 { return "$name · $label" }
+    let joined = std.text.join(type_bits, " · ")
+    "$name · $label · $joined"
+}
+
+pub fn freighter_role_error(dest_index: u64, payload: std.json.Value, fleet: str, current: str) -> str {
+    let kind = archive.core.as_string(archive.core.json_get(payload, "kind") ?? archive.core.json_null()) ?? ""
+    if dest_index == 0u64 && kind != "current" { return fleet.clone() }
+    if dest_index != 0u64 && kind == "current" { return current.clone() }
+    ""
+}
+
+pub fn apply_preview_text(preview: archive.core.ApplyPreview) -> str {
+    match preview {
+        .Exosuit => message("archive.applyConfirmExosuit"),
+        .Slot { slot } => fill_named(message("archive.applyConfirmSlot"), "slot", slot),
+        .Replace { name, slot } => fill_named(fill_named(message("archive.applyConfirmReplace"), "name", name), "slot", slot),
+        .Append => message("archive.applyConfirmAppend"),
+        .Blocked { reason } => {
+            if reason == "stationLimit" { return message("archive.applyConfirmStationLimit") }
+            if reason == "frigateLimit" { return message("archive.applyConfirmFrigateLimit") }
+            message("archive.applyConfirmNoSlot")
+        },
+    }
+}
+
+pub fn draw_apply_to_save_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    picking_archive: bool,
+    title: str,
+    loading: bool,
+    error: str,
+    items: Vec<ArchiveItem>,
+    picked_id: str,
+    picker: bool,
+    preview: str,
+    can_create: bool,
+    empty_caption: str,
+    filled: Vec<archive.core.ExtractedSlot>,
+    target_new: bool,
+    overlay_index: Option<u64>,
+    category: str,
+    depth_model: bool,
+    parts: archive.core.ApplyParts,
+    type_note: str,
+    role_error: str,
+    pending: bool,
+    confirm_disabled: bool,
+    confirm_label: str,
+    on_close: M,
+    on_pick: (move str) -> M,
+    on_target_new: M,
+    on_target_overlay: M,
+    on_overlay: (move str) -> M,
+    on_depth_model: M,
+    on_depth_tech: M,
+    on_part: (move str) -> M,
+    on_confirm: M,
+) {
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "apply-to-save",
+        send,
+        title,
+        "",
+        "sm:max-w-lg",
+        true,
+        "Fechar",
+        on_close.clone(),
+        { _v => () },
+        { v =>
+            v.div(class: "grid gap-4") { v =>
+                if picking_archive {
+                    if loading {
+                        v.p(class: "text-sm text-muted-foreground") { v => v.text(message("common.loadingArchive")) }
+                    } else if !error.is_empty() {
+                        v.p(class: "text-sm text-destructive") { v => v.text(error.clone()) }
+                    } else if items.len() == 0u64 {
+                        v.p(class: "text-sm text-muted-foreground") { v => v.text(message("archive.noneInCategory")) }
+                    } else {
+                        v.div(class: "grid gap-2") { v =>
+                            v.p(class: "text-sm font-medium") { v => v.text(message("archive.fromArchive")) }
+                            for i in 0..items.len() {
+                                draw_apply_archive_choice(mut v, items[i].clone(), picked_id, on_pick)
+                            }
+                        }
+                    }
+                }
+                if !picker && !preview.is_empty() {
+                    v.p(class: "text-sm") { v => v.text(preview.clone()) }
+                }
+                if picker {
+                    v.el("fieldset", class: "grid gap-2") { v =>
+                        v.el("legend", class: "text-sm font-medium") { v => v.text(message("archive.destination")) }
+                        draw_apply_choice(mut v, "apply-new", target_new, !can_create, on_target_new, message("archive.createEmpty"), if can_create { fill_named(message("archive.entersSlot"), "slot", empty_caption) } else { message("archive.noEmptySlot") })
+                        draw_apply_choice(mut v, "apply-overlay", !target_new, filled.len() == 0u64, on_target_overlay, message("archive.overlayExisting"), if filled.len() == 0u64 { message("archive.noneFilled") } else if category == "squadron" { message("archive.squadronOverlay") } else { message("archive.chooseDepth") })
+                    }
+                }
+                if picker && !target_new && filled.len() > 0u64 {
+                    v.div(class: "grid gap-2") { v =>
+                        draw_label(mut v, "") { v =>
+                            v.attr("for", "apply-overlay-slot")
+                            v.text(message("common.slot"))
+                        }
+                        let value = if overlay_index is .Some(n) { "$n" } else { "" }
+                        draw_select(mut v, "apply-overlay-slot", "apply-overlay-slot", value, false, "", on_overlay) { v =>
+                            for slot in filled {
+                                draw_option(mut v, "${slot.index}", apply_slot_caption(slot))
+                            }
+                        }
+                        if archive.core.uses_apply_depth(category) {
+                            v.el("fieldset", class: "grid gap-2") { v =>
+                                v.el("legend", class: "text-sm font-medium") { v => v.text(message("archive.howToApply")) }
+                                draw_apply_choice(mut v, "depth-model", depth_model, false, on_depth_model, message("archive.reskin"), message("archive.reskinHint"))
+                                draw_apply_choice(mut v, "depth-tech", !depth_model, false, on_depth_tech, message("archive.swap"), message("archive.swapHint"))
+                                if depth_model {
+                                    v.div(class: "grid gap-2 pt-1") { v =>
+                                        v.p(class: "text-sm font-medium") { v => v.text(message("archive.whatToTake")) }
+                                        v.div(class: "grid gap-1.5") { v =>
+                                            for id in apply_part_ids(category) {
+                                                draw_apply_part(mut v, id, apply_part_on(parts, id), on_part)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !type_note.is_empty() {
+                    v.p(class: "text-sm") { v => v.text(type_note.clone()) }
+                }
+                if !role_error.is_empty() {
+                    v.p(class: "text-sm text-destructive") { v => v.text(role_error.clone()) }
+                }
+            }
+        },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "apply-cancel", .Outline, .Default, "", false, on_close.clone()) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "apply-confirm", .Default, .Default, "", confirm_disabled || pending, on_confirm.clone()) { v =>
+                    if pending { v.text(message("common.applying")) } else { v.text(confirm_label.clone()) }
+                }
+            }
+        },
+    )
+}
+
+priv fn draw_apply_choice<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    selected: bool,
+    disabled: bool,
+    msg: M,
+    title: str,
+    hint: str,
+) {
+    let class = if selected { "rounded-lg border px-3 py-2 text-left border-ring bg-muted/40" } else { "rounded-lg border px-3 py-2 text-left" }
+    v.el("button", key: key, class: class, disabled: disabled) { v =>
+        v.attr("type", "button")
+        if selected { v.attr("aria-pressed", "true") } else { v.attr("aria-pressed", "false") }
+        v.on_click(msg.clone())
+        v.span(class: "block text-sm font-medium") { v => v.text(title.clone()) }
+        v.span(class: "block text-sm text-muted-foreground") { v => v.text(hint.clone()) }
+    }
+}
+
+priv fn draw_apply_archive_choice<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: ArchiveItem,
+    picked_id: str,
+    on_pick: (move str) -> M,
+) {
+    let selected = item.id == picked_id
+    let class = if selected { "rounded-lg border px-3 py-2 text-left border-ring bg-muted/40" } else { "rounded-lg border px-3 py-2 text-left" }
+    let bits = Vec.new<str>()
+    if !item.ship_type.is_empty() { bits.push(game_term_label(item.ship_type)) }
+    if !item.class_name.is_empty() { bits.push(fill_named(message("common.classValue"), "value", item.class_name)) }
+    let thumb = archive.core.screenshot_public_url(item.screenshot_path)
+    v.el("button", key: item.id.clone(), class: class) { v =>
+        v.attr("type", "button")
+        if selected { v.attr("aria-pressed", "true") } else { v.attr("aria-pressed", "false") }
+        v.on_click(on_pick(item.id.clone()))
+        if selected {
+            if thumb is .Some(src) {
+                v.el("img", class: "mb-2 aspect-video w-full rounded-lg object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]") { v =>
+                    v.attr("src", src.clone())
+                    v.attr("alt", "")
+                }
+            } else {
+                v.div(class: "mb-2 aspect-video w-full rounded-lg bg-muted/40") { v =>
+                    v.attr("aria-hidden", "true")
+                }
+            }
+        }
+        v.span(class: "block text-sm font-medium") { v => v.text(item.name.clone()) }
+        if bits.len() > 0u64 {
+            let joined = std.text.join(bits, " · ")
+            v.span(class: "block text-sm text-muted-foreground") { v => v.text(joined.clone()) }
+        }
+    }
+}
+
+priv fn draw_apply_part<M: std.Storable + std.Clone>(mut v: web.View<M>, id: str, checked: bool, on_part: (move str) -> M) {
+    v.el("label", class: "flex items-center gap-2 text-sm") { v =>
+        v.el("input", key: id.clone(), class: "size-4 accent-primary") { v =>
+            v.attr("type", "checkbox")
+            if checked { v.attr("checked", "true") }
+            v.on(web.CHANGE) { _ev => .Some(on_part(id.clone())) }
+        }
+        v.text(apply_part_label(id))
+    }
+}
+
+test "partes da cargueira incluem origem" {
+    assert apply_part_ids("ship").len() == 6u64
+    assert apply_part_ids("freighter").len() == 7u64
+    let parts = archive.core.default_apply_parts(.Ship)
+    assert apply_part_on(parts, "model")
+    assert !apply_part_on(parts, "name")
+    let next = apply_part_toggle(parts, "name")
+    assert apply_part_on(next, "name")
+}
+
+test "dialogo de apply mostra destino e aplicar" {
+    let html = web.render_html { v =>
+        draw_apply_to_save_dialog(
+            web.ui.Dialog.new(),
+            mut v,
+            { move _ev => () },
+            false,
+            message("archive.applyTitle"),
+            false,
+            "",
+            [],
+            "",
+            true,
+            "",
+            true,
+            "Horizon · 1",
+            [],
+            true,
+            .None,
+            "ship",
+            true,
+            archive.core.default_apply_parts(.Ship),
+            "",
+            "",
+            false,
+            false,
+            message("common.apply"),
+            (),
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+        )
+    }
+    assert html.contains("Aplicar no save")
+    assert html.contains("Destino")
+    assert html.contains("Criar no primeiro slot vazio")
+    assert html.contains("Aplicar")
+}

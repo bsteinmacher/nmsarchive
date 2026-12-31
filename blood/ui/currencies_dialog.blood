@@ -1,0 +1,146 @@
+namespace archive.ui
+
+pub fn parse_currency_integer(raw: str) -> Option<i64> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return .None }
+    let start = if trimmed.starts_with("-") { 1u64 } else { 0u64 }
+    if start >= trimmed.len() { return .None }
+    for i in start..trimmed.len() {
+        let c = trimmed.byte(i)
+        if c < 48u8 || c > 57u8 { return .None }
+    }
+    let parsed: Option<i64> = try std.num.parse_i64(trimmed)
+    parsed
+}
+
+pub fn currency_field_label(field: str) -> str {
+    match field {
+        "units" => message("save.units"),
+        "nanites" => message("save.nanites"),
+        "specials" => message("save.quicksilver"),
+        _ => message("save.currencyFallback"),
+    }
+}
+
+pub fn currency_field_verb(field: str) -> str {
+    match field {
+        "units" => message("save.saveUnits"),
+        "nanites" => message("save.saveNanites"),
+        "specials" => message("save.saveQuicksilver"),
+        _ => message("common.save"),
+    }
+}
+
+pub fn draw_currencies_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    field: str,
+    value: str,
+    error: str,
+    on_close: M,
+    on_value: (move str) -> M,
+    on_save: M,
+) {
+    if field.is_empty() { return }
+    let label = currency_field_label(field)
+    let title = fill_named(message("save.currencyTitle"), "label", label)
+    let parsed = parse_currency_integer(value)
+    let units_out = field == "units" && parsed is .Some(n) && archive.core.units_outside_range(n.to_f64())
+    let described = if field == "units" {
+        if error.is_empty() { "currency-hint" } else { "currency-hint currency-error" }
+    } else if !error.is_empty() {
+        "currency-error"
+    } else {
+        ""
+    }
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "currency-edit",
+        send,
+        title,
+        "",
+        "sm:max-w-md",
+        true,
+        "Fechar",
+        on_close.clone(),
+        { _v => () },
+        { v =>
+            v.div(class: "grid gap-4") { v =>
+                v.div(class: "grid gap-2") { v =>
+                    draw_label(mut v, "") { v =>
+                        v.attr("for", "currency-value")
+                        v.text(label.clone())
+                    }
+                    v.el("input", key: "currency-value", class: "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30") { v =>
+                        v.attr("id", "currency-value")
+                        v.attr("data-slot", "input")
+                        v.attr("type", "text")
+                        v.attr("inputmode", "numeric")
+                        v.attr("autocomplete", "off")
+                        v.attr("spellcheck", "false")
+                        if !error.is_empty() { v.attr("aria-invalid", "true") }
+                        if !described.is_empty() { v.attr("aria-describedby", described) }
+                        v.value(value.clone())
+                        v.on(web.INPUT) { ev =>
+                            if ev.composing { .None } else { .Some(on_value(ev.value.clone())) }
+                        }
+                    }
+                    if field == "units" {
+                        let min = format_integer(archive.core.UNITS_MIN.to_i64())
+                        let max = format_integer(archive.core.UNITS_MAX.to_i64())
+                        let hint = fill_named(fill_named(message("save.unitsRange"), "min", min), "max", max)
+                        v.p(class: "text-xs text-muted-foreground") { v =>
+                            v.attr("id", "currency-hint")
+                            v.text(hint.clone())
+                        }
+                    }
+                    if !error.is_empty() {
+                        v.p(class: "text-sm text-destructive") { v =>
+                            v.attr("id", "currency-error")
+                            v.text(error.clone())
+                        }
+                    }
+                    if units_out {
+                        let max = format_integer(archive.core.UNITS_MAX.to_i64())
+                        let warn = fill_named(message("save.unitsOut"), "max", max)
+                        v.p(class: "flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive") { v =>
+                            v.attr("role", "status")
+                            icon_alert_triangle(mut v, "mt-0.5 size-4 shrink-0")
+                            v.span { v => v.text(warn.clone()) }
+                        }
+                    }
+                }
+            }
+        },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "currency-cancel", .Outline, .Default, "", false, on_close.clone()) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "currency-save", .Default, .Default, "", false, on_save.clone()) { v =>
+                    v.text(currency_field_verb(field))
+                }
+            }
+        },
+    )
+}
+
+test "inteiro da moeda recusa texto e aceita negativo" {
+    assert parse_currency_integer(" 42 ") == .Some(42i64)
+    assert parse_currency_integer("-7") == .Some(-7i64)
+    assert parse_currency_integer("1.5") == .None
+    assert parse_currency_integer("abc") == .None
+    assert parse_currency_integer("") == .None
+}
+
+test "dialogo de unidades mostra o intervalo do jogo" {
+    let html = web.render_html { v =>
+        draw_currencies_dialog(web.ui.Dialog.new(), mut v, { move _ev => () }, "units", "10", "", (), { move _s => () }, ())
+    }
+    assert html.contains("Editar Unidades")
+    assert html.contains("Salvar unidades")
+    assert html.contains("No jogo vai de")
+    assert html.contains("Cancelar")
+}

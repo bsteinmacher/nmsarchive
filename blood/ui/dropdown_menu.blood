@@ -77,9 +77,53 @@ pub fn draw_dropdown_menu<M: std.Storable>(
     items: [str],
     extra: str,
 ) -> web.Id {
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, false, [])
+}
+
+pub fn draw_dropdown_menu_top<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    trigger: (mut web.View<M>) -> (),
+    items: [str],
+    extra: str,
+) -> web.Id {
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, [])
+}
+
+pub fn draw_dropdown_menu_top_disabled<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    trigger: (mut web.View<M>) -> (),
+    items: [str],
+    disabled: [bool],
+    extra: str,
+) -> web.Id {
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, disabled)
+}
+
+priv fn menu_item_disabled(disabled: [bool], i: u64) -> bool {
+    if i >= disabled.len() { return false }
+    disabled[i]
+}
+
+priv fn draw_dropdown_menu_side<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    trigger: (mut web.View<M>) -> (),
+    items: [str],
+    extra: str,
+    top: bool,
+    disabled: [bool],
+) -> web.Id {
     let options = web.ui.Popover.Options {
         mode: .Auto,
-        side: .Bottom,
+        side: if top { .Top } else { .Bottom },
         align: .Start,
         haspopup: .Some(.Menu),
         trigger: .Native,
@@ -97,7 +141,7 @@ pub fn draw_dropdown_menu<M: std.Storable>(
             if !panel_class.is_empty() { v.class(panel_class) }
             v.attr("popover", "auto")
             if pop.open { v.attr("data-state", "open") } else { v.attr("data-state", "closed") }
-            v.attr("data-side", "bottom")
+            if top { v.attr("data-side", "top") } else { v.attr("data-side", "bottom") }
             v.attr("data-align", "start")
             v.on(web.TOGGLE) { ev =>
                 .Some(send(.Pop(.Toggle { open: ev.open, id: panel_id })))
@@ -109,17 +153,24 @@ pub fn draw_dropdown_menu<M: std.Storable>(
                 let label = items[i].clone()
                 let active = i == active_idx
                 let item_key = "item-$i"
+                let off = menu_item_disabled(disabled, i)
                 v.el("div", key: item_key, class: ITEM_CLASS) { v =>
                     v.attr("data-slot", "dropdown-menu-item")
                     v.attr("role", "menuitem")
-                    if active {
+                    if off {
+                        v.attr("data-disabled", "true")
+                        v.attr("aria-disabled", "true")
+                        v.attr("tabindex", "-1")
+                    } else if active {
                         v.attr("tabindex", "0")
                         v.attr("data-highlighted", "true")
                     } else {
                         v.attr("tabindex", "-1")
                     }
-                    v.on_click(send(.Choose(i)))
-                    v.on_hover(send(.Hover(i)), send(.Hover(i)))
+                    if !off {
+                        v.on_click(send(.Choose(i)))
+                        v.on_hover(send(.Hover(i)), send(.Hover(i)))
+                    }
                     v.text(label)
                 }
             }

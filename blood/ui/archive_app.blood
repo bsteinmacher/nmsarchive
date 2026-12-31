@@ -170,6 +170,8 @@ pub fn archive_handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response
                 if s.archive.export_apply {
                     if s.session.status != SessionStatus.Ready {
                         c.navigate("/save")
+                    } else if detail_to_nms_item(detail, iso_from_unix_ms(s.now_ms)) is .Some(file) {
+                        save_open_apply_from_archive(mut s, archive.core.serialize_nms_item(file), mut c)
                     }
                 } else {
                     archive_download_detail(detail, s.now_ms, mut c)
@@ -446,7 +448,13 @@ pub fn archive_on(mut s: AppState, move msg: ArchiveMsg, mut c: web.Cmds<AppMsg>
             }
         },
         .ApplyDetail => {
-            if s.session.status != SessionStatus.Ready { c.navigate("/save") }
+            if s.session.status != SessionStatus.Ready {
+                c.navigate("/save")
+            } else if s.archive.detail is .Some(detail) {
+                if detail_to_nms_item(detail, iso_from_unix_ms(s.now_ms)) is .Some(file) {
+                    save_open_apply_from_archive(mut s, archive.core.serialize_nms_item(file), mut c)
+                }
+            }
         },
         .OpenSave => { c.navigate("/save") },
         .Menu(id, ev) => {
@@ -477,6 +485,10 @@ pub fn archive_on(mut s: AppState, move msg: ArchiveMsg, mut c: web.Cmds<AppMsg>
             c.read_files("shot", web.Target.Select("input[data-nms-screenshot]"), web.ReadFilesOptions { max_bytes: SCREENSHOT_SOURCE_MAX_BYTES, max_files: 1u32 })
         },
         .Files(result) => {
+            if s.save.archiving_index is .Some(_) {
+                save_handle_shot_files(mut s, result, mut c)
+                return
+            }
             match result {
                 .Ok(files) => {
                     if files.len() == 0u64 {
@@ -502,6 +514,10 @@ pub fn archive_on(mut s: AppState, move msg: ArchiveMsg, mut c: web.Cmds<AppMsg>
             }
         },
         .ShotStored(raw) => {
+            if s.save.archiving_index is .Some(_) {
+                save_handle_shot_stored(mut s, raw, mut c)
+                return
+            }
             c.set_doc_attr("data-nms-shot-convert", "0")
             if raw is .Some(value) {
                 if value.starts_with("error:") {

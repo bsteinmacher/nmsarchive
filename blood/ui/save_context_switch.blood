@@ -1,0 +1,51 @@
+namespace archive.ui
+
+pub fn draw_save_context_switch<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    available: bool,
+    current: SessionContext,
+    disabled: bool,
+    on_main: M,
+    on_expedition: M,
+) {
+    if !available { return }
+    v.div(class: "flex rounded-lg border p-0.5") { v =>
+        v.attr("role", "group")
+        v.attr("aria-label", message("save.contextLabel"))
+        draw_context_button(mut v, "ctx-main", current is .Main, disabled, on_main, message("save.main"))
+        draw_context_button(mut v, "ctx-expedition", current is .Expedition, disabled, on_expedition, message("save.expedition"))
+    }
+}
+
+priv fn draw_context_button<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    selected: bool,
+    disabled: bool,
+    msg: M,
+    label: str,
+) {
+    let variant: ButtonVariant = if selected { .Default } else { .Ghost }
+    let class = button_class(variant, .Sm, "")
+    v.el("button", key: key, class: class, disabled: disabled) { v =>
+        v.attr("type", "button")
+        v.attr("data-slot", "button")
+        if selected { v.attr("aria-pressed", "true") } else { v.attr("aria-pressed", "false") }
+        v.on_click(msg.clone())
+        v.text(label.clone())
+    }
+}
+
+test "contexto some sem expedicao e marca o atual" {
+    let hidden = web.render_html { v =>
+        draw_save_context_switch(mut v, false, .Main, false, (), ())
+    }
+    assert !hidden.contains("Principal")
+    let html = web.render_html { v =>
+        draw_save_context_switch(mut v, true, .Expedition, false, (), ())
+    }
+    assert html.contains("Contexto do save")
+    assert html.contains("Principal")
+    assert html.contains("Expedição")
+    assert html.contains("aria-pressed=\"true\"")
+}

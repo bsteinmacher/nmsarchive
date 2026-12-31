@@ -1,0 +1,312 @@
+/// Dashboard do save aberto: resumo, moedas, importação e fontes.
+namespace archive.ui
+
+pub fn save_stat_text(label: str, value: str) -> (str, str) {
+    (label.clone(), value.clone())
+}
+
+pub fn draw_save_stat<M: std.Storable>(mut v: web.View<M>, label: str, value: str) {
+    v.div(class: "rounded-lg border bg-muted/20 px-3 py-2") { v =>
+        v.p(class: "text-xs text-muted-foreground") { v => v.text(label.clone()) }
+        v.p(class: "font-heading text-lg font-medium tabular-nums") { v => v.text(value.clone()) }
+    }
+}
+
+pub fn draw_currency_stat<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    label: str,
+    value: str,
+    edit_label: str,
+    on_edit: M,
+) {
+    v.div(class: "rounded-lg border bg-muted/20 px-3 py-2") { v =>
+        v.div(class: "flex items-center justify-between gap-1") { v =>
+            v.p(class: "text-xs text-muted-foreground") { v => v.text(label.clone()) }
+            draw_button(mut v, key, .Ghost, .IconXs, "text-muted-foreground hover:text-foreground", false, on_edit) { v =>
+                v.attr("aria-label", edit_label.clone())
+                icon_pencil(mut v, "size-3")
+            }
+        }
+        v.p(class: "font-heading text-lg font-medium tabular-nums") { v => v.text(value.clone()) }
+    }
+}
+
+pub fn draw_save_dashboard<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    session: SaveSession,
+    loc: SaveLocation,
+    folder_expanded: bool,
+    loose_expanded: bool,
+    custom_path: str,
+    picking: bool,
+    confirm_stale: web.ui.Dialog,
+    confirm_discard: web.ui.Dialog,
+    download_menu: DropdownMenu,
+    newer_mapping: bool,
+    mapping_pending: bool,
+    on_toggle_folder: M,
+    on_toggle_loose: M,
+    on_pick_folder: M,
+    on_path: (move str) -> M,
+    on_use_path: M,
+    on_account: (move str) -> M,
+    on_slot: (move str) -> M,
+    on_file: (move str) -> M,
+    on_clear_folder: M,
+    on_reload: M,
+    on_save_here: M,
+    on_open_file: M,
+    stale_send: (move web.ui.Dialog.Event) -> M,
+    on_stale_cancel: M,
+    on_stale_overwrite: M,
+    on_context_main: M,
+    on_context_expedition: M,
+    on_edit_units: M,
+    on_edit_nanites: M,
+    on_edit_specials: M,
+    on_export_ships: M,
+    on_import_nmsitem: M,
+    on_close: M,
+    on_update_mapping: M,
+    on_pick_save: M,
+    download_send: (move DropdownMenu.Event) -> M,
+    discard_send: (move web.ui.Dialog.Event) -> M,
+    on_discard_close: M,
+    on_discard_back: M,
+) {
+    v.div(class: "mx-auto flex w-full max-w-4xl flex-col gap-6") { v =>
+        v.div { v =>
+            v.h1(class: "font-heading text-2xl font-medium tracking-tight") { v => v.text(message("save.title")) }
+        }
+        if session.status is .Ready && session.summary is .Some(summary) {
+            draw_ready_card(
+                mut v,
+                session,
+                summary,
+                on_context_main,
+                on_context_expedition,
+                on_edit_units,
+                on_edit_nanites,
+                on_edit_specials,
+                on_export_ships,
+                on_import_nmsitem,
+                on_close,
+            )
+        } else {
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    if session.status is .Loading || !session.hydrated {
+                        draw_card_title(mut v, "") { v => v.text(message("save.loadingSave")) }
+                    } else {
+                        draw_card_title(mut v, "") { v => v.text(message("save.noSave")) }
+                    }
+                    draw_card_description(mut v, "") { v => v.text(message("save.noSaveHint")) }
+                }
+            }
+        }
+        if session.unknown_keys.len() > 0u64 && newer_mapping {
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    draw_card_title(mut v, "") { v => v.text(message("save.compatUpdate")) }
+                }
+                draw_card_footer(mut v, "") { v =>
+                    draw_button(mut v, "update-mapping", .Outline, .Default, "", mapping_pending, on_update_mapping) { v =>
+                        if mapping_pending { v.text(message("settings.downloading")) } else { v.text(message("settings.updateMapping")) }
+                    }
+                }
+            }
+        }
+        draw_save_location_panel(
+            mut v,
+            loc,
+            session,
+            folder_expanded,
+            custom_path,
+            picking,
+            confirm_stale,
+            on_toggle_folder,
+            on_pick_folder,
+            on_path,
+            on_use_path,
+            on_account,
+            on_slot,
+            on_file,
+            on_clear_folder,
+            on_reload,
+            on_save_here,
+            on_open_file,
+            stale_send,
+            on_stale_cancel,
+            on_stale_overwrite,
+        )
+        draw_collapsible_card(mut v, "loose", message("save.looseTitle"), "", message("save.looseExpand"), message("save.looseCollapse"), loose_expanded, on_toggle_loose, "space-y-3", { v =>
+            draw_upload_dropzone(mut v, session.status is .Loading, on_pick_save)
+            if !session.error.is_empty() {
+                v.p(class: "text-sm text-destructive") { v => v.text(session.error.clone()) }
+            }
+            if session.status is .Ready && session.summary is .Some(_) {
+                let download_class = button_class(.Outline, .Default, "")
+                let _ = draw_dropdown_menu(download_menu, mut v, "download-copy", download_send, { v =>
+                    v.class(download_class.clone())
+                    v.attr("data-slot", "button")
+                    icon_download(mut v)
+                    v.text(message("save.downloadCopy"))
+                }, [message("save.editedFile"), message("save.originalFile")], "")
+            }
+        })
+        if confirm_discard.open {
+            let _ = draw_dialog(
+                confirm_discard,
+                mut v,
+                "discard-save",
+                discard_send,
+                message("save.unsavedTitle"),
+                message("save.unsavedBody"),
+                "sm:max-w-md",
+                true,
+                "Fechar",
+                on_discard_back.clone(),
+                { _v => () },
+                { _v => () },
+                { v =>
+                    draw_dialog_footer(mut v, "") { v =>
+                        draw_button(mut v, "close-anyway", .Secondary, .Default, "", false, on_discard_close.clone()) { v =>
+                            v.text(message("save.closeAnyway"))
+                        }
+                        draw_button(mut v, "discard-back", .Default, .Default, "", false, on_discard_back.clone()) { v =>
+                            v.text(message("common.back"))
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+priv fn draw_ready_card<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    session: SaveSession,
+    summary: SessionSummary,
+    on_context_main: M,
+    on_context_expedition: M,
+    on_edit_units: M,
+    on_edit_nanites: M,
+    on_edit_specials: M,
+    on_export_ships: M,
+    on_import_nmsitem: M,
+    on_close: M,
+) {
+    let title = if !summary.save_name.is_empty() { summary.save_name.clone() } else if !session.file_name.is_empty() { session.file_name.clone() } else { message("save.fallbackName") }
+    draw_card(mut v, .Default, "") { v =>
+        draw_card_header(mut v, "border-b") { v =>
+            draw_card_title(mut v, "") { v => v.text(title.clone()) }
+            if !summary.save_summary.is_empty() {
+                draw_card_description(mut v, "") { v => v.text(summary.save_summary.clone()) }
+            }
+            if session.expedition_available {
+                draw_card_action(mut v, "") { v =>
+                    draw_save_context_switch(mut v, true, session.save_context, false, on_context_main, on_context_expedition)
+                }
+            }
+        }
+        draw_card_content(mut v, "grid gap-3 sm:grid-cols-2 lg:grid-cols-3") { v =>
+            draw_save_stat(mut v, message("save.galaxy"), summary.galaxy_label.clone())
+            draw_save_stat(mut v, message("save.playTime"), archive.core.format_play_time(summary.play_time_sec))
+            draw_save_stat(mut v, message("save.mode"), summary.game_mode_label.clone())
+            v.div(class: "col-span-full grid gap-3 sm:grid-cols-3") { v =>
+                draw_currency_stat(mut v, "edit-units", message("save.units"), format_integer(summary.units.to_i64()), fill_named(message("save.editCurrency"), "label", message("save.units")), on_edit_units)
+                draw_currency_stat(mut v, "edit-nanites", message("save.nanites"), format_integer(summary.nanites.to_i64()), fill_named(message("save.editCurrency"), "label", message("save.nanites")), on_edit_nanites)
+                draw_currency_stat(mut v, "edit-specials", message("save.quicksilver"), format_integer(summary.specials.to_i64()), fill_named(message("save.editCurrency"), "label", message("save.quicksilver")), on_edit_specials)
+            }
+            let ships = "${summary.ship_count} / ${summary.ship_slots}"
+            draw_save_stat(mut v, message("save.ships"), ships)
+            let platform = if summary.platform.is_empty() { "—" } else { summary.platform.clone() }
+            draw_save_stat(mut v, message("save.platform"), platform)
+        }
+        draw_card_footer(mut v, "flex-wrap gap-2") { v =>
+            draw_button(mut v, "export-ships", .Outline, .Default, "", false, on_export_ships) { v =>
+                icon_file_json(mut v)
+                v.text(message("save.exportAll"))
+            }
+            draw_button(mut v, "import-nmsitem", .Outline, .Default, "", false, on_import_nmsitem) { v =>
+                v.text(message("save.importNmsitem"))
+            }
+            v.el("input", key: "nmsitem-file", class: "hidden") { v =>
+                v.attr("type", "file")
+                v.attr("accept", ".nmsitem,.json,application/json")
+                v.attr("data-nms-nmsitem", "true")
+                v.on(web.CHANGE) { _ev => .Some(on_import_nmsitem.clone()) }
+            }
+            draw_button(mut v, "close-save", .Ghost, .Default, "sm:ml-auto", false, on_close) { v =>
+                icon_x(mut v)
+                v.text(message("save.closeSave"))
+            }
+        }
+    }
+}
+
+test "dashboard sem save mostra o titulo e o arquivo avulso" {
+    let html = web.render_html { v =>
+        draw_save_dashboard(
+            mut v,
+            SaveSession { hydrated: true },
+            SaveLocation { hydrated: true },
+            false,
+            false,
+            "",
+            false,
+            web.ui.Dialog.new(),
+            web.ui.Dialog.new(),
+            DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 },
+            false,
+            false,
+            (), (), (), { move _s => () }, (), { move _s => () }, { move _s => () }, { move _s => () },
+            (), (), (), (), { move _ev => () }, (), (), (), (), (), (), (), (), (), (), (), (),
+            { move _ev => () }, { move _ev => () }, (), (),
+        )
+    }
+    assert html.contains("Save")
+    assert html.contains("Nenhum save aberto")
+    assert html.contains("Pasta do jogo")
+    assert html.contains("Arquivo avulso")
+}
+
+test "dashboard pronto mostra galaxia e unidades" {
+    let summary = SessionSummary {
+        save_name: "Atlas",
+        galaxy_label: "Euclid",
+        game_mode_label: "Normal",
+        play_time_sec: 3600.0,
+        units: 1200.0,
+        nanites: 40.0,
+        specials: 5.0,
+        ship_count: 2u64,
+        ship_slots: 12u64,
+        platform: "Steam",
+    }
+    let html = web.render_html { v =>
+        draw_save_dashboard(
+            mut v,
+            SaveSession { status: .Ready, hydrated: true, file_name: "save2.hg", summary: .Some(summary.clone()) },
+            SaveLocation { hydrated: true },
+            false,
+            true,
+            "",
+            false,
+            web.ui.Dialog.new(),
+            web.ui.Dialog.new(),
+            DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 },
+            false,
+            false,
+            (), (), (), { move _s => () }, (), { move _s => () }, { move _s => () }, { move _s => () },
+            (), (), (), (), { move _ev => () }, (), (), (), (), (), (), (), (), (), (), (), (),
+            { move _ev => () }, { move _ev => () }, (), (),
+        )
+    }
+    assert html.contains("Atlas")
+    assert html.contains("Euclid")
+    assert html.contains("Unidades")
+    assert html.contains("Exportar todas as naves")
+    assert html.contains("Baixar cópia")
+}

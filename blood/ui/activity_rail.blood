@@ -55,18 +55,40 @@ priv fn draw_activity_feed<M: std.Storable + std.Clone>(mut v: web.View<M>, even
     }
 }
 
-priv fn draw_rail_body<M: std.Storable + std.Clone>(mut v: web.View<M>, heading_id: str, events: Vec<SessionActivityEvent>, save_ready: bool, dirty: bool, noop: M) {
+priv fn draw_rail_body<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    heading_id: str,
+    events: Vec<SessionActivityEvent>,
+    save_ready: bool,
+    dirty: bool,
+    save_menu: DropdownMenu,
+    save_send: (move DropdownMenu.Event) -> M,
+    writing: bool,
+    can_save_here: bool,
+    rail_stale: web.ui.Dialog,
+    stale_send: (move web.ui.Dialog.Event) -> M,
+    on_stale_cancel: M,
+    on_stale_save: M,
+) {
     v.h2(class: "sr-only") { v =>
         v.attr("id", heading_id)
         v.text(message("settings.activityHeading"))
     }
     draw_activity_feed(mut v, events)
     v.div(class: "grid shrink-0 gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]") { v =>
-        draw_button(mut v, "save-actions", if dirty { .Default } else { .Outline }, .Default, "w-full", true, noop) { v =>
-            icon_save(mut v)
-            v.text(message("common.save"))
-            icon_chevron_up(mut v, "ms-auto")
-        }
+        draw_save_actions_menu(
+            mut v,
+            save_menu,
+            save_send,
+            dirty,
+            writing,
+            save_ready,
+            can_save_here,
+            rail_stale,
+            stale_send,
+            on_stale_cancel,
+            on_stale_save,
+        )
         if !save_ready {
             v.p(class: "text-xs text-muted-foreground") { v => v.text(message("settings.activityNeedSave")) }
         }
@@ -84,6 +106,14 @@ pub fn draw_activity_rail<M: std.Storable + std.Clone>(
     sheet_send: (move web.ui.Dialog.Event) -> M,
     close_msg: M,
     toggle_msg: M,
+    save_menu: DropdownMenu,
+    save_send: (move DropdownMenu.Event) -> M,
+    writing: bool,
+    can_save_here: bool,
+    rail_stale: web.ui.Dialog,
+    stale_send: (move web.ui.Dialog.Event) -> M,
+    on_stale_cancel: M,
+    on_stale_save: M,
 ) {
     if mobile {
         let _ = draw_sheet(sheet, mut v, "activity-rail", sheet_send, .Right, message("settings.activityHeading"), "gap-0 p-0 sm:max-w-sm", false, "Close", close_msg, { v =>
@@ -92,7 +122,7 @@ pub fn draw_activity_rail<M: std.Storable + std.Clone>(
                     draw_activity_rail_trigger(mut v, open, dirty, "activity-panel", toggle_msg)
                     v.span(class: "font-heading text-sm font-medium") { v => v.text(message("settings.activityTitle")) }
                 }
-                draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, toggle_msg.clone())
+                draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, save_menu, save_send, writing, can_save_here, rail_stale, stale_send, on_stale_cancel, on_stale_save)
             }
         })
         return
@@ -114,14 +144,14 @@ pub fn draw_activity_rail<M: std.Storable + std.Clone>(
                 v.attr("aria-hidden", "true")
                 v.attr("inert", "")
             }
-            draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, toggle_msg.clone())
+            draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, save_menu, save_send, writing, can_save_here, rail_stale, stale_send, on_stale_cancel, on_stale_save)
         }
     }
 }
 
 test "activity rail collapsed keeps the toggle and empty copy" {
     let html = web.render_html { v =>
-        draw_activity_rail(mut v, false, false, false, false, [], web.ui.Dialog.new(), { move _ev => () }, (), ())
+        draw_activity_rail(mut v, false, false, false, false, [], web.ui.Dialog.new(), { move _ev => () }, (), (), DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }, { move _ev => () }, false, false, web.ui.Dialog.new(), { move _ev => () }, (), ())
     }
     assert html.contains("Atividade")
     assert html.contains("data-state=\"collapsed\"")
