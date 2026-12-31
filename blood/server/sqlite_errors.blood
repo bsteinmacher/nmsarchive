@@ -1,0 +1,35 @@
+namespace archive.server
+
+pub const DATA_DIR_UNWRITABLE_MESSAGE: str = "A pasta data/ não é gravável — o SQLite precisa criar journal/WAL. Se o Docker rodou como outro usuário, no host: chown -R \"$(id -u):$(id -g)\" data"
+
+priv fn is_sqlite_readonly_error(msg: str) -> bool {
+    let lower = std.text.lower(msg)
+    lower.contains("readonly database") || lower.contains("sqlite_readonly") || msg.contains("extended_code: 1544")
+}
+
+pub fn sqlite_error_text(err: sql.Error) -> str {
+    std.text.show(err)
+}
+
+@derive(Eq, Show)
+pub struct WritableSqliteError {
+    pub message: str
+}
+
+priv fn rethrow_if_sqlite_readonly(msg: str) -> WritableSqliteError fails { WritableSqliteError } {
+    if is_sqlite_readonly_error(msg) {
+        fail WritableSqliteError { message: DATA_DIR_UNWRITABLE_MESSAGE }
+    }
+    fail WritableSqliteError { message: msg.clone() }
+}
+
+test "reconhece o erro 1544 / readonly database do Prisma" {
+    let err = "Invalid `prisma.save.update()` invocation: ConnectorError { kind: QueryError(SqliteError { extended_code: 1544, message: Some(\"attempt to write a readonly database\") }) }"
+    assert is_sqlite_readonly_error(err)
+    assert !is_sqlite_readonly_error("unique constraint")
+}
+
+test "troca a mensagem por um aviso sobre data/" {
+    let caught = try rethrow_if_sqlite_readonly("attempt to write a readonly database")
+    assert caught is .Err(e) && e.message == DATA_DIR_UNWRITABLE_MESSAGE
+}

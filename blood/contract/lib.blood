@@ -1,10 +1,492 @@
+/// Contrato RPC do arquivo. Os nomes repetem as 21 procedures tRPC.
 namespace archive.contract
 
-/// Marca que o pacote vazio ainda compila. Sai quando o contrato RPC for portado.
-pub fn ready() -> bool {
-    true
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Empty {
 }
 
-test "empty contract compiles" {
-    assert ready()
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ItemIdInput {
+    pub id: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SaveMetadataInput {
+    pub file_name: str
+    pub platform: str
+    pub game_version: Option<i64> = .None
+    pub format_hint: Option<str> = .None
+    pub player_name: Option<str> = .None
+    pub save_name: Option<str> = .None
+    pub galaxy: Option<i64> = .None
+    pub play_time_sec: Option<f64> = .None
+    pub sha256: str
+    pub slot_hint: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ArchivedMetadata {
+    pub game_version: f64
+    pub class_name: Option<str> = .None
+    pub ship_type: Option<str> = .None
+    pub filename: Option<str> = .None
+    pub extra: Option<std.json.Value> = .None
+    pub notes: Option<str> = .None
+    pub payload: std.json.Value
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ArchiveItemInput {
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub metadata: ArchivedMetadata
+    pub screenshot_path: Option<str> = .None
+    pub coordinates: Option<str> = .None
+    pub galaxy: Option<i64> = .None
+    pub source_save_id: Option<str> = .None
+    pub tags: Vec<str> = []
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ListItemsInput {
+    pub category: Option<str> = .None
+    pub class_name: Option<str> = .None
+    pub item_type: Option<str> = .None
+    pub tags: Option<Vec<str>> = .None
+    pub galaxy: Option<i64> = .None
+    pub q: Option<str> = .None
+    pub seed: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CategoryInput {
+    pub category: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ListTagsInput {
+    pub q: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CreateTagInput {
+    pub label: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UpdateTagInput {
+    pub id: str
+    pub label: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UpdateItemInput {
+    pub id: str
+    pub description: Option<str> = .None
+    pub notes: Option<str> = .None
+    pub tags: Option<Vec<str>> = .None
+    pub screenshot_path: Option<str> = .None
+    pub class_name: Option<str> = .None
+    pub ship_type: Option<str> = .None
+    pub extra: Option<std.json.Value> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ListLogsInput {
+    pub limit: i64 = 50
+    pub action: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RestoreBackupInput {
+    pub file_name: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RestoreUploadInput {
+    pub bytes: Vec<u8>
+    pub file_name: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RpcErrorBody {
+    pub code: str
+    pub message: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HealthOut {
+    pub ok: bool
+    pub service: str
+    pub phase: i64
+    pub database: str
+    pub saves: i64
+    pub items: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SaveOut {
+    pub id: str
+    pub file_name: str
+    pub platform: str
+    pub game_version: Option<i64>
+    pub format_hint: Option<str>
+    pub player_name: Option<str>
+    pub save_name: Option<str>
+    pub galaxy: Option<i64>
+    pub play_time_sec: Option<i64>
+    pub sha256: str
+    pub slot_hint: Option<str>
+    pub created_at: i64
+    pub updated_at: i64
+    pub created: bool
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TagOut {
+    pub slug: str
+    pub label: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ItemSummary {
+    pub id: str
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub notes: str
+    pub galaxy: Option<i64>
+    pub coordinates: Option<str>
+    pub screenshot_path: Option<str>
+    pub game_version: Option<f64>
+    pub class_name: str
+    pub ship_type: str
+    pub filename: str
+    pub extra: Option<std.json.Value>
+    pub identity_seed: Option<str>
+    pub tags: Vec<TagOut>
+    pub created_at: i64
+    pub updated_at: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ListItemsOut {
+    pub items: Vec<ItemSummary>
+    pub total: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TypeGroupOut {
+    pub id: str
+    pub label: str
+    pub types: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FilterOptionsOut {
+    pub classes: Vec<str>
+    pub types: Vec<str>
+    pub type_groups: Vec<TypeGroupOut>
+    pub galaxies: Vec<i64>
+    pub tags: Vec<TagOut>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TagRowOut {
+    pub id: str
+    pub slug: str
+    pub label: str
+    pub item_count: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ItemDetail {
+    pub id: str
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub notes: str
+    pub galaxy: Option<i64>
+    pub coordinates: Option<str>
+    pub screenshot_path: Option<str>
+    pub game_version: Option<f64>
+    pub class_name: str
+    pub ship_type: str
+    pub filename: str
+    pub extra: Option<std.json.Value>
+    pub identity_seed: Option<str>
+    pub tags: Vec<TagOut>
+    pub created_at: i64
+    pub updated_at: i64
+    pub payload: std.json.Value
+    pub metadata: std.json.Value
+    pub source_save_id: Option<str>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct IdOut {
+    pub id: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LogItemOut {
+    pub name: str
+    pub seed: str
+    pub category: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LogSaveOut {
+    pub file_name: str
+    pub save_name: Option<str>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LogOut {
+    pub id: str
+    pub action: str
+    pub category: Option<str>
+    pub item_id: Option<str>
+    pub save_id: Option<str>
+    pub detail: Option<std.json.Value>
+    pub created_at: i64
+    pub item: Option<LogItemOut>
+    pub save: Option<LogSaveOut>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct BackupInfoOut {
+    pub file_name: str
+    pub size: i64
+    pub mtime: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SettingsOut {
+    pub database_url: str
+    pub database_path: str
+    pub database_exists: bool
+    pub database_size: Option<i64>
+    pub mapping_path: str
+    pub mapping_version: Option<str>
+    pub backups_dir: str
+    pub backups: Vec<BackupInfoOut>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct BackupOut {
+    pub file_name: str
+    pub pruned: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RestoreOut {
+    pub restored_from: str
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RestoreUploadOut {
+    pub bytes: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MappingAvailabilityOut {
+    pub local_version: Option<str>
+    pub remote_version: Option<str>
+    pub update_available: bool
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MappingUpdateOut {
+    pub lib_mbin_version: str
+}
+
+pub fn rpc_path(name: str) -> str {
+    let out = "/api/rpc/"
+    out.push(name)
+    out
+}
+
+pub fn health() -> web.Endpoint<Empty, HealthOut, RpcErrorBody> {
+    web.Endpoint.post<Empty, HealthOut, RpcErrorBody>(rpc_path("health"))
+}
+
+pub fn saves_create_metadata() -> web.Endpoint<SaveMetadataInput, SaveOut, RpcErrorBody> {
+    web.Endpoint.post<SaveMetadataInput, SaveOut, RpcErrorBody>(rpc_path("saves.createMetadata"))
+}
+
+pub fn items_archive() -> web.Endpoint<ArchiveItemInput, ItemSummary, RpcErrorBody> {
+    web.Endpoint.post<ArchiveItemInput, ItemSummary, RpcErrorBody>(rpc_path("items.archive"))
+}
+
+pub fn items_list() -> web.Endpoint<ListItemsInput, ListItemsOut, RpcErrorBody> {
+    web.Endpoint.post<ListItemsInput, ListItemsOut, RpcErrorBody>(rpc_path("items.list"))
+}
+
+pub fn items_filter_options() -> web.Endpoint<CategoryInput, FilterOptionsOut, RpcErrorBody> {
+    web.Endpoint.post<CategoryInput, FilterOptionsOut, RpcErrorBody>(rpc_path("items.filterOptions"))
+}
+
+pub fn items_list_tags() -> web.Endpoint<ListTagsInput, Vec<TagOut>, RpcErrorBody> {
+    web.Endpoint.post<ListTagsInput, Vec<TagOut>, RpcErrorBody>(rpc_path("items.listTags"))
+}
+
+pub fn items_list_all_tags() -> web.Endpoint<Empty, Vec<TagRowOut>, RpcErrorBody> {
+    web.Endpoint.post<Empty, Vec<TagRowOut>, RpcErrorBody>(rpc_path("items.listAllTags"))
+}
+
+pub fn items_create_tag() -> web.Endpoint<CreateTagInput, TagRowOut, RpcErrorBody> {
+    web.Endpoint.post<CreateTagInput, TagRowOut, RpcErrorBody>(rpc_path("items.createTag"))
+}
+
+pub fn items_update_tag() -> web.Endpoint<UpdateTagInput, TagRowOut, RpcErrorBody> {
+    web.Endpoint.post<UpdateTagInput, TagRowOut, RpcErrorBody>(rpc_path("items.updateTag"))
+}
+
+pub fn items_delete_tag() -> web.Endpoint<ItemIdInput, IdOut, RpcErrorBody> {
+    web.Endpoint.post<ItemIdInput, IdOut, RpcErrorBody>(rpc_path("items.deleteTag"))
+}
+
+pub fn items_counts() -> web.Endpoint<Empty, std.json.Value, RpcErrorBody> {
+    web.Endpoint.post<Empty, std.json.Value, RpcErrorBody>(rpc_path("items.counts"))
+}
+
+pub fn items_get() -> web.Endpoint<ItemIdInput, ItemDetail, RpcErrorBody> {
+    web.Endpoint.post<ItemIdInput, ItemDetail, RpcErrorBody>(rpc_path("items.get"))
+}
+
+pub fn items_update() -> web.Endpoint<UpdateItemInput, ItemSummary, RpcErrorBody> {
+    web.Endpoint.post<UpdateItemInput, ItemSummary, RpcErrorBody>(rpc_path("items.update"))
+}
+
+pub fn items_delete() -> web.Endpoint<ItemIdInput, IdOut, RpcErrorBody> {
+    web.Endpoint.post<ItemIdInput, IdOut, RpcErrorBody>(rpc_path("items.delete"))
+}
+
+pub fn logs_list() -> web.Endpoint<ListLogsInput, Vec<LogOut>, RpcErrorBody> {
+    web.Endpoint.post<ListLogsInput, Vec<LogOut>, RpcErrorBody>(rpc_path("logs.list"))
+}
+
+pub fn settings_get() -> web.Endpoint<Empty, SettingsOut, RpcErrorBody> {
+    web.Endpoint.post<Empty, SettingsOut, RpcErrorBody>(rpc_path("settings.get"))
+}
+
+pub fn settings_backup() -> web.Endpoint<Empty, BackupOut, RpcErrorBody> {
+    web.Endpoint.post<Empty, BackupOut, RpcErrorBody>(rpc_path("settings.backup"))
+}
+
+pub fn settings_restore() -> web.Endpoint<RestoreBackupInput, RestoreOut, RpcErrorBody> {
+    web.Endpoint.post<RestoreBackupInput, RestoreOut, RpcErrorBody>(rpc_path("settings.restore"))
+}
+
+pub fn settings_restore_upload() -> web.Endpoint<RestoreUploadInput, RestoreUploadOut, RpcErrorBody> {
+    web.Endpoint.post<RestoreUploadInput, RestoreUploadOut, RpcErrorBody>(rpc_path("settings.restoreUpload"))
+}
+
+pub fn settings_mapping_availability() -> web.Endpoint<Empty, MappingAvailabilityOut, RpcErrorBody> {
+    web.Endpoint.post<Empty, MappingAvailabilityOut, RpcErrorBody>(rpc_path("settings.mappingAvailability"))
+}
+
+pub fn settings_update_mapping() -> web.Endpoint<Empty, MappingUpdateOut, RpcErrorBody> {
+    web.Endpoint.post<Empty, MappingUpdateOut, RpcErrorBody>(rpc_path("settings.updateMapping"))
+}
+
+pub fn procedure_names() -> Vec<str> {
+    let names = Vec.new<str>()
+    names.push("health")
+    names.push("saves.createMetadata")
+    names.push("items.archive")
+    names.push("items.list")
+    names.push("items.filterOptions")
+    names.push("items.listTags")
+    names.push("items.listAllTags")
+    names.push("items.createTag")
+    names.push("items.updateTag")
+    names.push("items.deleteTag")
+    names.push("items.counts")
+    names.push("items.get")
+    names.push("items.update")
+    names.push("items.delete")
+    names.push("logs.list")
+    names.push("settings.get")
+    names.push("settings.backup")
+    names.push("settings.restore")
+    names.push("settings.restoreUpload")
+    names.push("settings.mappingAvailability")
+    names.push("settings.updateMapping")
+    names
+}
+
+test "twenty-one rpc endpoints keep the tRPC names" {
+    let names = procedure_names()
+    assert names.len() == 21u64
+    assert health().path == "/api/rpc/health"
+    assert saves_create_metadata().path == "/api/rpc/saves.createMetadata"
+    assert items_archive().path == "/api/rpc/items.archive"
+    assert items_list().path == "/api/rpc/items.list"
+    assert items_filter_options().path == "/api/rpc/items.filterOptions"
+    assert items_list_tags().path == "/api/rpc/items.listTags"
+    assert items_list_all_tags().path == "/api/rpc/items.listAllTags"
+    assert items_create_tag().path == "/api/rpc/items.createTag"
+    assert items_update_tag().path == "/api/rpc/items.updateTag"
+    assert items_delete_tag().path == "/api/rpc/items.deleteTag"
+    assert items_counts().path == "/api/rpc/items.counts"
+    assert items_get().path == "/api/rpc/items.get"
+    assert items_update().path == "/api/rpc/items.update"
+    assert items_delete().path == "/api/rpc/items.delete"
+    assert logs_list().path == "/api/rpc/logs.list"
+    assert settings_get().path == "/api/rpc/settings.get"
+    assert settings_backup().path == "/api/rpc/settings.backup"
+    assert settings_restore().path == "/api/rpc/settings.restore"
+    assert settings_restore_upload().path == "/api/rpc/settings.restoreUpload"
+    assert settings_mapping_availability().path == "/api/rpc/settings.mappingAvailability"
+    assert settings_update_mapping().path == "/api/rpc/settings.updateMapping"
+    assert health().method is .Post
+    assert items_list().codec is .Json
+}
+
+test "archive input json uses camelCase" {
+    let raw = "{\"category\":\"ship\",\"name\":\"Horizon\",\"seed\":\"0x1\",\"description\":\"ok\",\"metadata\":{\"gameVersion\":1,\"payload\":{}},\"tags\":[]}"
+    let parsed = std.json.decode<ArchiveItemInput>(raw)?
+    assert parsed.category == "ship"
+    assert parsed.metadata.game_version == 1.0
 }

@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 2 concluída. **Próximo passo:** Fase 3, na branch `feat/blood-fase3`, criada a partir da `blood`.
+**Estado:** Fase 3 concluída. **Próximo passo:** Fase 4a, na branch `feat/blood-fase4a`, criada a partir da `blood`.
 
 ## Como usar
 
@@ -163,18 +163,18 @@ Destino: `blood/core/`. Porte cada arquivo junto com o teste dele.
 
 Destino: `blood/contract/` e `blood/server/`.
 
-- [ ] Contrato (Adaptar): as 21 procedures tRPC viram `web.Endpoint`, com os mesmos nomes. Substitui `trpc/router.ts`, `trpc/trpc.ts`, `routers/` (incluindo `logs.ts`) e `lib/trpc.ts`
-- [ ] Servidor em `127.0.0.1`, com limite de corpo de 64 MB para o save e 80 MB para restauração. O padrão é 1 MiB
-- [ ] `paths.ts` (Direto): caminhos de dados e variáveis de ambiente
-- [ ] `health.ts` e a rota de saúde
-- [ ] `db.ts` e migrations (Adaptar): banco existente recebe só marca de versão; banco novo roda o mesmo SQL
-- [ ] `archive-service.ts` e `operations.ts` (Adaptar): conferir antes como o Prisma gravou datas e JSON
-- [ ] `sqlite-errors.ts`
-- [ ] `backup.ts` (Adaptar): `Sqlite.export_bytes()`. Restaurar exige fechar o banco, trocar o arquivo e reabrir
-- [ ] `game-folder.ts` (Adaptar): manter zenity, checagem de host, conflito por data, backup e troca atômica
-- [ ] `screenshots.ts` (Adaptar): WebP como corpo binário, porque não achei parser multipart no `pkg/http`. Manter magic bytes e nome UUID
-- [ ] `mapping-node.ts` (Adaptar): download por `http.Client`; se falhar, aceitar `mapping.json` local
-- [ ] Redirects de `/deepspace` e `/spacestation`, também em `/archive`
+- [x] Contrato (Adaptar): as 21 procedures tRPC viram `web.Endpoint`, com os mesmos nomes. Substitui `trpc/router.ts`, `trpc/trpc.ts`, `routers/` (incluindo `logs.ts`) e `lib/trpc.ts`
+- [x] Servidor em `127.0.0.1`, com limite de corpo de 64 MB para o save e 80 MB para restauração. O padrão é 1 MiB
+- [x] `paths.ts` (Direto): caminhos de dados e variáveis de ambiente
+- [x] `health.ts` e a rota de saúde
+- [x] `db.ts` e migrations (Adaptar): banco existente recebe só marca de versão; banco novo roda o mesmo SQL
+- [x] `archive-service.ts` e `operations.ts` (Adaptar): conferir antes como o Prisma gravou datas e JSON
+- [x] `sqlite-errors.ts`
+- [x] `backup.ts` (Adaptar): `Sqlite.export_bytes()`. Restaurar exige fechar o banco, trocar o arquivo e reabrir
+- [x] `game-folder.ts` (Adaptar): manter zenity, checagem de host, conflito por data, backup e troca atômica
+- [x] `screenshots.ts` (Adaptar): WebP como corpo binário, porque não achei parser multipart no `pkg/http`. Manter magic bytes e nome UUID
+- [x] `mapping-node.ts` (Adaptar): download por `http.Client`; se falhar, aceitar `mapping.json` local
+- [x] Redirects de `/deepspace` e `/spacestation`, também em `/archive`
 
 **Pronto quando:** os casos de `tests/server` passam em Blood.
 
@@ -298,3 +298,9 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - Teste Blood não aceita `needs`. Integração usa `provide { std.sys.SystemFs }` e `test_caps: [.Fs]`.
   - Fora desta fase, e por isso sem port: `tests/lib/update-mapping.test.ts`, `tests/lib/screenshots.test.ts` e `tests/lib/health.test.ts` (Fase 3); `sessionActivityLabel` em `operation-labels.test.ts` (Fase 4); `topLevelSaveFiles` e `folderNameFromFiles` de `fs-access.ts` (Não portar). Download DOM, toast de export, escrita de `document.cookie` e `isTypingTarget` ficam na interface. `archivedScreenshotUrl` já devolve `/api/screenshots/{uuid}`.
   - `apply-depth` entrou antes de ships na compilação, porque ships/MT/cargueira dependem dele; os testes de apply-depth fecharam por último.
+- **2026-12-31:** Fase 3 fechada na branch `feat/blood-fase3`. Contrato em `blood/contract/` com as 21 procedures. Servidor em `blood/server/`: `127.0.0.1`, corpo padrão 1 MiB, save 64 MB, restauração 80 MB. SQLite com datas em milissegundos e JSON em TEXT, como o Prisma. Restaurar fecha o `Open`, troca o arquivo e reabre. Screenshots sobem como corpo WebP, sem multipart. Mapping baixa por `http.Client` e cai no `mapping.json` local. Redirects 307 de `/deepspace` e `/spacestation`, também em `/archive`. Os testes adiados da Fase 2 (`update-mapping`, `screenshots`, `health`) passaram. Os casos de `tests/server` passaram em Blood. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. Testes HTTP usam banco temporário e `blood/data/.blood-db-path`; não abriram `data/nmsarchive.db` nem a pasta da Steam. Saves continuam comparados por equivalência de JSON. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 103 testes. `npm test`: 213.
+  - RPC local em `/api/rpc/{nome}`, JSON camelCase. Sem CSRF: o blood-web recusaria `http.call` sem Origin.
+  - Restauração por upload aceita bytes SQLite crus além do JSON, porque `Vec<u8>` em JSON infla o corpo.
+  - HTTPS do mapping usa `tls.Unaudited`. `http.Client.Host` não traz TLS.
+  - `blood build archive.server.main` foi recusado pelo `pkg/http` (`worker_violation` em `http.compile_app`). Os testes nativos e o `check` passam.
+  - mtime de backup sai em RFC 3339; o JS grava ISO com milissegundos.

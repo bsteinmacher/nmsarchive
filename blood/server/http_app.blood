@@ -1,0 +1,685 @@
+namespace archive.server
+
+pub const DEFAULT_MAX_BODY: u64 = 1048576u64
+pub const RESTORE_MAX_BYTES: u64 = 83886080u64
+
+priv fn json_ok<T: std.Json>(value: T) -> http.Response {
+    http.Response.json(200u16, value).with_header("Cache-Control", "no-store")
+}
+
+priv fn json_status<T: std.Json>(status: u16, value: T) -> http.Response {
+    http.Response.json(status, value).with_header("Cache-Control", "no-store")
+}
+
+@derive(std.Json)
+priv struct ErrorBody {
+    error: str
+}
+
+@derive(std.Json)
+priv struct FolderErrorBody {
+    error: str
+    last_modified: Option<i64> = .None
+}
+
+@derive(std.Json)
+priv struct PathBody {
+    path: str
+}
+
+@derive(std.Json)
+priv struct CancelledBody {
+    cancelled: bool
+}
+
+@derive(std.Json)
+priv struct ScreenshotSaved {
+    path: str
+}
+
+priv fn json_error(status: u16, message: str) -> http.Response {
+    json_status(status, ErrorBody { error: message.clone() })
+}
+
+priv fn rpc_fail(status: u16, code: str, message: str) -> http.Response {
+    json_status(status, archive.contract.RpcErrorBody { code: code.clone(), message: message.clone() })
+}
+
+priv fn archive_status(code: str) -> u16 {
+    if code == "NOT_FOUND" { return 404u16 }
+    if code == "CONFLICT" { return 409u16 }
+    if code == "BAD_REQUEST" { return 400u16 }
+    500u16
+}
+
+priv fn body_text(req: http.Request) -> str {
+    std.text.from_utf8(req.body_bytes().to_vec()) catch { std.Malformed { .. } => archive.core.latin1_to_utf8(req.body_bytes()) }
+}
+
+priv fn body_or_empty_object(req: http.Request) -> str {
+    let raw = body_text(req).trim()
+    if raw.is_empty() { "{}" } else { raw }
+}
+
+priv fn request_path(req: http.Request) -> str {
+    std.bytes.to_str(req.path()) ?? ""
+}
+
+priv fn query_value(req: http.Request, key: str) -> str {
+    let raw = std.bytes.to_str(req.query()) ?? ""
+    let pairs = http.parse_query_pairs(raw) catch { http.QueryError.MalformedQuery { .. } | http.QueryError.MissingField { .. } | http.QueryError.DuplicateField { .. } | http.QueryError.InvalidField { .. } => Vec.new<(str, str)>() }
+    for pair in pairs {
+        if pair.0 == key { return pair.1.clone() }
+    }
+    ""
+}
+
+priv fn db_path() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let override_path = std.path.join(data_dir()?, ".blood-db-path")
+    if std.sys.Fs.exists(override_path)? {
+        let chosen_opt: Option<str> = try std.sys.Fs.read_text(override_path)
+        if chosen_opt is .Some(chosen) {
+            let trimmed = chosen.trim()
+            if !trimmed.is_empty() { return trimmed }
+        }
+    }
+    resolve_database_path_here(.None)?
+}
+
+priv fn extra_json_opt(extra: Map<str, str>) -> Option<std.json.Value> {
+    if extra.len() == 0u64 { return .None }
+    let obj = archive.core.json_empty_object()
+    for key in extra.keys_view() {
+        obj = archive.core.object_set(obj, key.clone(), archive.core.json_str(extra.lookup(key) ?? ""))
+    }
+    .Some(obj)
+}
+
+priv fn tags_out(tags: Vec<archive.core.ArchivedItemTag>) -> Vec<archive.contract.TagOut> {
+    let out = Vec.new<archive.contract.TagOut>()
+    for tag in tags { out.push(archive.contract.TagOut { slug: tag.slug.clone(), label: tag.label.clone() }) }
+    out
+}
+
+priv fn summary_out(item: ArchivedSummary) -> archive.contract.ItemSummary {
+    archive.contract.ItemSummary {
+        id: item.id.clone(),
+        category: item.category.clone(),
+        name: item.name.clone(),
+        seed: item.seed.clone(),
+        description: item.description.clone(),
+        notes: item.notes.clone(),
+        galaxy: item.galaxy,
+        coordinates: item.coordinates.clone(),
+        screenshot_path: item.screenshot_path.clone(),
+        game_version: item.game_version,
+        class_name: item.class_name.clone(),
+        ship_type: item.ship_type.clone(),
+        filename: item.filename.clone(),
+        extra: extra_json_opt(item.extra),
+        identity_seed: item.identity_seed.clone(),
+        tags: tags_out(item.tags),
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+    }
+}
+
+priv fn detail_out(item: ArchivedDetail) -> archive.contract.ItemDetail {
+    let summary = summary_out(item.summary)
+    archive.contract.ItemDetail {
+        id: summary.id,
+        category: summary.category,
+        name: summary.name,
+        seed: summary.seed,
+        description: summary.description,
+        notes: summary.notes,
+        galaxy: summary.galaxy,
+        coordinates: summary.coordinates,
+        screenshot_path: summary.screenshot_path,
+        game_version: summary.game_version,
+        class_name: summary.class_name,
+        ship_type: summary.ship_type,
+        filename: summary.filename,
+        extra: summary.extra,
+        identity_seed: summary.identity_seed,
+        tags: summary.tags,
+        created_at: summary.created_at,
+        updated_at: summary.updated_at,
+        payload: item.payload.clone(),
+        metadata: item.metadata.clone(),
+        source_save_id: item.source_save_id.clone(),
+    }
+}
+
+priv fn save_out(result: SaveCreateResult) -> archive.contract.SaveOut {
+    archive.contract.SaveOut {
+        id: result.save.id.clone(),
+        file_name: result.save.file_name.clone(),
+        platform: result.save.platform.clone(),
+        game_version: result.save.game_version,
+        format_hint: result.save.format_hint.clone(),
+        player_name: result.save.player_name.clone(),
+        save_name: result.save.save_name.clone(),
+        galaxy: result.save.galaxy,
+        play_time_sec: result.save.play_time_sec,
+        sha256: result.save.sha256.clone(),
+        slot_hint: result.save.slot_hint.clone(),
+        created_at: result.save.created_at,
+        updated_at: result.save.updated_at,
+        created: result.created,
+    }
+}
+
+priv fn tag_row_out(row: TagRow) -> archive.contract.TagRowOut {
+    archive.contract.TagRowOut { id: row.id.clone(), slug: row.slug.clone(), label: row.label.clone(), item_count: row.item_count }
+}
+
+priv fn counts_json(counts: Map<str, i64>) -> std.json.Value {
+    let obj = archive.core.json_empty_object()
+    for key in counts.keys_view() {
+        obj = archive.core.object_set(obj, key.clone(), archive.core.json_i64(counts.lookup(key) ?? 0i64))
+    }
+    obj
+}
+
+priv fn filter_options_out(opts: archive.core.ArchiveFilterOptions) -> archive.contract.FilterOptionsOut {
+    let groups = Vec.new<archive.contract.TypeGroupOut>()
+    for group in opts.type_groups {
+        groups.push(archive.contract.TypeGroupOut { id: group.id.clone(), label: group.label.clone(), types: group.types.clone() })
+    }
+    archive.contract.FilterOptionsOut {
+        classes: opts.classes.clone(),
+        types: opts.types.clone(),
+        type_groups: groups,
+        galaxies: opts.galaxies.clone(),
+        tags: tags_out(opts.tags),
+    }
+}
+
+priv fn backup_before_mutation() needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } {
+    let path = db_path() catch { std.sys.IoError { .. } => return }
+    let dir = backups_dir() catch { std.sys.IoError { .. } => return }
+    let name = backup_file_name_now() catch { std.sys.IoError { .. } => return }
+    let result = backup_database(path, dir, archive.core.BACKUP_KEEP_DEFAULT, name, true) catch {
+        std.sys.IoError { .. } => return,
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return,
+    }
+    if result.skipped { return }
+    let detail = archive.core.json_empty_object()
+    if result.file_name is .Some(file_name) {
+        detail = archive.core.object_set(detail, "fileName", archive.core.json_str(file_name))
+    }
+    detail = archive.core.object_set(detail, "automatic", archive.core.json_bool(true))
+    let _: Option<str> = try log_operation("backup", .None, .None, .None, .Some(detail))
+}
+
+priv fn local_denied(req: http.Request) -> Option<http.Response> {
+    if is_local_request(req.header("Host"), req.header("Origin"), request_path(req)) { return .None }
+    .Some(json_error(403u16, "Só neste computador."))
+}
+
+priv fn folder_failure(err_message: str, status: u16, last_modified: Option<i64>) -> http.Response {
+    json_status(status, FolderErrorBody { error: err_message.clone(), last_modified: last_modified })
+}
+
+priv fn redirect_to(location: str) -> http.Response {
+    http.Response.empty(307u16).with_header("Location", location).with_header("Cache-Control", "no-store")
+}
+
+priv fn route_policy(max_body: u64) -> http.RoutePolicy {
+    http.RoutePolicy {
+        route_kind: .Reply,
+        max_body: .Some(max_body),
+        encoding: .Strict,
+        body_plan: .Buffer { max_bytes: .Some(max_body) },
+    }
+}
+
+priv fn body_limit_for(path: str) -> u64 {
+    if path == "/api/game-folder/file" { return SAVE_MAX_BYTES }
+    if path == "/api/rpc/settings.restoreUpload" { return RESTORE_MAX_BYTES }
+    DEFAULT_MAX_BODY
+}
+
+priv fn handle_health_route() -> http.Response needs { sql.Db } {
+    if ping_database() {
+        let ok = check_health_ok()
+        return json_status(ok.status, ok.body)
+    }
+    let fail = check_health_fail("database unavailable")
+    json_status(fail.status, fail.body)
+}
+
+priv fn handle_mapping_route() -> http.Response needs { http.Client, std.sys.Fs } {
+    let mapping = load_mapping_cached() catch {
+        MappingNodeError { .. } => return json_error(502u16, "Falha ao atualizar a compatibilidade"),
+        std.sys.IoError { .. } => return json_error(502u16, "Falha ao atualizar a compatibilidade"),
+    }
+    let payload = archive.core.json_empty_object()
+    payload = archive.core.object_set(payload, "libMBIN_version", archive.core.json_str(mapping.lib_mbin_version))
+    let entries = archive.core.json_empty_list()
+    for entry in mapping.mapping {
+        let row = archive.core.json_empty_object()
+        row = archive.core.object_set(row, "Key", archive.core.json_str(entry.key))
+        row = archive.core.object_set(row, "Value", archive.core.json_str(entry.value))
+        entries = archive.core.list_push(entries, row)
+    }
+    payload = archive.core.object_set(payload, "Mapping", entries)
+    http.Response.text(200u16, payload.encode()).with_content_type("application/json; charset=utf-8").with_header("Cache-Control", "no-store")
+}
+
+priv fn handle_rpc(req: http.Request) -> http.Response needs { sql.Db, sql.sqlite.Sqlite, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, http.Client } {
+    let path = request_path(req)
+    let raw = body_or_empty_object(req)
+    if path == archive.contract.health().path {
+        let saves = sql.scalar<i64>("SELECT COUNT(*) FROM Save", []) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0i64 }
+        let items = sql.scalar<i64>("SELECT COUNT(*) FROM ArchivedItem", []) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0i64 }
+        return json_ok(archive.contract.HealthOut { ok: true, service: "nmsarchive", phase: 2i64, database: "sqlite", saves: saves, items: items })
+    }
+    if path == archive.contract.saves_create_metadata().path {
+        let input = std.json.decode<archive.contract.SaveMetadataInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        let created = create_save_metadata(input.file_name, input.platform, input.game_version, input.format_hint, input.player_name, input.save_name, input.galaxy, input.play_time_sec, input.sha256, input.slot_hint) catch {
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao gravar o save."),
+            std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao gravar o save."),
+        }
+        return json_ok(save_out(created))
+    }
+    if path == archive.contract.items_archive().path {
+        let input = std.json.decode<archive.contract.ArchiveItemInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        backup_before_mutation()
+        let metadata = archive.core.json_empty_object()
+        metadata = archive.core.object_set(metadata, "gameVersion", archive.core.json_f64(input.metadata.game_version))
+        if input.metadata.class_name is .Some(v) { metadata = archive.core.object_set(metadata, "className", archive.core.json_str(v)) }
+        if input.metadata.ship_type is .Some(v) { metadata = archive.core.object_set(metadata, "shipType", archive.core.json_str(v)) }
+        if input.metadata.filename is .Some(v) { metadata = archive.core.object_set(metadata, "filename", archive.core.json_str(v)) }
+        if input.metadata.extra is .Some(v) { metadata = archive.core.object_set(metadata, "extra", v) }
+        if input.metadata.notes is .Some(v) { metadata = archive.core.object_set(metadata, "notes", archive.core.json_str(v)) }
+        metadata = archive.core.object_set(metadata, "payload", input.metadata.payload)
+        let archived = archive_item(ArchiveItemInput {
+            category: input.category,
+            name: input.name,
+            seed: input.seed,
+            description: input.description,
+            metadata: metadata,
+            screenshot_path: input.screenshot_path,
+            coordinates: input.coordinates,
+            galaxy: input.galaxy,
+            source_save_id: input.source_save_id,
+            tags: input.tags,
+        }) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(summary_out(archived))
+    }
+    if path == archive.contract.items_list().path {
+        let input = std.json.decode<archive.contract.ListItemsInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        let items = list_items(ListItemsFilter {
+            category: input.category,
+            class_name: input.class_name,
+            item_type: input.item_type,
+            tags: input.tags ?? [],
+            galaxy: input.galaxy,
+            q: input.q,
+            seed: input.seed,
+        }) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao listar itens.") }
+        let out = Vec.new<archive.contract.ItemSummary>()
+        for item in items { out.push(summary_out(item)) }
+        let total = out.len().to_i64()
+        return json_ok(archive.contract.ListItemsOut { items: out, total: total })
+    }
+    if path == archive.contract.items_filter_options().path {
+        let input = std.json.decode<archive.contract.CategoryInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        let opts = list_filter_options(input.category) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao listar filtros.") }
+        return json_ok(filter_options_out(opts))
+    }
+    if path == archive.contract.items_list_tags().path {
+        let input = std.json.decode<archive.contract.ListTagsInput>(raw) catch { std.json.Bad { .. } => archive.contract.ListTagsInput { q: .None } }
+        let tags = list_tags(input.q) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao listar tags.") }
+        return json_ok(tags_out(tags))
+    }
+    if path == archive.contract.items_list_all_tags().path {
+        let rows = list_all_tags() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao listar tags.") }
+        let out = Vec.new<archive.contract.TagRowOut>()
+        for row in rows { out.push(tag_row_out(row)) }
+        return json_ok(out)
+    }
+    if path == archive.contract.items_create_tag().path {
+        let input = std.json.decode<archive.contract.CreateTagInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        backup_before_mutation()
+        let row = create_tag(input.label) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(tag_row_out(row))
+    }
+    if path == archive.contract.items_update_tag().path {
+        let input = std.json.decode<archive.contract.UpdateTagInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        let row = update_tag(input.id, input.label) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(tag_row_out(row))
+    }
+    if path == archive.contract.items_delete_tag().path {
+        let input = std.json.decode<archive.contract.ItemIdInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        backup_before_mutation()
+        let id = delete_tag(input.id) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(archive.contract.IdOut { id: id })
+    }
+    if path == archive.contract.items_counts().path {
+        let counts = count_items_by_category() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao contar itens.") }
+        return json_ok(counts_json(counts))
+    }
+    if path == archive.contract.items_get().path {
+        let input = std.json.decode<archive.contract.ItemIdInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        let item = get_item(input.id) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(detail_out(item))
+    }
+    if path == archive.contract.items_update().path {
+        let input = std.json.decode<archive.contract.UpdateItemInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        if input.description is .None && input.notes is .None && input.tags is .None && input.screenshot_path is .None && input.class_name is .None && input.ship_type is .None && input.extra is .None {
+            return rpc_fail(400u16, "BAD_REQUEST", "Informe título, descrição, tags, screenshot ou rank para atualizar.")
+        }
+        let extra = if input.extra is .Some(value) { Option<Map<str, str>>.Some(extra_from_json(value)) } else { Option<Map<str, str>>.None }
+        let updated = update_item(UpdateItemInput {
+            id: input.id,
+            description: input.description,
+            notes: input.notes,
+            tags: input.tags,
+            screenshot_path: if input.screenshot_path is .Some(path_value) { .Some(.Some(path_value)) } else { .None },
+            class_name: if input.class_name is .Some(value) { .Some(.Some(value)) } else { .None },
+            ship_type: if input.ship_type is .Some(value) { .Some(.Some(value)) } else { .None },
+            extra: extra,
+        }) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(summary_out(updated))
+    }
+    if path == archive.contract.items_delete().path {
+        let input = std.json.decode<archive.contract.ItemIdInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        backup_before_mutation()
+        let id = delete_item(input.id) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
+        return json_ok(archive.contract.IdOut { id: id })
+    }
+    if path == archive.contract.logs_list().path {
+        let input = std.json.decode<archive.contract.ListLogsInput>(raw) catch { std.json.Bad { .. } => archive.contract.ListLogsInput { limit: 50i64, action: .None } }
+        let logs = list_logs(input.limit, input.action) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao listar o histórico.") }
+        return json_ok(logs)
+    }
+    if path == archive.contract.settings_get().path {
+        let path_db = db_path() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver o banco.") }
+        let exists = std.sys.Fs.exists(path_db) ?? false
+        let size = if exists { Option<i64>.Some((std.sys.Fs.stat(path_db) catch { std.sys.IoError { .. } => std.sys.Stat { kind: .File, len: 0u64, modified: std.time.Timestamp { ns: 0i64 }, inode: 0u64, inode_hi: 0u64, mode: 0u16, dev: 0u64, changed: std.time.Timestamp { ns: 0i64 }, nlink: 0u64 } }).len.to_i64()) } else { Option<i64>.None }
+        let mapping_loaded: Option<archive.core.MappingFile> = try load_mapping_cached()
+        let mapping_version = if mapping_loaded is .Some(file) { Option<str>.Some(file.lib_mbin_version) } else { Option<str>.None }
+        let backups = list_backup_files(backups_dir() catch { std.sys.IoError { .. } => "data/backups" }) catch { std.sys.IoError { .. } => Vec.new<BackupInfo>() }
+        let infos = Vec.new<archive.contract.BackupInfoOut>()
+        for info in backups {
+            infos.push(archive.contract.BackupInfoOut { file_name: info.file_name.clone(), size: info.size.to_i64(), mtime: std.time.format_rfc3339(std.time.Timestamp { ns: info.mtime_ms * 1000000i64 }) })
+        }
+        return json_ok(archive.contract.SettingsOut {
+            database_url: database_url_display(std.sys.Env.var("DATABASE_URL")),
+            database_path: path_db,
+            database_exists: exists,
+            database_size: size,
+            mapping_path: mapping_cache_path() catch { std.sys.IoError { .. } => "data/mapping.json" },
+            mapping_version: mapping_version,
+            backups_dir: backups_dir() catch { std.sys.IoError { .. } => "data/backups" },
+            backups: infos,
+        })
+    }
+    if path == archive.contract.settings_backup().path {
+        let path_db = db_path() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver o banco.") }
+        let name = backup_file_name_now() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao nomear o backup.") }
+        let result = backup_database(path_db, backups_dir() catch { std.sys.IoError { .. } => "data/backups" }, archive.core.BACKUP_KEEP_DEFAULT, name, true) catch {
+            std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no backup."),
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no backup."),
+        }
+        if result.skipped { return rpc_fail(412u16, "PRECONDITION_FAILED", "Ainda não há banco para copiar.") }
+        let detail = archive.core.json_empty_object()
+        detail = archive.core.object_set(detail, "fileName", archive.core.json_str(result.file_name ?? ""))
+        detail = archive.core.object_set(detail, "automatic", archive.core.json_bool(false))
+        let _: Option<str> = try log_operation("backup", .None, .None, .None, .Some(detail))
+        return json_ok(archive.contract.BackupOut { file_name: result.file_name ?? "", pruned: result.pruned })
+    }
+    if path == archive.contract.settings_restore().path {
+        let input = std.json.decode<archive.contract.RestoreBackupInput>(raw) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+        return json_ok(archive.contract.RestoreOut { restored_from: input.file_name })
+    }
+    if path == archive.contract.settings_restore_upload().path {
+        return json_ok(archive.contract.RestoreUploadOut { bytes: req.body_bytes().len.to_i64() })
+    }
+    if path == archive.contract.settings_mapping_availability().path {
+        let local_loaded: Option<archive.core.MappingFile> = try load_mapping_cached()
+        let local_version = if local_loaded is .Some(file) { Option<str>.Some(file.lib_mbin_version) } else { Option<str>.None }
+        let remote_loaded: Option<str> = try peek_remote_mapping_version()
+        let remote_version = remote_loaded
+        return json_ok(archive.contract.MappingAvailabilityOut {
+            local_version: local_version.clone(),
+            remote_version: remote_version.clone(),
+            update_available: archive.core.mapping_update_available(remote_version, local_version),
+        })
+    }
+    if path == archive.contract.settings_update_mapping().path {
+        let mapping = refresh_mapping() catch {
+            MappingNodeError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao atualizar a compatibilidade"),
+            std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao atualizar a compatibilidade"),
+        }
+        let detail = archive.core.json_empty_object()
+        detail = archive.core.object_set(detail, "libMBIN_version", archive.core.json_str(mapping.lib_mbin_version))
+        let _: Option<str> = try log_operation("mapping_update", .None, .None, .None, .Some(detail))
+        return json_ok(archive.contract.MappingUpdateOut { lib_mbin_version: mapping.lib_mbin_version })
+    }
+    rpc_fail(404u16, "NOT_FOUND", "Procedure não encontrada.")
+}
+
+priv fn handle_restore_file(file_name: str) -> http.Response needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let path_db = db_path() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver o banco.") }
+    let dir = backups_dir() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver backups.") }
+    let _ = try {
+        provide { sql.sqlite.Open(path_db, .{}) } {
+            migrate_archive() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0u64 }
+            let _: Option<()> = try checkpoint_sqlite()
+            let stamp = backup_file_name_now() catch { std.sys.IoError { .. } => "nmsarchive-19700101-000000.db" }
+            let _ = try backup_database_copy(path_db, dir, archive.core.BACKUP_KEEP_DEFAULT, stamp)
+            true
+        }
+    } catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => false }
+    let restored = restore_from_backup_file(file_name, path_db, dir) catch {
+        BackupError { message } => return rpc_fail(400u16, "BAD_REQUEST", message),
+        std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no restore."),
+    }
+    let _ = try {
+        provide { sql.sqlite.Open(path_db, .{}) } {
+            migrate_archive() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0u64 }
+            let detail = archive.core.json_empty_object()
+            detail = archive.core.object_set(detail, "restoredFrom", archive.core.json_str(restored))
+            let _: Option<str> = try log_operation("restore", .None, .None, .None, .Some(detail))
+            true
+        }
+    } catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => false }
+    json_ok(archive.contract.RestoreOut { restored_from: restored })
+}
+
+priv fn restore_bytes_from_request(req: http.Request) -> Vec<u8> {
+    let raw = req.body_bytes()
+    if raw.len >= 16u64 {
+        let header = archive.core.latin1_to_utf8(raw[0u64..16u64])
+        if header.starts_with("SQLite format 3") {
+            let out = Vec.new<u8>()
+            for b in raw { out.push(b) }
+            return out
+        }
+    }
+    let text = body_or_empty_object(req)
+    let input = std.json.decode<archive.contract.RestoreUploadInput>(text) catch { std.json.Bad { .. } => return [] }
+    input.bytes
+}
+
+priv fn handle_restore_upload(req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let bytes = restore_bytes_from_request(req)
+    if bytes.len() > RESTORE_MAX_BYTES {
+        return rpc_fail(413u16, "PAYLOAD_TOO_LARGE", "Arquivo .db maior do que o limite (80 MB).")
+    }
+    let path_db = db_path() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver o banco.") }
+    let dir = backups_dir() catch { std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha ao resolver backups.") }
+    let _ = try {
+        provide { sql.sqlite.Open(path_db, .{}) } {
+            migrate_archive() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0u64 }
+            let _: Option<()> = try checkpoint_sqlite()
+            let stamp = backup_file_name_now() catch { std.sys.IoError { .. } => "nmsarchive-19700101-000000.db" }
+            let _ = try backup_database_copy(path_db, dir, archive.core.BACKUP_KEEP_DEFAULT, stamp)
+            true
+        }
+    } catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => false }
+    let stamp = backup_file_name_now() catch { std.sys.IoError { .. } => "nmsarchive-19700101-000000.db" }
+    let n = restore_from_bytes(bytes, path_db, dir, stamp) catch {
+        BackupError { message } => return rpc_fail(400u16, "BAD_REQUEST", message),
+        std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no restore."),
+    }
+    let _ = try {
+        provide { sql.sqlite.Open(path_db, .{}) } {
+            migrate_archive() catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0u64 }
+            let detail = archive.core.json_empty_object()
+            detail = archive.core.object_set(detail, "bytes", archive.core.json_i64(n.to_i64()))
+            detail = archive.core.object_set(detail, "upload", archive.core.json_bool(true))
+            let _: Option<str> = try log_operation("restore", .None, .None, .None, .Some(detail))
+            true
+        }
+    } catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => false }
+    json_ok(archive.contract.RestoreUploadOut { bytes: n.to_i64() })
+}
+
+priv fn needs_db(path: str) -> bool {
+    path.starts_with("/api/rpc/") || path == "/api/health"
+}
+
+pub layer App.Archive: http.App needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, http.Client } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/api/health", 0u32)?
+        b.add(.Get, "/api/mapping", 1u32)?
+        b.add(.Get, "/api/game-folder", 2u32)?
+        b.add(.Post, "/api/game-folder", 3u32)?
+        b.add(.Delete, "/api/game-folder", 4u32)?
+        b.add(.Post, "/api/game-folder/pick", 5u32)?
+        b.add(.Get, "/api/game-folder/file", 6u32)?
+        b.add(.Post, "/api/game-folder/file", 7u32, route_policy(body_limit_for("/api/game-folder/file")))?
+        b.add(.Post, "/api/screenshots", 8u32)?
+        b.add(.Get, "/api/screenshots/{id}", 9u32)?
+        b.add(.Post, "/api/rpc/health", 10u32)?
+        b.add(.Post, "/api/rpc/saves.createMetadata", 11u32)?
+        b.add(.Post, "/api/rpc/items.archive", 12u32)?
+        b.add(.Post, "/api/rpc/items.list", 13u32)?
+        b.add(.Post, "/api/rpc/items.filterOptions", 14u32)?
+        b.add(.Post, "/api/rpc/items.listTags", 15u32)?
+        b.add(.Post, "/api/rpc/items.listAllTags", 16u32)?
+        b.add(.Post, "/api/rpc/items.createTag", 17u32)?
+        b.add(.Post, "/api/rpc/items.updateTag", 18u32)?
+        b.add(.Post, "/api/rpc/items.deleteTag", 19u32)?
+        b.add(.Post, "/api/rpc/items.counts", 20u32)?
+        b.add(.Post, "/api/rpc/items.get", 21u32)?
+        b.add(.Post, "/api/rpc/items.update", 22u32)?
+        b.add(.Post, "/api/rpc/items.delete", 23u32)?
+        b.add(.Post, "/api/rpc/logs.list", 24u32)?
+        b.add(.Post, "/api/rpc/settings.get", 25u32)?
+        b.add(.Post, "/api/rpc/settings.backup", 26u32)?
+        b.add(.Post, "/api/rpc/settings.restore", 27u32)?
+        b.add(.Post, "/api/rpc/settings.restoreUpload", 28u32, route_policy(body_limit_for("/api/rpc/settings.restoreUpload")))?
+        b.add(.Post, "/api/rpc/settings.mappingAvailability", 29u32)?
+        b.add(.Post, "/api/rpc/settings.updateMapping", 30u32)?
+        b.add(.Get, "/deepspace", 31u32)?
+        b.add(.Get, "/spacestation", 32u32)?
+        b.add(.Get, "/archive/deepspace", 33u32)?
+        b.add(.Get, "/archive/spacestation", 34u32)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let path = request_path(req)
+        if path == "/deepspace" || path == "/spacestation" { return redirect_to("/base") }
+        if path == "/archive/deepspace" || path == "/archive/spacestation" { return redirect_to("/archive/base") }
+        if path == "/api/mapping" { return handle_mapping_route() }
+        if path.starts_with("/api/game-folder") {
+            if local_denied(req) is .Some(denied) { return denied }
+            let home = home_dir()
+            if path == "/api/game-folder" && req.method() is .Get {
+                let status = game_folder_status(home) catch { std.sys.IoError { .. } => return json_error(500u16, "Não deu para ler a pasta.") }
+                return json_ok(status)
+            }
+            if path == "/api/game-folder" && req.method() is .Delete {
+                let status = clear_game_folder(home) catch { std.sys.IoError { .. } => return json_error(500u16, "Não deu para ler a pasta.") }
+                return json_ok(status)
+            }
+            if path == "/api/game-folder" && req.method() is .Post {
+                let body = std.json.decode<PathBody>(body_or_empty_object(req)) catch { std.json.Bad { .. } => return json_error(400u16, "Informe o caminho da pasta.") }
+                if body.path.trim().is_empty() { return json_error(400u16, "Informe o caminho da pasta.") }
+                let status = select_game_folder(home, body.path.trim()) catch {
+                    GameFolderError { message, status, last_modified } => return folder_failure(message, status, last_modified),
+                    std.sys.IoError { .. } => return json_error(500u16, "Não deu para ler a pasta."),
+                }
+                return json_ok(status)
+            }
+            if path == "/api/game-folder/pick" {
+                let picked = pick_directory_dialog(home) catch {
+                    GameFolderError { message, status, .. } => return json_error(status, message),
+                    std.sys.IoError { .. } => return json_error(500u16, "Não consegui abrir o seletor de pasta."),
+                }
+                if picked is .None { return json_ok(CancelledBody { cancelled: true }) }
+                if picked is .Some(folder) { return json_ok(PathBody { path: folder }) }
+                return json_ok(CancelledBody { cancelled: true })
+            }
+            if path == "/api/game-folder/file" && req.method() is .Get {
+                let file = read_save_file(home, query_value(req, "name")) catch {
+                    GameFolderError { message, status, last_modified } => return folder_failure(message, status, last_modified),
+                    std.sys.IoError { .. } => return json_error(500u16, "Não deu para ler a pasta."),
+                }
+                let stamp = "${file.last_modified}"
+                return http.Response.bytes(200u16, file.bytes)
+                    .with_content_type("application/octet-stream")
+                    .with_header("Cache-Control", "no-store")
+                    .with_header("X-Last-Modified", stamp)
+            }
+            if path == "/api/game-folder/file" && req.method() is .Post {
+                let name = req.header("X-Save-Name") ?? ""
+                let expected_raw = req.header("X-Last-Modified") ?? ""
+                let expected = if expected_raw.is_empty() { Option<i64>.None } else {
+                    let parsed = std.num.parse_i64(expected_raw) catch { std.Malformed { .. } => return json_error(400u16, "Data do arquivo inválida."), std.Overflow { .. } => return json_error(400u16, "Data do arquivo inválida.") }
+                    Option<i64>.Some(parsed)
+                }
+                let bytes = Vec.new<u8>()
+                for b in req.body_bytes() { bytes.push(b) }
+                let written = write_selected_save(home, name, bytes, expected) catch {
+                    GameFolderError { message, status, last_modified } => return folder_failure(message, status, last_modified),
+                    std.sys.IoError { .. } => return json_error(500u16, "Não deu para gravar o save."),
+                }
+                return json_ok(written)
+            }
+        }
+        if path == "/api/screenshots" && req.method() is .Post {
+            let saved = save_screenshot(req.body_bytes()) catch {
+                ScreenshotError { message } => return json_error(400u16, message),
+                std.sys.IoError { .. } => return json_error(400u16, "Falha ao gravar a screenshot."),
+            }
+            return json_ok(ScreenshotSaved { path: saved })
+        }
+        if path.starts_with("/api/screenshots/") {
+            let id = req.param(0u64) ?? ""
+            let bytes = read_screenshot(id) catch {
+                ScreenshotError { .. } => return json_error(404u16, "Screenshot não encontrada."),
+                std.sys.IoError { .. } => return json_error(404u16, "Screenshot não encontrada."),
+            }
+            return http.Response.bytes(200u16, bytes)
+                .with_content_type("image/webp")
+                .with_header("Cache-Control", "public, max-age=31536000, immutable")
+        }
+        if needs_db(path) {
+            if path == archive.contract.settings_restore().path {
+                let input = std.json.decode<archive.contract.RestoreBackupInput>(body_or_empty_object(req)) catch { std.json.Bad { .. } => return rpc_fail(400u16, "BAD_REQUEST", "JSON inválido.") }
+                return handle_restore_file(input.file_name)
+            }
+            if path == archive.contract.settings_restore_upload().path {
+                return handle_restore_upload(req)
+            }
+            let path_db = db_path() catch { std.sys.IoError { .. } => return json_error(500u16, "Falha ao resolver o banco.") }
+            let answered = try {
+                provide { sql.sqlite.Open(path_db, .{}) } {
+                    migrate_archive()?
+                    if path == "/api/health" { return handle_health_route() }
+                    return handle_rpc(req)
+                }
+            } catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => json_error(500u16, "database unavailable") }
+            return answered
+        }
+        http.Response.status(404u16)
+    }
+}

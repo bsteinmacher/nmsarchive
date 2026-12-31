@@ -1,0 +1,155 @@
+namespace archive.server
+
+pub const SCREENSHOT_MAX_BYTES: u64 = 1048576u64
+
+@derive(Copy, Eq, Show)
+pub enum ScreenshotKind {
+    Webp
+    Jpeg
+    Png
+    Svg
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct ScreenshotError {
+    pub message: str
+}
+
+priv fn starts_with_magic(bytes: [u8], magic: [u8]) -> bool {
+    if bytes.len < magic.len { return false }
+    let i = 0u64
+    while i < magic.len {
+        if bytes[i] != magic[i] { return false }
+        i += 1u64
+    }
+    true
+}
+
+pub fn detect_screenshot_kind(bytes: [u8]) -> ScreenshotKind {
+    let end = if bytes.len < 256u64 { bytes.len } else { 256u64 }
+    let head = std.text.lower(archive.core.latin1_to_utf8(bytes[0u64..end]).trim())
+    if head.starts_with("<svg") || head.starts_with("<?xml") { return .Svg }
+    if bytes.len >= 12u64 && starts_with_magic(bytes, b"RIFF") && bytes[8u64] == 87u8 && bytes[9u64] == 69u8 && bytes[10u64] == 66u8 && bytes[11u64] == 80u8 {
+        return .Webp
+    }
+    if starts_with_magic(bytes, [0xFFu8, 0xD8u8, 0xFFu8]) { return .Jpeg }
+    if starts_with_magic(bytes, [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8]) { return .Png }
+    .Unknown
+}
+
+pub fn assert_stored_webp(bytes: [u8]) fails { ScreenshotError } {
+    if bytes.len == 0u64 { fail ScreenshotError { message: "Imagem vazia." } }
+    if bytes.len > SCREENSHOT_MAX_BYTES { fail ScreenshotError { message: "A imagem deve ter no máximo 1 MB." } }
+    let kind = detect_screenshot_kind(bytes)
+    if kind is .Svg { fail ScreenshotError { message: "SVG não é aceito. Envie uma foto." } }
+    if !(kind is .Webp) { fail ScreenshotError { message: "Envie a foto de novo." } }
+}
+
+pub fn screenshot_file_name(id: str) -> str fails { ScreenshotError } {
+    let trimmed = id.trim()
+    let with_ext = if std.text.ascii_lower_str(trimmed).ends_with(".webp") { trimmed.clone() } else {
+        let named = trimmed.clone()
+        named.push(".webp")
+        named
+    }
+    let parts = with_ext.replace("\\", "/").split("/")
+    let base = parts[parts.len() - 1u64].clone()
+    if !archive.core.is_screenshot_path(base) { fail ScreenshotError { message: "Foto inválida." } }
+    std.text.ascii_lower_str(base)
+}
+
+priv fn screenshot_public_url(path: Option<str>) -> Option<str> {
+    let .Some(raw) = path else { return .None }
+    let file_name = screenshot_file_name(raw) catch { ScreenshotError { .. } => return .None }
+    let id = file_name[..file_name.len() - 5u64].clone()
+    let url = "/api/screenshots/"
+    url.push(id)
+    .Some(url)
+}
+
+pub fn screenshot_absolute_path(file_name: str) -> str needs { std.sys.Fs } fails { ScreenshotError, std.sys.IoError } {
+    let base = screenshot_file_name(file_name)?
+    let root = screenshots_dir()?
+    std.path.join(root, base)
+}
+
+priv fn new_uuid() -> str needs { std.sys.Random } fails { std.sys.IoError } {
+    let raw = std.sys.Random.bytes(16u64) catch { std.os.Errno { .. } => fail std.sys.IoError { kind: .Other { code: 1i32 }, path: "uuid" } }
+    let bytes = Vec.new<u8>()
+    let i = 0u64
+    while i < raw.len() {
+        let b = raw[i]
+        if i == 6u64 {
+            bytes.push((b & 0x0Fu8) | 0x40u8)
+        } else if i == 8u64 {
+            bytes.push((b & 0x3Fu8) | 0x80u8)
+        } else {
+            bytes.push(b)
+        }
+        i += 1u64
+    }
+    let hex = std.enc.hex_str(bytes.view_of())
+    let out = hex[0u64..8u64].clone()
+    out.push("-")
+    out.push(hex[8u64..12u64])
+    out.push("-")
+    out.push(hex[12u64..16u64])
+    out.push("-")
+    out.push(hex[16u64..20u64])
+    out.push("-")
+    out.push(hex[20u64..32u64])
+    out
+}
+
+pub fn save_screenshot(bytes: [u8]) -> str needs { std.sys.Fs, std.sys.Random } fails { ScreenshotError, std.sys.IoError } {
+    assert_stored_webp(bytes)?
+    std.sys.Fs.make_dir_all(screenshots_dir()?)?
+    let file_name = new_uuid()?
+    file_name.push(".webp")
+    let owned = Vec.new<u8>()
+    for b in bytes { owned.push(b) }
+    std.sys.Fs.write(screenshot_absolute_path(file_name)?, owned)?
+    file_name
+}
+
+pub fn read_screenshot(id: str) -> Vec<u8> needs { std.sys.Fs } fails { ScreenshotError, std.sys.IoError } {
+    let abs = screenshot_absolute_path(id)?
+    if !std.sys.Fs.exists(abs)? { fail ScreenshotError { message: "Foto não encontrada." } }
+    std.sys.Fs.read(abs)?
+}
+
+pub fn delete_screenshot(file_name: Option<str>) needs { std.sys.Fs } {
+    let .Some(name) = file_name else { return }
+    let abs = screenshot_absolute_path(name) catch { ScreenshotError { .. } => return, std.sys.IoError { .. } => return }
+    if std.sys.Fs.exists(abs) ?? false {
+        let _: Option<()> = try std.sys.Fs.remove(abs)
+    }
+}
+
+priv fn mini_webp() -> Vec<u8> {
+    [
+        0x52u8, 0x49u8, 0x46u8, 0x46u8, 0x24u8, 0x00u8, 0x00u8, 0x00u8, 0x57u8, 0x45u8, 0x42u8, 0x50u8,
+        0x56u8, 0x50u8, 0x38u8, 0x20u8, 0x18u8, 0x00u8, 0x00u8, 0x00u8, 0x30u8, 0x01u8, 0x00u8, 0x9Du8,
+        0x01u8, 0x2Au8, 0x01u8, 0x00u8, 0x01u8, 0x00u8, 0x02u8, 0x00u8, 0x34u8, 0x25u8, 0xA4u8, 0x00u8,
+        0x03u8, 0x70u8, 0x00u8, 0xFEu8, 0xFBu8, 0x94u8, 0x00u8, 0x00u8,
+    ]
+}
+
+test "reconhece WebP e rejeita SVG" {
+    let webp = mini_webp()
+    assert detect_screenshot_kind(webp.view_of()) is .Webp
+    let svg = std.bytes.of_str("<svg xmlns='n'></svg>")
+    assert detect_screenshot_kind(svg.view_of()) is .Svg
+    assert_stored_webp(webp.view_of())?
+    let bad = try assert_stored_webp(std.bytes.of_str("<svg></svg>").view_of())
+    assert bad is .Err(_)
+}
+
+test "só aceita basename UUID.webp" {
+    let id = "11111111-1111-4111-8111-111111111111"
+    assert screenshot_file_name(id)? == "$id.webp"
+    assert screenshot_public_url(.Some("$id.webp")) == .Some("/api/screenshots/$id")
+    assert (try screenshot_file_name("../secret.webp")) is .Err(_)
+    assert (try screenshot_file_name("/tmp/x.webp")) is .Err(_)
+}

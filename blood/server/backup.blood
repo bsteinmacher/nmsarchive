@@ -1,0 +1,229 @@
+namespace archive.server
+
+@derive(Eq, Show)
+pub struct BackupError {
+    pub message: str
+}
+
+pub struct BackupInfo {
+    pub file_name: str
+    pub file_path: str
+    pub size: u64
+    pub mtime_ms: i64
+}
+
+pub struct BackupResult {
+    pub skipped: bool
+    pub file_name: Option<str>
+    pub file_path: Option<str>
+    pub pruned: Vec<str>
+}
+
+priv fn pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+pub fn backup_stamp(year: i64, month: u64, day: u64, hour: u64, minute: u64, second: u64) -> str {
+    let y = year.to_u64()
+    "$y${pad2(month)}${pad2(day)}-${pad2(hour)}${pad2(minute)}${pad2(second)}"
+}
+
+pub fn backup_file_name(year: i64, month: u64, day: u64, hour: u64, minute: u64, second: u64) -> str {
+    "nmsarchive-${backup_stamp(year, month, day, hour, minute, second)}.db"
+}
+
+pub fn backup_file_name_now() -> str needs { std.sys.Clock } fails { std.sys.IoError } {
+    let local = std.time.local(std.sys.Clock.wall())?
+    backup_file_name(local.date.year.to_i64(), local.date.month.to_u64(), local.date.day.to_u64(), local.time.hour.to_u64(), local.time.minute.to_u64(), local.time.second.to_u64())
+}
+
+pub fn is_backup_name(file_name: str) -> bool {
+    if !file_name.starts_with("nmsarchive-") || !file_name.ends_with(".db") { return false }
+    if file_name.len() != 29u64 { return false }
+    let stamp = file_name[11u64..26u64].clone()
+    if stamp.byte(8u64) != 45u8 { return false }
+    let i = 0u64
+    while i < 8u64 {
+        let b = stamp.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+        i += 1u64
+    }
+    let j = 9u64
+    while j < 15u64 {
+        let b = stamp.byte(j)
+        if b < 48u8 || b > 57u8 { return false }
+        j += 1u64
+    }
+    true
+}
+
+pub fn assert_backup_file_name(file_name: str) -> str fails { BackupError } {
+    let base = std.path.file_name(file_name) catch { NotFound => fail BackupError { message: "Nome de backup inválido." } }
+    if base != file_name || !is_backup_name(base) {
+        fail BackupError { message: "Nome de backup inválido." }
+    }
+    base
+}
+
+priv fn mtime_ms(stat: std.sys.Stat) -> i64 {
+    stat.modified.ns / 1000000i64
+}
+
+pub fn list_backup_files(dir: str) -> Vec<BackupInfo> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let infos = Vec.new<BackupInfo>()
+    if !std.sys.Fs.exists(dir)? { return infos }
+    let entries = std.sys.Fs.list(dir)?
+    for entry in entries {
+        if !(entry.kind is .File) { continue }
+        if !is_backup_name(entry.name) { continue }
+        let file_path = std.path.join(dir, entry.name)
+        let info = std.sys.Fs.stat(file_path)?
+        infos.push(BackupInfo {
+            file_name: entry.name.clone(),
+            file_path: file_path,
+            size: info.len,
+            mtime_ms: mtime_ms(info),
+        })
+    }
+    infos.sort_by { a, b =>
+        if a.mtime_ms > b.mtime_ms { .Less } else if a.mtime_ms < b.mtime_ms { .Greater } else if a.file_name > b.file_name { .Less } else if a.file_name < b.file_name { .Greater } else { .Equal }
+    }
+    infos
+}
+
+pub fn prune_backups(dir: str, keep: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let infos = list_backup_files(dir)?
+    let pruned = Vec.new<str>()
+    let i = keep
+    while i < infos.len() {
+        std.sys.Fs.remove(infos[i].file_path)?
+        pruned.push(infos[i].file_name.clone())
+        i += 1u64
+    }
+    pruned
+}
+
+priv fn ensure_parent(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.path.parent_view(path) is .Some(dir) {
+        std.sys.Fs.make_dir_all(dir.to_owned())?
+    }
+}
+
+priv fn write_bytes(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ensure_parent(path)?
+    std.sys.Fs.write(path, bytes)?
+}
+
+pub fn copy_sqlite_file(source: str, dest: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ensure_parent(dest)?
+    let _ = std.sys.Fs.copy_file(source, dest)?
+}
+
+pub fn checkpoint_sqlite() needs { sql.sqlite.Sqlite } fails { sql.Error } {
+    let _ = sql.sqlite.Sqlite.wal_checkpoint_mode(.Truncate)?
+}
+
+pub fn backup_database(db_path: str, backups_dir: str, keep: u64, file_name: str, checkpoint: bool) -> BackupResult needs { std.sys.Fs, sql.Db, sql.sqlite.Sqlite } fails { std.sys.IoError, sql.Error } {
+    if !std.sys.Fs.exists(db_path)? {
+        return BackupResult { skipped: true, file_name: .None, file_path: .None, pruned: [] }
+    }
+    if checkpoint {
+        let _: Option<()> = try checkpoint_sqlite()
+    }
+    let file_path = std.path.join(backups_dir, file_name)
+    copy_sqlite_file(db_path, file_path)?
+    let pruned = prune_backups(backups_dir, keep)?
+    BackupResult { skipped: false, file_name: .Some(file_name.clone()), file_path: .Some(file_path), pruned: pruned }
+}
+
+pub fn backup_database_copy(db_path: str, backups_dir: str, keep: u64, file_name: str) -> BackupResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(db_path)? {
+        return BackupResult { skipped: true, file_name: .None, file_path: .None, pruned: [] }
+    }
+    let file_path = std.path.join(backups_dir, file_name)
+    copy_sqlite_file(db_path, file_path)?
+    let pruned = prune_backups(backups_dir, keep)?
+    BackupResult { skipped: false, file_name: .Some(file_name.clone()), file_path: .Some(file_path), pruned: pruned }
+}
+
+pub fn backup_database_export(backups_dir: str, keep: u64, file_name: str) -> BackupResult needs { std.sys.Fs, sql.sqlite.Sqlite } fails { std.sys.IoError, sql.Error } {
+    checkpoint_sqlite()?
+    let bytes = sql.sqlite.Sqlite.export_bytes()?
+    let file_path = std.path.join(backups_dir, file_name)
+    write_bytes(file_path, bytes)?
+    let pruned = prune_backups(backups_dir, keep)?
+    BackupResult { skipped: false, file_name: .Some(file_name.clone()), file_path: .Some(file_path), pruned: pruned }
+}
+
+pub fn remove_sqlite_sidecars(db_path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let wal = "$db_path-wal"
+    let shm = "$db_path-shm"
+    if std.sys.Fs.exists(wal)? { std.sys.Fs.remove(wal)? }
+    if std.sys.Fs.exists(shm)? { std.sys.Fs.remove(shm)? }
+}
+
+pub fn restore_from_backup_file(file_name: str, db_path: str, backups_dir: str) -> str needs { std.sys.Fs } fails { BackupError, std.sys.IoError } {
+    let base = assert_backup_file_name(file_name)?
+    let source = std.path.join(backups_dir, base)
+    if !std.sys.Fs.exists(source)? { fail BackupError { message: "Backup não encontrado." } }
+    let stamp = backup_file_name_restore_guard()
+    let _ = backup_database_copy(db_path, backups_dir, archive.core.BACKUP_KEEP_DEFAULT, stamp)?
+    copy_sqlite_file(source, db_path)?
+    remove_sqlite_sidecars(db_path)?
+    base
+}
+
+priv fn backup_file_name_restore_guard() -> str {
+    "nmsarchive-19700101-000000.db"
+}
+
+pub fn restore_from_bytes(bytes: Vec<u8>, db_path: str, backups_dir: str, stamp: str) -> u64 needs { std.sys.Fs } fails { BackupError, std.sys.IoError } {
+    if bytes.len() < 16u64 { fail BackupError { message: "Arquivo pequeno demais para ser um backup." } }
+    let header = archive.core.latin1_to_utf8(bytes.view_of()[0u64..16u64])
+    if !header.starts_with("SQLite format 3") {
+        fail BackupError { message: "O arquivo não parece um backup do arquivo pessoal." }
+    }
+    let _ = backup_database_copy(db_path, backups_dir, archive.core.BACKUP_KEEP_DEFAULT, stamp)?
+    write_bytes(db_path, bytes)?
+    remove_sqlite_sidecars(db_path)?
+    bytes.len()
+}
+
+test "nomeia o arquivo com YYYYMMDD-HHmmss" {
+    assert backup_file_name(2026i64, 9u64, 14u64, 21u64, 45u64, 3u64) == "nmsarchive-20260914-214503.db"
+}
+
+test "rejeita path traversal no nome do backup" {
+    assert (try assert_backup_file_name("../secret.db")) is .Err(_)
+    assert assert_backup_file_name("nmsarchive-20260914-214503.db")? == "nmsarchive-20260914-214503.db"
+}
+
+test "copia o .db, guarda 20 e apaga o resto" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-bak-")?
+        defer dir.close_quiet()
+        let db_path = dir.join("nmsarchive.db")?
+        let backups = dir.join("backups")?
+        std.sys.Fs.write(db_path, std.bytes.of_str("sqlite-fake"))?
+        std.sys.Fs.make_dir_all(backups)?
+        let i = 0u64
+        while i < 22u64 {
+            let name = backup_file_name(2026i64, 1u64, 1u64, 0u64, 0u64, i)
+            let _ = backup_database_copy(db_path, backups, 20u64, name)?
+            i += 1u64
+        }
+        let listed = list_backup_files(backups)?
+        assert listed.len() == 20u64
+        assert listed[0u64].file_name == "nmsarchive-20260101-000021.db"
+        assert !std.sys.Fs.exists(std.path.join(backups, "nmsarchive-20260101-000000.db"))?
+    }
+}
+
+test "pruneBackups não apaga se está dentro do limite" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-bak-")?
+        defer dir.close_quiet()
+        let pruned = prune_backups(dir.path(), 20u64)?
+        assert pruned.len() == 0u64
+    }
+}

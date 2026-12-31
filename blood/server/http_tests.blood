@@ -1,0 +1,78 @@
+namespace archive.server
+
+priv fn response_text(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        .Bytes(bytes) => std.text.from_utf8(bytes) ?? "",
+        .Empty | .SizedEmpty(_) => "",
+    }
+}
+
+test "redirects de deepspace e spacestation, também em archive" {
+        provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
+        let a = http.call(.Get, "/deepspace")
+        assert a.status == 307u16
+        assert a.header("Location") == .Some("/base")
+        let b = http.call(.Get, "/spacestation")
+        assert b.status == 307u16
+        assert b.header("Location") == .Some("/base")
+        let c = http.call(.Get, "/archive/deepspace")
+        assert c.status == 307u16
+        assert c.header("Location") == .Some("/archive/base")
+        let d = http.call(.Get, "/archive/spacestation")
+        assert d.status == 307u16
+        assert d.header("Location") == .Some("/archive/base")
+    }
+}
+
+test "limites de corpo: 1 MiB padrão, 64 MB no save e 80 MB na restauração" {
+    assert body_limit_for("/api/rpc/items.list") == 1048576u64
+    assert body_limit_for("/api/game-folder/file") == 67108864u64
+    assert body_limit_for("/api/rpc/settings.restoreUpload") == 83886080u64
+    assert http.Config {}.max_body == 1048576u64
+}
+
+test "saúde responde 200 com o banco migrado" {
+        provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
+        let dir = std.test.TempDir.with_prefix("nms-http-")?
+        defer dir.close_quiet()
+        let db = dir.join("nmsarchive.db")?
+        provide { sql.sqlite.Open(db, .{}) } {
+            migrate_archive()?
+        }
+        std.sys.Fs.make_dir_all(data_dir()?)?
+        std.sys.write_text(std.path.join(data_dir()?, ".blood-db-path"), db)?
+        defer { let _: Option<()> = try std.sys.Fs.remove(std.path.join(data_dir() catch { std.sys.IoError { .. } => "data" }, ".blood-db-path")) }
+        let res = http.call(.Get, "/api/health")
+        assert res.status == 200u16
+        let body = response_text(res)
+        assert body.contains("nmsarchive")
+    }
+}
+
+test "rpc health e items.list no banco temporário" {
+        provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
+        let dir = std.test.TempDir.with_prefix("nms-http-rpc-")?
+        defer dir.close_quiet()
+        let db = dir.join("nmsarchive.db")?
+        provide { sql.sqlite.Open(db, .{}) } {
+            migrate_archive()?
+        }
+        std.sys.Fs.make_dir_all(data_dir()?)?
+        std.sys.write_text(std.path.join(data_dir()?, ".blood-db-path"), db)?
+        defer { let _: Option<()> = try std.sys.Fs.remove(std.path.join(data_dir() catch { std.sys.IoError { .. } => "data" }, ".blood-db-path")) }
+        let listed = http.call(.Post, "/api/rpc/items.list", "Content-Type: application/json", "{}")
+        assert listed.status == 200u16
+        let health = http.call(.Post, "/api/rpc/health", "Content-Type: application/json", "{}")
+        assert health.status == 200u16
+        assert response_text(health).contains("nmsarchive")
+    }
+}
+
+test "pasta do jogo recusa origem de outro computador" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
+        let res = http.call(.Get, "/api/game-folder", "Host: example.com")
+        assert res.status == 403u16
+        assert response_text(res).contains("Só neste computador.")
+    }
+}

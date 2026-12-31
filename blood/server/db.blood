@@ -1,0 +1,194 @@
+namespace archive.server
+
+pub const INIT_SQL: str = """
+CREATE TABLE "Save" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "fileName" TEXT NOT NULL,
+    "platform" TEXT NOT NULL,
+    "gameVersion" INTEGER,
+    "formatHint" TEXT,
+    "playerName" TEXT,
+    "saveName" TEXT,
+    "galaxy" INTEGER,
+    "playTimeSec" BIGINT,
+    "sha256" TEXT NOT NULL,
+    "slotHint" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+CREATE TABLE "ArchivedItem" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "category" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "seed" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "metadata" JSONB NOT NULL,
+    "screenshotPath" TEXT,
+    "coordinates" TEXT,
+    "galaxy" INTEGER,
+    "sourceSaveId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "ArchivedItem_sourceSaveId_fkey" FOREIGN KEY ("sourceSaveId") REFERENCES "Save" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+CREATE TABLE "Tag" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "slug" TEXT NOT NULL,
+    "label" TEXT NOT NULL
+);
+CREATE TABLE "ItemTag" (
+    "itemId" TEXT NOT NULL,
+    "tagId" TEXT NOT NULL,
+    PRIMARY KEY ("itemId", "tagId"),
+    CONSTRAINT "ItemTag_itemId_fkey" FOREIGN KEY ("itemId") REFERENCES "ArchivedItem" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ItemTag_tagId_fkey" FOREIGN KEY ("tagId") REFERENCES "Tag" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE "OperationLog" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "action" TEXT NOT NULL,
+    "category" TEXT,
+    "itemId" TEXT,
+    "saveId" TEXT,
+    "detail" JSONB,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "OperationLog_itemId_fkey" FOREIGN KEY ("itemId") REFERENCES "ArchivedItem" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "OperationLog_saveId_fkey" FOREIGN KEY ("saveId") REFERENCES "Save" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+CREATE TABLE "AppSetting" (
+    "key" TEXT NOT NULL PRIMARY KEY,
+    "value" JSONB NOT NULL
+);
+CREATE INDEX "Save_sha256_idx" ON "Save"("sha256");
+CREATE INDEX "ArchivedItem_category_idx" ON "ArchivedItem"("category");
+CREATE INDEX "ArchivedItem_seed_idx" ON "ArchivedItem"("seed");
+CREATE INDEX "ArchivedItem_galaxy_idx" ON "ArchivedItem"("galaxy");
+CREATE UNIQUE INDEX "Tag_slug_key" ON "Tag"("slug");
+CREATE INDEX "ItemTag_tagId_idx" ON "ItemTag"("tagId");
+CREATE INDEX "OperationLog_action_idx" ON "OperationLog"("action");
+CREATE INDEX "OperationLog_createdAt_idx" ON "OperationLog"("createdAt");
+"""
+
+pub const ITEM_TAG_POSITION_SQL: str = """
+ALTER TABLE "ItemTag" ADD COLUMN "position" INTEGER NOT NULL DEFAULT 0;
+"""
+
+@derive(sql.Row)
+struct TableName {
+    name: str
+}
+
+@derive(Copy, sql.Row)
+struct CountRow {
+    n: i64
+}
+
+pub fn archive_migrations() -> Vec<sql.Migration> {
+    let out = Vec.new<sql.Migration>()
+    out.push(sql.Migration { version: 1i64, name: "init", up: INIT_SQL })
+    out.push(sql.Migration { version: 2i64, name: "item_tag_position", up: ITEM_TAG_POSITION_SQL })
+    out
+}
+
+pub fn table_exists(name: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let row = sql.query_opt<TableName>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [sql.text(name)],
+    )?
+    row is .Some(_)
+}
+
+priv fn mark_existing_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            checksum TEXT NOT NULL
+        )
+    """)?
+    let migs = archive_migrations()
+    for mig in migs {
+        let existing = sql.query_opt<CountRow>(
+            "SELECT COUNT(*) AS n FROM schema_migrations WHERE version = ?",
+            [sql.int(mig.version)],
+        )?
+        if (existing ?? CountRow { n: 0i64 }).n == 0i64 {
+            sql.exec(
+                "INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)",
+                [sql.int(mig.version), sql.text(mig.name), sql.text(sql.Migration.checksum(mig.up))],
+            )?
+        }
+    }
+}
+
+/// Banco existente recebe só marca de versão. Banco novo roda o mesmo SQL do Prisma.
+pub fn migrate_archive() -> u64 needs { sql.Db } fails { sql.Error } {
+    if table_exists("ArchivedItem")? {
+        mark_existing_schema()?
+        return 0u64
+    }
+    sql.migrate(archive_migrations().view_of())?
+}
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1000000i64
+}
+
+pub fn new_id() -> str needs { std.sys.Random } fails { std.sys.IoError } {
+    let raw = std.sys.Random.bytes(16u64) catch { std.os.Errno { .. } => fail std.sys.IoError { kind: .Other { code: 1i32 }, path: "uuid" } }
+    let bytes = Vec.new<u8>()
+    let i = 0u64
+    while i < raw.len() {
+        let b = raw[i]
+        if i == 6u64 {
+            bytes.push((b & 0x0Fu8) | 0x40u8)
+        } else if i == 8u64 {
+            bytes.push((b & 0x3Fu8) | 0x80u8)
+        } else {
+            bytes.push(b)
+        }
+        i += 1u64
+    }
+    let hex = std.enc.hex_str(bytes.view_of())
+    let out = hex[0u64..8u64].clone()
+    out.push("-")
+    out.push(hex[8u64..12u64])
+    out.push("-")
+    out.push(hex[12u64..16u64])
+    out.push("-")
+    out.push(hex[16u64..20u64])
+    out.push("-")
+    out.push(hex[20u64..32u64])
+    out
+}
+
+pub fn opt_text(value: Option<str>) -> sql.Val {
+    match value {
+        .Some(v) => sql.text(v),
+        .None => sql.null(),
+    }
+}
+
+pub fn opt_int(value: Option<i64>) -> sql.Val {
+    match value {
+        .Some(v) => sql.int(v),
+        .None => sql.null(),
+    }
+}
+
+test "banco novo cria ArchivedItem e banco existente só marca versão" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        let applied = migrate_archive()?
+        assert applied == 2u64
+        assert table_exists("ArchivedItem")?
+        assert table_exists("ItemTag")?
+        let again = migrate_archive()?
+        assert again == 0u64
+        sql.exec_script("CREATE TABLE leftover (id INTEGER)")?
+    }
+}
+
+test "datas Prisma em milissegundos cabem em INTEGER" {
+    provide { std.sys.Clock.Live } {
+        assert now_ms() > 0i64
+    }
+}

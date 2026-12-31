@@ -1,0 +1,11 @@
+namespace archive.server
+
+pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
+    provide { http.Client.Host, tls.Unaudited, App.Archive } {
+        let port_raw = std.sys.Env.var("PORT") ?? "3000"
+        let port = std.num.parse_u64(port_raw) ?? 3000u64
+        std.sys.Stdio.eprintln("http://127.0.0.1:$port")
+        http.serve_with(port.to_u16(), http.ServeOptions { config: http.Config { max_body: DEFAULT_MAX_BODY } }, { _ => .Continue })?
+        0u8
+    }
+}

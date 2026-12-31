@@ -1,0 +1,104 @@
+namespace archive.server
+
+test "mantém a pasta salva, escolhe a mais recente e respeita a remoção" {
+    assert choose_remembered_folder(false, .Some("/jogo/st_1"), .Some("/jogo/st_2")) == .Some("/jogo/st_1")
+    assert choose_remembered_folder(false, .None, .Some("/jogo/st_2")) == .Some("/jogo/st_2")
+    assert choose_remembered_folder(true, .None, .Some("/jogo/st_2")) is .None
+}
+
+test "abre o seletor na pasta inicial e trata cancelar" {
+    let args = zenity_directory_args("/home/ada")
+    assert args.contains("--filename=/home/ada/")
+    assert zenity_directory_args("/home/ada/").contains("--directory")
+    assert zenity_directory_result(.Some(0u8), "/home/ada/st_1\n")? == .Some("/home/ada/st_1")
+    assert zenity_directory_result(.Some(1u8), "")? is .None
+    assert (try zenity_directory_result(.Some(255u8), "")) is .Err(_)
+}
+
+test "lê Documentos do user-dirs e cai em ~/Documents" {
+    assert documents_directory("/home/ada", .Some("XDG_DOCUMENTS_DIR=\"$$HOME/Docs\"\n")) == "/home/ada/Docs"
+    assert documents_directory("/home/ada", .None) == "/home/ada/Documents"
+}
+
+test "aceita save.hg e recusa saída da pasta" {
+    provide { std.sys.SystemFs } {
+        assert save_file_path("/jogo/st_1", "save4.hg")? == "/jogo/st_1/save4.hg"
+        assert (try save_file_path("/jogo/st_1", "../save4.hg")) is .Err(_)
+        assert (try save_file_path("/jogo/st_1", "mf_save4.hg")) is .Err(_)
+        assert is_inside("/home/ada", "/home/ada/Docs")
+        assert !is_inside("/home/ada", "/etc/passwd")
+    }
+}
+
+test "aceita localhost e recusa outra origem" {
+    assert is_local_request(.None, .None, "http://localhost:3000/api/game-folder")
+    assert is_local_request(.Some("127.0.0.1:3000"), .Some("http://127.0.0.1:3000"), "http://127.0.0.1:3000/api/game-folder")
+    assert !is_local_request(.Some("localhost:3000"), .Some("https://example.com"), "http://localhost:3000/api/game-folder")
+}
+
+test "encontra a conta Steam com save.hg e ignora cache e mf_save" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-game-folder-")?
+        defer dir.close_quiet()
+        let home = dir.path()
+        let root = dir.join("NMS")?
+        let account = std.path.join(root, "st_76561198056936612")
+        std.sys.Fs.make_dir_all(std.path.join(account, "cache"))?
+        std.sys.write_text(std.path.join(account, "save4.hg"), "auto")?
+        std.sys.write_text(std.path.join(account, "mf_save4.hg"), "meta")?
+        std.sys.write_text(std.path.join(account, "cache/save.hg"), "nope")?
+        std.sys.write_text(std.path.join(root, "accountdata.hg"), "account")?
+        let folders = discover_at([root], home)
+        assert folders.len() == 1u64
+        assert folders[0u64].name == "st_76561198056936612"
+        assert folders[0u64].storage == "Steam"
+    }
+}
+
+test "copia o arquivo atual para o backup e grava por cima do mesmo nome" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-game-folder-")?
+        defer dir.close_quiet()
+        let home = dir.path()
+        let save_dir = std.path.join(home, "st_1")
+        let backup_dir = std.path.join(home, "Documents/NMS Archive")
+        std.sys.Fs.make_dir_all(save_dir)?
+        let target = std.path.join(save_dir, "save4.hg")
+        std.sys.write_text(target, "original")?
+        let stamp = (std.sys.Fs.stat(target)?.modified.ns + 500000i64) / 1000000i64
+        let written = write_save_in_place(save_dir, backup_dir, "save4.hg", [1u8, 2u8, 3u8], 2026u64, 9u64, 30u64, 15u64, 26u64, 7u64, 0u64, .Some(stamp))?
+        assert written.backup_name == "save4-2026-09-30-15-26-07.hg"
+        assert std.sys.Fs.read_text(std.path.join(backup_dir, written.backup_name))? == "original"
+        assert std.sys.Fs.read(target)? == [1u8, 2u8, 3u8]
+    }
+}
+
+test "aceita a data do arquivo com 1 ms de diferença" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-game-folder-")?
+        defer dir.close_quiet()
+        let home = dir.path()
+        let save_dir = std.path.join(home, "st_1")
+        std.sys.Fs.make_dir_all(save_dir)?
+        let target = std.path.join(save_dir, "save.hg")
+        std.sys.write_text(target, "original")?
+        let mtime = (std.sys.Fs.stat(target)?.modified.ns + 500000i64) / 1000000i64
+        let _ = write_save_in_place(save_dir, std.path.join(home, "backups"), "save.hg", [4u8], 2026u64, 1u64, 2u64, 3u64, 4u64, 5u64, 0u64, .Some(mtime - 1i64))?
+        assert std.sys.Fs.read(target)? == [4u8]
+    }
+}
+
+test "recusa gravar se o arquivo mudou" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.test.TempDir.with_prefix("nms-game-folder-")?
+        defer dir.close_quiet()
+        let home = dir.path()
+        let save_dir = std.path.join(home, "st_1")
+        std.sys.Fs.make_dir_all(save_dir)?
+        let target = std.path.join(save_dir, "save.hg")
+        std.sys.write_text(target, "original")?
+        let status = try { write_save_in_place(save_dir, std.path.join(home, "backups"), "save.hg", [9u8], 2026u64, 1u64, 1u64, 0u64, 0u64, 0u64, 0u64, .Some(1i64))?; 0u16 } catch { GameFolderError { status, .. } => status, std.sys.IoError { .. } => 0u16 }
+        assert status == 409u16
+        assert std.sys.Fs.read_text(target)? == "original"
+    }
+}
