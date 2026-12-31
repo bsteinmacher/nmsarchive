@@ -1,0 +1,81 @@
+namespace archive.ui
+
+pub fn draw_screenshot_field<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    path: Option<str>,
+    editable: bool,
+    disabled: bool,
+    pending: bool,
+    error: str,
+    on_remove: M,
+    on_pick: M,
+) {
+    let preview = archive.core.screenshot_public_url(path)
+    if !editable {
+        if preview is .Some(src) {
+            v.div(class: "overflow-hidden rounded-lg") { v =>
+                v.el("img", class: "aspect-video w-full object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]") { v =>
+                    v.attr("src", src.clone())
+                    v.attr("alt", message("archive.screenshotAlt"))
+                }
+            }
+        }
+        return
+    }
+    v.div(class: "grid gap-2") { v =>
+        draw_label(mut v, "") { v =>
+            v.attr("for", "screenshot-file")
+            v.text(message("archive.screenshot"))
+        }
+        if preview is .Some(src) {
+            v.div(class: "relative overflow-hidden rounded-lg") { v =>
+                v.el("img", class: "aspect-video w-full object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]") { v =>
+                    v.attr("src", src.clone())
+                    v.attr("alt", message("archive.screenshotAlt"))
+                }
+                draw_button(mut v, "remove-photo", .Secondary, .Sm, "absolute top-2 right-2", disabled || pending, on_remove) { v =>
+                    icon_x(mut v)
+                    v.text(message("archive.removePhoto"))
+                }
+            }
+        }
+        v.el("input", key: SCREENSHOT_INPUT_KEY, class: "min-h-11 w-full cursor-pointer rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm file:me-3 file:inline-flex file:h-7 file:rounded-md file:border-0 file:bg-muted file:px-2 file:text-sm file:font-medium", disabled: disabled || pending) { v =>
+            v.attr("id", "screenshot-file")
+            v.attr("type", "file")
+            v.attr("accept", "image/webp,image/jpeg,image/png,image/jpg")
+            v.attr("data-nms-screenshot", "true")
+            if !error.is_empty() {
+                v.attr("aria-describedby", "screenshot-error")
+                v.attr("aria-invalid", "true")
+            }
+            v.on(web.CHANGE) { _ev => .Some(on_pick.clone()) }
+        }
+        if pending {
+            v.p(class: "text-xs text-muted-foreground") { v => v.text(message("archive.convertingWebp")) }
+        }
+        if !error.is_empty() {
+            v.p(class: "text-sm text-destructive") { v =>
+                v.attr("id", "screenshot-error")
+                v.text(error.clone())
+            }
+        }
+    }
+}
+
+test "campo de foto em edicao mostra o input e remover" {
+    let html = web.render_html { v =>
+        draw_screenshot_field(mut v, .Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp"), true, false, false, "", (), ())
+    }
+    assert html.contains("Foto")
+    assert html.contains("Remover foto")
+    assert html.contains("type=\"file\"")
+    assert html.contains("/api/screenshots/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+}
+
+test "campo de foto so leitura esconde o input" {
+    let html = web.render_html { v =>
+        draw_screenshot_field(mut v, .Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp"), false, false, false, "", (), ())
+    }
+    assert html.contains("Foto do item")
+    assert !html.contains("type=\"file\"")
+}

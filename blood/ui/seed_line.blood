@@ -1,0 +1,22 @@
+namespace archive.ui
+
+pub fn draw_seed_line<M: std.Storable + std.Clone>(mut v: web.View<M>, seed: str, copy: M) {
+    if seed.is_empty() || seed == "0x0" { return }
+    v.div(class: "flex items-center gap-1 text-xs text-muted-foreground") { v =>
+        v.span { v => v.text(message("archive.seedLabel")) }
+        v.el("code", class: "font-mono break-all") { v => v.text(seed) }
+        draw_button(mut v, "copy-seed", .Ghost, .IconXs, "", false, copy) { v =>
+            icon_copy(mut v)
+            v.span(class: "sr-only") { v => v.text(message("archive.copySeed")) }
+        }
+    }
+}
+
+test "seed line some em 0x0 e mostra o hex" {
+    let hidden = web.render_html { v => draw_seed_line(mut v, "0x0", ()) }
+    assert !hidden.contains("Seed")
+    let html = web.render_html { v => draw_seed_line(mut v, "0xabc", ()) }
+    assert html.contains("Seed")
+    assert html.contains("0xabc")
+    assert html.contains("Copiar seed")
+}

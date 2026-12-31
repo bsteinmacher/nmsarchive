@@ -1,0 +1,26 @@
+namespace archive.ui
+
+pub fn draw_archive_item_actions<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item_id: str,
+    menu: DropdownMenu,
+    menu_send: (move DropdownMenu.Event) -> M,
+    on_details: M,
+) {
+    v.div(class: "flex flex-wrap justify-end gap-2") { v =>
+        draw_button(mut v, "details-$item_id", .Ghost, .Sm, "", false, on_details) { v =>
+            v.text(message("common.details"))
+        }
+        let _ = draw_export_menu(menu, mut v, "export-$item_id", menu_send, "archive", false)
+    }
+}
+
+test "acoes do card mostram detalhes e o menu" {
+    let html = web.render_html { v =>
+        let d = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+        draw_archive_item_actions(mut v, "abc", d, { move _ev => () }, ())
+    }
+    assert html.contains("Ver detalhes")
+    assert html.contains("Ações")
+    assert html.contains("Baixar .nmsitem")
+}

@@ -1,0 +1,44 @@
+namespace archive.ui
+
+priv fn draw_view_button<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    pressed: bool,
+    msg: M,
+    body: (mut web.View<M>) -> (),
+) {
+    let variant: ButtonVariant = if pressed { .Secondary } else { .Ghost }
+    let class = button_class(variant, .Sm, "")
+    v.el("button", key: key, class: class) { v =>
+        v.attr("type", "button")
+        v.attr("data-slot", "button")
+        if pressed { v.attr("aria-pressed", "true") } else { v.attr("aria-pressed", "false") }
+        v.on_click(msg.clone())
+        body(mut v)
+    }
+}
+
+pub fn draw_list_view_toggle<M: std.Storable + std.Clone>(mut v: web.View<M>, value: str, on_grid: M, on_table: M) {
+    v.div(class: "flex gap-1 rounded-lg bg-muted/40 p-1") { v =>
+        v.attr("role", "group")
+        v.attr("aria-label", message("common.listAs"))
+        draw_view_button(mut v, "view-grid", value == "grid", on_grid) { v =>
+            icon_layout_grid(mut v)
+            v.text(message("common.grid"))
+        }
+        draw_view_button(mut v, "view-table", value == "table", on_table) { v =>
+            icon_list(mut v)
+            v.text(message("common.table"))
+        }
+    }
+}
+
+test "toggle de vista marca grade ou tabela" {
+    let html = web.render_html { v =>
+        draw_list_view_toggle(mut v, "table", (), ())
+    }
+    assert html.contains("Como listar")
+    assert html.contains("Grade")
+    assert html.contains("Tabela")
+    assert html.contains("aria-pressed=\"true\"")
+}

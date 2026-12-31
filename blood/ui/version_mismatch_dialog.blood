@@ -1,0 +1,43 @@
+namespace archive.ui
+
+pub fn draw_version_mismatch_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    on_cancel: M,
+    on_confirm: M,
+) {
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "version-mismatch",
+        send,
+        message("archive.versionTitle"),
+        message("archive.versionBody"),
+        "sm:max-w-md",
+        true,
+        "Fechar",
+        on_cancel.clone(),
+        { _v => () },
+        { _v => () },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "version-cancel", .Outline, .Default, "", false, on_cancel.clone()) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "version-apply", .Default, .Default, "", false, on_confirm.clone()) { v =>
+                    v.text(message("archive.applyAnyway"))
+                }
+            }
+        },
+    )
+}
+
+test "dialogo de versao diferente pede confirmacao" {
+    let html = web.render_html { v =>
+        draw_version_mismatch_dialog(web.ui.Dialog.new(), mut v, { move _ev => () }, (), ())
+    }
+    assert html.contains("Versões diferentes")
+    assert html.contains("Aplicar mesmo assim")
+    assert html.contains("Cancelar")
+}

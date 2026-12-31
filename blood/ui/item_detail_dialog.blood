@@ -1,0 +1,265 @@
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ItemDetailDraft {
+    pub description: str = ""
+    pub notes: str = ""
+    pub tags: Vec<str> = []
+    pub screenshot_path: Option<str> = .None
+    pub rank_atk: str = ""
+    pub rank_agi: str = ""
+    pub rank_hp: str = ""
+    pub tool_type: str = ""
+}
+
+pub fn draft_from_detail(detail: ArchiveDetail) -> ItemDetailDraft {
+    let rank = archive.core.companion_rank_from_metadata(detail.item.class_name, extra_map(detail.item.extra))
+    let tool = if detail.item.category == "multitool" {
+        archive.core.archive_multitool_type(detail.item.ship_type)
+    } else {
+        detail.item.ship_type.clone()
+    }
+    ItemDetailDraft {
+        description: detail.item.description.clone(),
+        notes: detail.item.notes.clone(),
+        tags: tag_labels(detail.item),
+        screenshot_path: detail.item.screenshot_path.clone(),
+        rank_atk: rank.atk,
+        rank_agi: rank.agi,
+        rank_hp: rank.hp,
+        tool_type: tool,
+    }
+}
+
+pub fn draft_rank(draft: ItemDetailDraft) -> archive.core.CompanionRank {
+    archive.core.CompanionRank { atk: draft.rank_atk.clone(), agi: draft.rank_agi.clone(), hp: draft.rank_hp.clone() }
+}
+
+pub fn view_tags_for_detail(detail: ArchiveDetail) -> Vec<str> {
+    let tags = tag_labels(detail.item)
+    if detail.item.category == "squadron" {
+        let race = extra_lookup(detail.item.extra, "race")
+        if !race.is_empty() { tags.push(race) }
+        let unlocked = extra_lookup(detail.item.extra, "unlocked")
+        if unlocked == "false" { tags.push(message("archive.locked")) }
+        if unlocked == "true" { tags.push(message("archive.unlocked")) }
+    }
+    tags
+}
+
+pub fn detail_to_nms_item(detail: ArchiveDetail, exported_at: str) -> Option<archive.core.NmsItemFile> {
+    let payload = std.json.Value.parse(detail.payload_json) ?? archive.core.json_null()
+    let tags = tag_labels(detail.item)
+    let galaxy: Option<f64> = if detail.item.galaxy is .Some(g) { .Some(g.to_f64()) } else { .None }
+    let version = detail.item.game_version ?? 0.0
+    archive.core.archived_to_nms_item(
+        detail.item.category,
+        detail.item.ship_type,
+        extra_map(detail.item.extra),
+        detail.item.name,
+        detail.item.seed,
+        payload,
+        version,
+        detail.item.description,
+        galaxy,
+        tags,
+        exported_at,
+    )
+}
+
+pub fn draw_item_detail_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    close_msg: M,
+    loading: bool,
+    error: str,
+    detail: Option<ArchiveDetail>,
+    draft: ItemDetailDraft,
+    editing: bool,
+    pending: bool,
+    shot_pending: bool,
+    shot_error: str,
+    confirm_delete: bool,
+    delete_pending: bool,
+    save_ready: bool,
+    tag_state: TagInputState,
+    all_tags: Vec<ArchiveTag>,
+    on_copy_seed: M,
+    on_edit: M,
+    on_cancel_edit: M,
+    on_save: M,
+    on_delete: M,
+    on_cancel_delete: M,
+    on_confirm_delete: M,
+    on_export: M,
+    on_apply: M,
+    on_open_save: M,
+    on_title: (move str) -> M,
+    on_notes: (move str) -> M,
+    on_tags: (move TagInputEvent) -> M,
+    on_rank: (move CompanionRankEvent) -> M,
+    on_type: (move str) -> M,
+    on_remove_photo: M,
+    on_pick_photo: M,
+) {
+    let title = if detail is .Some(row) {
+        if editing {
+            fill_named(message("archive.editTitle"), "name", item_title(row.item))
+        } else {
+            item_title(row.item)
+        }
+    } else {
+        message("archive.archivedItem")
+    }
+    let footer_class = if editing { "" } else { "sm:justify-between" }
+    let _ = draw_dialog(
+        d,
+        mut v,
+        "item-detail",
+        send,
+        title,
+        "",
+        "sm:max-w-3xl",
+        true,
+        "Fechar",
+        close_msg,
+        { _v => () },
+        { v =>
+            if loading {
+                v.p(class: "text-sm text-muted-foreground") { v => v.text(message("common.loadingItem")) }
+            } else if !error.is_empty() {
+                v.p(class: "text-sm text-destructive") { v => v.text(error.clone()) }
+            } else if detail is .Some(row) {
+                v.el("form", class: "grid gap-4") { v =>
+                    v.attr("novalidate", "true")
+                    draw_screenshot_field(mut v, draft.screenshot_path.clone(), editing, pending, shot_pending, shot_error.clone(), on_remove_photo.clone(), on_pick_photo.clone())
+                    if editing {
+                        v.div(class: "grid gap-2") { v =>
+                            draw_label(mut v, "") { v =>
+                                v.attr("for", "item-title")
+                                v.text(message("common.title"))
+                            }
+                            draw_input(mut v, "item-title", draft.description.clone(), "", "", pending, on_title)
+                        }
+                        v.div(class: "grid gap-2") { v =>
+                            draw_label(mut v, "") { v =>
+                                v.attr("for", "item-notes")
+                                v.text(message("common.description"))
+                            }
+                            draw_textarea(mut v, "item-notes", draft.notes.clone(), "", "", pending, on_notes)
+                        }
+                        if row.item.category == "multitool" {
+                            draw_multitool_type_field(mut v, "item-type", draft.tool_type.clone(), pending, on_type)
+                        }
+                        v.div(class: "grid gap-2") { v =>
+                            draw_label(mut v, "") { v =>
+                                v.attr("for", "item-tags")
+                                v.text(message("common.tags"))
+                            }
+                            draw_tag_input(tag_state, mut v, "item-tags", "item-tags", draft.tags.clone(), all_tags.clone(), message("archive.tagPlaceholder"), pending, on_tags)
+                        }
+                        if row.item.category == "companion" {
+                            draw_companion_rank_field(mut v, "item-rank", draft_rank(draft.clone()), pending, on_rank)
+                        }
+                    } else {
+                        if !row.item.notes.trim().is_empty() {
+                            v.p(class: "text-sm whitespace-pre-wrap") { v => v.text(row.item.notes.clone()) }
+                        }
+                        draw_item_tags(mut v, view_tags_for_detail(row.clone()))
+                        let rank = draft_rank(draft.clone())
+                        if row.item.category == "companion" && !rank.atk.is_empty() && !rank.agi.is_empty() && !rank.hp.is_empty() {
+                            let line = fill_named(fill_named(fill_named(message("archive.companionRankLine"), "atk", rank.atk), "agi", rank.agi), "hp", rank.hp)
+                            v.p(class: "text-sm text-muted-foreground") { v => v.text(line.clone()) }
+                        }
+                        draw_seed_line(mut v, row.item.seed.clone(), on_copy_seed.clone())
+                    }
+                }
+            }
+        },
+        { v =>
+            draw_dialog_footer(mut v, footer_class) { v =>
+                if editing {
+                    v.div(class: "flex flex-wrap justify-end gap-2") { v =>
+                        draw_button(mut v, "cancel-edit", .Outline, .Default, "", pending, on_cancel_edit.clone()) { v =>
+                            v.text(message("common.cancel"))
+                        }
+                        draw_button(mut v, "save-edit", .Default, .Default, "", pending || detail.is_none(), on_save.clone()) { v =>
+                            if pending { v.text(message("common.saving")) } else { v.text(message("common.saveEdits")) }
+                        }
+                    }
+                } else {
+                    draw_button(mut v, "delete-item", .Ghost, .Default, "", detail.is_none(), on_delete.clone()) { v =>
+                        v.text(message("common.delete"))
+                    }
+                    v.div(class: "flex flex-wrap justify-end gap-2") { v =>
+                        draw_button(mut v, "edit-item", .Outline, .Default, "", detail.is_none(), on_edit.clone()) { v =>
+                            v.text(message("common.edit"))
+                        }
+                        draw_button(mut v, "export-item", .Outline, .Default, "", detail.is_none(), on_export.clone()) { v =>
+                            v.text(message("common.exportNmsitem"))
+                        }
+                        if save_ready {
+                            draw_button(mut v, "apply-item", .Default, .Default, "", detail.is_none(), on_apply.clone()) { v =>
+                                v.text(message("common.applyToSave"))
+                            }
+                        } else {
+                            draw_button(mut v, "open-save", .Default, .Default, "", detail.is_none(), on_open_save.clone()) { v =>
+                                v.text(message("archive.openSave"))
+                            }
+                        }
+                    }
+                }
+            }
+            let delete_title = if detail is .Some(row) {
+                fill_named(message("common.excludeNamed"), "name", row.item.name)
+            } else {
+                message("common.excludeItem")
+            }
+            draw_confirm_delete_dialog(mut v, confirm_delete && detail.is_some(), delete_title, message("archive.deleteArchiveBody"), message("common.excludeItemConfirm"), delete_pending, on_cancel_delete.clone(), on_confirm_delete.clone())
+        },
+    )
+}
+
+test "detalhe fechado ainda desenha o dialog" {
+    let html = web.render_html { v =>
+        draw_item_detail_dialog(
+            web.ui.Dialog.new(),
+            mut v,
+            { move _ev => () },
+            (),
+            false,
+            "",
+            .None,
+            ItemDetailDraft {},
+            false,
+            false,
+            false,
+            "",
+            false,
+            false,
+            false,
+            TagInputState {},
+            [],
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            { move _s => () },
+            { move _s => () },
+            { move _ev => () },
+            { move _ev => () },
+            { move _s => () },
+            (),
+            (),
+        )
+    }
+    assert html.contains("Item arquivado")
+    assert html.contains("Abrir um save")
+}

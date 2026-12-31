@@ -1,0 +1,100 @@
+namespace archive.ui
+
+pub fn split_freighter_archive(items: Vec<ArchiveItem>) -> (Vec<ArchiveItem>, Vec<ArchiveItem>) {
+    let current = Vec.new<ArchiveItem>()
+    let interior = Vec.new<ArchiveItem>()
+    for item in items {
+        if item.category == "freighter" { current.push(item.clone()) }
+        if archive.core.is_archived_freighter_base(item.category, item.ship_type, extra_map(item.extra)) {
+            interior.push(item.clone())
+        }
+    }
+    (current, interior)
+}
+
+priv fn draw_archive_section<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    id: str,
+    title: str,
+    category: str,
+    items: Vec<ArchiveItem>,
+    view: str,
+    empty: str,
+    session: SaveSession,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    v.el("section", class: "grid min-w-0 scroll-mt-6 gap-3") { v =>
+        if !id.is_empty() { v.attr("id", id) }
+        v.div(class: "grid gap-1") { v =>
+            v.h2(class: "font-heading text-base leading-snug font-medium") { v => v.text(title) }
+        }
+        if items.len() == 0u64 {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(empty) }
+        } else if view == "table" {
+            draw_item_table(mut v, items, .Some(category.clone()), session, menus, on_select, menu_send)
+        } else {
+            draw_item_grid(mut v, items, session, menus, on_select, menu_send)
+        }
+    }
+}
+
+pub fn draw_grouped_archive_sections<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    group: str,
+    view: str,
+    session: SaveSession,
+    menus: Vec<(str, DropdownMenu)>,
+    freighters: Vec<ArchiveItem>,
+    planet_bases: Vec<ArchiveItem>,
+    deepspace: Vec<ArchiveItem>,
+    stations: Vec<ArchiveItem>,
+    on_select: (move str) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    if group == "freighter" {
+        let split = split_freighter_archive(freighters)
+        v.div(class: "grid min-w-0 gap-8") { v =>
+            draw_archive_section(mut v, "", message("archive.freighterTitle"), "freighter", split.0, view, message("archive.freighterEmpty"), session, menus.clone(), on_select, menu_send)
+            draw_archive_section(mut v, "freighter-base", message("archive.freighterBaseTitle"), "base", split.1, view, message("archive.freighterBaseEmpty"), session, menus, on_select, menu_send)
+        }
+        return
+    }
+    v.div(class: "grid min-w-0 gap-8") { v =>
+        draw_archive_section(mut v, "", message("archive.planetBasesTitle"), "base", planet_bases, view, message("archive.planetBasesEmpty"), session, menus.clone(), on_select, menu_send)
+        draw_archive_section(mut v, "deepspace", message("archive.deepSpaceTitle"), "deepspace", deepspace, view, message("archive.deepSpaceEmpty"), session, menus.clone(), on_select, menu_send)
+        draw_archive_section(mut v, "spacestations", message("archive.stationsTitle"), "spacestation", stations, view, message("archive.stationsEmpty"), session, menus, on_select, menu_send)
+    }
+}
+
+test "cargueira separa interior da base" {
+    let ship = ArchiveItem { id: "1", category: "freighter", name: "Cargo" }
+    let interior = ArchiveItem { id: "2", category: "base", name: "Deck", ship_type: "Freighter" }
+    let split = split_freighter_archive([ship, interior])
+    assert split.0.len() == 1u64
+    assert split.1.len() == 1u64
+}
+
+test "secoes de bases mostram planetarias, deep space e estacoes" {
+    let html = web.render_html { v =>
+        draw_grouped_archive_sections(mut v, "base", "grid", SaveSession {}, [], [], [], [], [], { move _id => () }, { move _id, move _ev => () })
+    }
+    assert html.contains("Bases planetárias")
+    assert html.contains("Espaço profundo")
+    assert html.contains("Estações espaciais")
+    assert html.contains("id=\"deepspace\"")
+}
+
+test "secoes agrupadas desenham cards nas tres listas" {
+    let planet = ArchiveItem { id: "b1", category: "base", name: "Planeta", description: "Base no planeta" }
+    let deep = ArchiveItem { id: "d1", category: "deepspace", name: "Orbital", description: "Base orbital" }
+    let station = ArchiveItem { id: "s1", category: "spacestation", name: "Estacao", description: "Estacao" }
+    let html = web.render_html { v =>
+        draw_grouped_archive_sections(mut v, "base", "grid", SaveSession {}, [], [], [planet.clone()], [deep.clone()], [station.clone()], { move _id => () }, { move _id, move _ev => () })
+    }
+    assert html.contains("Base no planeta")
+    assert html.contains("Base orbital")
+    assert html.contains("Estacao")
+    assert html.contains("Ver detalhes")
+}

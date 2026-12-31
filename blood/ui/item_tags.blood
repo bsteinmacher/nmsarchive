@@ -1,0 +1,23 @@
+namespace archive.ui
+
+pub fn draw_item_tags<M: std.Storable>(mut v: web.View<M>, tags: Vec<str>) {
+    if tags.len() == 0u64 { return }
+    v.el("ul", class: "flex flex-wrap gap-1.5") { v =>
+        for i in 0..tags.len() {
+            let label = tags[i].clone()
+            let key = "tag-$i"
+            v.el("li", key: key.clone(), class: "rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary") { v =>
+                v.text(label.clone())
+            }
+        }
+    }
+}
+
+test "item tags some se a lista esta vazia" {
+    let empty = web.render_html { v => draw_item_tags(mut v, []) }
+    assert !empty.contains("rounded-full")
+    let html = web.render_html { v => draw_item_tags(mut v, ["S Class", "Ship"]) }
+    assert html.contains("S Class")
+    assert html.contains("Ship")
+    assert html.contains("bg-primary/10")
+}

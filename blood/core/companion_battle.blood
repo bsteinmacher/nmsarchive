@@ -145,3 +145,22 @@ pub fn companion_battle_from_archived(extra: Map<str, str>, payload: std.json.Va
 pub fn companion_species(rec: std.json.Value) -> str {
     display_id(json_get(rec, "CreatureID") ?? json_null())
 }
+
+pub fn companion_rank_extra(extra: Map<str, str>, rank: CompanionRank) -> Map<str, str> {
+    let next = extra.clone()
+    let _ = next.remove("classes")
+    let _ = next.remove("def")
+    let formatted = format_companion_rank(rank)
+    if formatted.is_empty() {
+        let _ = next.remove("rank")
+        let _ = next.remove("atk")
+        let _ = next.remove("agi")
+        let _ = next.remove("hp")
+        return next
+    }
+    next.insert("rank", formatted)
+    next.insert("atk", rank.atk.clone())
+    next.insert("agi", rank.agi.clone())
+    next.insert("hp", rank.hp.clone())
+    next
+}

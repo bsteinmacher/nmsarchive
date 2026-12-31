@@ -1,0 +1,43 @@
+namespace archive.ui
+
+pub const SELECT_CLASS: str = "h-8 w-full min-h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+
+pub fn draw_select<M: std.Storable>(
+    mut v: web.View<M>,
+    key: str,
+    id: str,
+    value: str,
+    disabled: bool,
+    described_by: str,
+    send: (move str) -> M,
+    body: (mut web.View<M>) -> (),
+) {
+    v.el("select", key: key, class: SELECT_CLASS, disabled: disabled) { v =>
+        if !id.is_empty() { v.attr("id", id) }
+        if !described_by.is_empty() { v.attr("aria-describedby", described_by) }
+        v.value(value)
+        v.on(web.CHANGE) { ev =>
+            .Some(send(ev.value.clone()))
+        }
+        body(mut v)
+    }
+}
+
+pub fn draw_option<M: std.Storable>(mut v: web.View<M>, value: str, label: str) {
+    v.el("option") { v =>
+        v.attr("value", value.clone())
+        v.text(label.clone())
+    }
+}
+
+test "select guarda o valor e as opcoes" {
+    let html = web.render_html { v =>
+        draw_select(mut v, "class", "archive-class", "S", false, "", { move _s => () }) { v =>
+            draw_option(mut v, "", "Qualquer")
+            draw_option(mut v, "S", "Classe S")
+        }
+    }
+    assert html.contains("<select")
+    assert html.contains("Qualquer")
+    assert html.contains("Classe S")
+}

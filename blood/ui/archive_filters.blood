@@ -1,0 +1,146 @@
+namespace archive.ui
+
+@derive(Eq, Show)
+pub enum ArchiveFilterEvent {
+    Query(str)
+    Class(str)
+    Type(str)
+    Tags(TagInputEvent)
+    Clear
+    Grid
+    Table
+}
+
+pub fn draw_archive_filters<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    id_prefix: str,
+    category: Option<str>,
+    state: ArchiveUrlUi,
+    options: ArchiveFilterOptionsUi,
+    tags: TagInputState,
+    all_tags: Vec<ArchiveTag>,
+    count: Option<u64>,
+    send: (move ArchiveFilterEvent) -> M,
+) {
+    let q_id = "$id_prefix-q"
+    let class_id = "$id_prefix-class"
+    let type_id = "$id_prefix-type"
+    let tags_id = "$id_prefix-tags"
+    let class_options = archive.core.class_filter_options(category)
+    let active = archive_has_filters(state)
+    v.div(class: "grid gap-6") { v =>
+        v.div(class: "grid gap-3") { v =>
+            v.div(class: "grid gap-1.5") { v =>
+                draw_label(mut v, "") { v =>
+                    v.attr("for", q_id.clone())
+                    v.text(message("common.search"))
+                }
+                v.el("input", key: "q", class: "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30") { v =>
+                    v.attr("id", q_id.clone())
+                    v.attr("type", "search")
+                    v.attr("placeholder", message("archive.searchPlaceholder"))
+                    v.attr("autocomplete", "off")
+                    v.attr("data-slot", "input")
+                    v.value(state.q ?? "")
+                    v.on(web.INPUT) { ev =>
+                        if ev.composing { .None } else { .Some(send(.Query(ev.value.clone()))) }
+                    }
+                }
+            }
+            v.div(class: "grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3") { v =>
+                v.div(class: "grid min-w-0 gap-1.5") { v =>
+                    draw_label(mut v, "") { v =>
+                        v.attr("for", class_id.clone())
+                        v.text(message("archive.columns.className"))
+                    }
+                    v.el("select", key: "class", class: SELECT_CLASS) { v =>
+                        v.attr("id", class_id.clone())
+                        v.value(state.class_name ?? "")
+                        v.on(web.CHANGE) { ev => .Some(send(.Class(ev.value.clone()))) }
+                        draw_option(mut v, "", message("common.any"))
+                        for i in 0..class_options.len() {
+                            let option = class_options[i].clone()
+                            let label = fill_named(message("common.classValue"), "value", option.0)
+                            draw_option(mut v, option.0.clone(), label.clone())
+                        }
+                    }
+                }
+                v.div(class: "grid min-w-0 gap-1.5") { v =>
+                    draw_label(mut v, "") { v =>
+                        v.attr("for", type_id.clone())
+                        v.text(message("archive.columns.itemType"))
+                    }
+                    v.el("select", key: "type", class: SELECT_CLASS) { v =>
+                        v.attr("id", type_id.clone())
+                        v.value(state.item_type ?? "")
+                        v.on(web.CHANGE) { ev => .Some(send(.Type(ev.value.clone()))) }
+                        draw_option(mut v, "", message("common.any"))
+                        for gi in 0..options.type_groups.len() {
+                            let group = options.type_groups[gi].clone()
+                            v.el("optgroup") { v =>
+                                v.attr("label", category_label(group.id.clone()))
+                                for ti in 0..group.types.len() {
+                                    let typ = group.types[ti].clone()
+                                    let shown = game_term_label(typ.clone())
+                                    draw_option(mut v, typ.clone(), shown.clone())
+                                }
+                            }
+                        }
+                        if state.item_type is .Some(current) {
+                            let known = type_known(options, current)
+                            if !known {
+                                let shown = game_term_label(current.clone())
+                                draw_option(mut v, current.clone(), shown.clone())
+                            }
+                        }
+                    }
+                }
+                v.div(class: "grid min-w-0 gap-1.5") { v =>
+                    draw_label(mut v, "") { v =>
+                        v.attr("for", tags_id.clone())
+                        v.text(message("common.tags"))
+                    }
+                    draw_tag_input(tags, mut v, "filter-tags", tags_id.clone(), state.tags.clone(), all_tags, message("archive.tagPlaceholder"), false, { move ev => send(.Tags(move ev)) })
+                }
+            }
+        }
+        v.div(class: "flex flex-wrap items-center justify-between gap-3") { v =>
+            v.div(class: "flex flex-wrap items-center gap-3") { v =>
+                v.p(class: "text-sm text-muted-foreground") { v =>
+                    v.attr("role", "status")
+                    if count is .Some(n) {
+                        v.text(result_count(n))
+                    } else {
+                        v.text(message("common.filtering"))
+                    }
+                }
+                if active {
+                    draw_button(mut v, "clear-filters", .Ghost, .Sm, "", false, send(.Clear)) { v =>
+                        v.text(message("common.clearFilters"))
+                    }
+                }
+            }
+            draw_list_view_toggle(mut v, state.view, send(.Grid), send(.Table))
+        }
+    }
+}
+
+priv fn type_known(options: ArchiveFilterOptionsUi, value: str) -> bool {
+    for group in options.type_groups {
+        for typ in group.types {
+            if typ == value { return true }
+        }
+    }
+    false
+}
+
+test "filtros do arquivo mostram busca, classe e vista" {
+    let html = web.render_html { v =>
+        draw_archive_filters(mut v, "f", .Some("ship"), ArchiveUrlUi {}, ArchiveFilterOptionsUi {}, TagInputState {}, [], .Some(2u64), { move _ev => () })
+    }
+    assert html.contains("Buscar")
+    assert html.contains("Título ou descrição")
+    assert html.contains("Classe")
+    assert html.contains("2 itens")
+    assert html.contains("Grade")
+}

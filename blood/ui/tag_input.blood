@@ -1,0 +1,238 @@
+/// Combobox de várias tags: chips, vírgula, ponto e vírgula e Backspace.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct TagInputState {
+    pub draft: str = ""
+    pub open: bool = false
+    pub active: u64 = 0u64
+}
+
+@derive(Eq, Show)
+pub enum TagInputEvent {
+    Draft(str)
+    Focus
+    Key(str)
+    Hover(u64)
+    Pick(str)
+    Remove(u64)
+    Close
+}
+
+pub fn normalize_tag_label(raw: str) -> Option<str> {
+    let label = raw.trim()
+    if label.is_empty() || label.len() > archive.core.TAG_LABEL_MAX { return .None }
+    .Some(label)
+}
+
+pub fn tag_already_selected(value: Vec<str>, label: str) -> bool {
+    let slug = archive.core.slugify_tag(label)
+    for item in value {
+        if archive.core.slugify_tag(item) == slug { return true }
+    }
+    false
+}
+
+pub fn tag_suggestions(all: Vec<ArchiveTag>, value: Vec<str>, draft: str) -> Vec<ArchiveTag> {
+    let needle = std.text.lower(draft.trim())
+    let slug_needle = if needle.is_empty() { "" } else { archive.core.slugify_tag(needle) }
+    let out = Vec.new<ArchiveTag>()
+    for tag in all {
+        if tag_already_selected(value, tag.label) { continue }
+        if !needle.is_empty() {
+            let slug_hit = tag.slug.contains(slug_needle)
+            let label_hit = std.text.lower(tag.label).contains(needle)
+            if !slug_hit && !label_hit { continue }
+        }
+        out.push(tag.clone())
+        if out.len() >= 8u64 { break }
+    }
+    out
+}
+
+pub fn TagInputState.step(mut s: TagInputState, move event: TagInputEvent, value: Vec<str>, suggestions: Vec<ArchiveTag>) -> Option<TagInputEvent> {
+    match move event {
+        .Draft(text) => {
+            s.draft = text
+            s.open = true
+            s.active = 0u64
+            .None
+        },
+        .Focus => {
+            s.open = true
+            .None
+        },
+        .Hover(i) => {
+            s.active = i
+            .None
+        },
+        .Close => {
+            s.open = false
+            .None
+        },
+        .Pick(label) => {
+            s.draft = ""
+            s.active = 0u64
+            s.open = false
+            .Some(.Pick(label))
+        },
+        .Remove(i) => .Some(.Remove(i)),
+        .Key(key) => {
+            if key == "ArrowDown" && suggestions.len() > 0u64 {
+                s.open = true
+                s.active = if s.active + 1u64 >= suggestions.len() { 0u64 } else { s.active + 1u64 }
+                return .None
+            }
+            if key == "ArrowUp" && suggestions.len() > 0u64 {
+                s.open = true
+                s.active = if s.active == 0u64 { suggestions.len() - 1u64 } else { s.active - 1u64 }
+                return .None
+            }
+            if key == "Enter" {
+                if s.open && s.active < suggestions.len() {
+                    let label = suggestions[s.active].label.clone()
+                    s.draft = ""
+                    s.open = false
+                    s.active = 0u64
+                    return .Some(.Pick(label))
+                }
+                let draft = s.draft.clone()
+                s.draft = ""
+                s.open = false
+                return .Some(.Pick(draft))
+            }
+            if key == "Escape" {
+                s.open = false
+                return .None
+            }
+            if (key == "," || key == ";") && !s.draft.trim().is_empty() {
+                let draft = s.draft.clone()
+                s.draft = ""
+                s.open = false
+                return .Some(.Pick(draft))
+            }
+            if key == "Backspace" && s.draft.is_empty() && value.len() > 0u64 {
+                return .Some(.Remove(value.len() - 1u64))
+            }
+            .None
+        },
+    }
+}
+
+pub fn apply_tag_pick(value: Vec<str>, raw: str) -> Vec<str> {
+    let .Some(label) = normalize_tag_label(raw) else { return value.clone() }
+    if tag_already_selected(value, label) { return value.clone() }
+    if value.len() >= archive.core.TAGS_MAX { return value.clone() }
+    let next = value.clone()
+    next.push(label)
+    next
+}
+
+pub fn apply_tag_remove(value: Vec<str>, index: u64) -> Vec<str> {
+    let next = Vec.new<str>()
+    for i in 0..value.len() {
+        if i != index { next.push(value[i].clone()) }
+    }
+    next
+}
+
+pub fn draw_tag_input<M: std.Storable + std.Clone>(
+    state: TagInputState,
+    mut v: web.View<M>,
+    key: str,
+    id: str,
+    value: Vec<str>,
+    all: Vec<ArchiveTag>,
+    placeholder: str,
+    disabled: bool,
+    send: (move TagInputEvent) -> M,
+) {
+    let draft = state.draft.clone()
+    let suggestions = tag_suggestions(all, value.clone(), draft.clone())
+    let show_list = state.open && suggestions.len() > 0u64 && !disabled
+    let at_max = value.len() >= archive.core.TAGS_MAX
+    let input_id = id.clone()
+    v.div(key: key, class: "relative w-full min-w-0") { v =>
+        v.div(class: "flex min-h-8 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-2.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30") { v =>
+            if disabled { v.class("pointer-events-none opacity-50") }
+            v.el("input", key: "draft", class: "order-2 h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground", disabled: disabled || at_max) { v =>
+                v.attr("id", input_id.clone())
+                v.attr("autocomplete", "off")
+                v.attr("role", "combobox")
+                if show_list { v.attr("aria-expanded", "true") } else { v.attr("aria-expanded", "false") }
+                v.attr("aria-autocomplete", "list")
+                if value.len() == 0u64 && !placeholder.is_empty() { v.attr("placeholder", placeholder) }
+                v.value(draft.clone())
+                v.on(web.INPUT) { ev =>
+                    if ev.composing { .None } else { .Some(send(.Draft(ev.value.clone()))) }
+                }
+                v.on(web.FOCUS_IN) { _ev => .Some(send(.Focus)) }
+                v.on(web.KEY_DOWN) { ev => .Some(send(.Key(ev.key.clone()))) }
+            }
+            for i in 0..value.len() {
+                let label = value[i].clone()
+                let chip_key = "chip-$i"
+                v.span(key: chip_key.clone(), class: "order-1 inline-flex items-center gap-1 rounded-full bg-muted py-0.5 ps-2 pe-0.5 text-xs") { v =>
+                    v.text(label.clone())
+                    let remove_label = fill_named(message("common.removeTag"), "label", label)
+                    let rm_key = "rm-$i"
+                    let class = button_class(.Ghost, .IconXs, "size-6")
+                    v.el("button", key: rm_key.clone(), class: class, disabled: disabled) { v =>
+                        v.attr("type", "button")
+                        v.attr("data-slot", "button")
+                        v.attr("aria-label", remove_label.clone())
+                        v.on_click(send(.Remove(i)))
+                        icon_x(mut v)
+                    }
+                }
+            }
+        }
+        if show_list {
+            v.el("ul", class: "absolute top-full left-0 z-20 mt-1 max-h-48 w-full overflow-auto rounded-lg bg-popover p-1 text-sm shadow-md ring-1 ring-foreground/10") { v =>
+                v.attr("role", "listbox")
+                for i in 0..suggestions.len() {
+                    let tag = suggestions[i].clone()
+                    let active = i == state.active
+                    let opt_key = "opt-$i"
+                    v.el("li", key: opt_key.clone(), class: if active { "cursor-pointer rounded-md px-2 py-1.5 bg-muted" } else { "cursor-pointer rounded-md px-2 py-1.5" }) { v =>
+                        v.attr("role", "option")
+                        if active { v.attr("aria-selected", "true") } else { v.attr("aria-selected", "false") }
+                        v.on_hover(send(.Hover(i)), send(.Hover(i)))
+                        v.on_click(send(.Pick(tag.label.clone())))
+                        v.span { v => v.text(tag.label.clone()) }
+                        v.span(class: "ms-2 text-xs text-muted-foreground") { v => v.text(tag.slug.clone()) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "sugestoes de tag ignoram as ja escolhidas" {
+    let all: Vec<ArchiveTag> = [
+        ArchiveTag { slug: "exotic", label: "exotic" },
+        ArchiveTag { slug: "ship", label: "Ship" },
+    ]
+    let selected: Vec<str> = ["Ship"]
+    let hits = tag_suggestions(all, selected, "ex")
+    assert hits.len() == 1u64
+    assert hits[0].slug == "exotic"
+}
+
+test "virgula e backspace no campo de tags" {
+    let s = TagInputState { draft: "asa", open: true, active: 0u64 }
+    let picked = s.step(.Key(","), [], [])
+    assert picked == .Some(TagInputEvent.Pick("asa"))
+    let empty = TagInputState {}
+    let removed = empty.step(.Key("Backspace"), ["Ship"], [])
+    assert removed == .Some(TagInputEvent.Remove(0u64))
+}
+
+test "campo de tags desenha chips e combobox" {
+    let html = web.render_html { v =>
+        draw_tag_input(TagInputState {}, mut v, "tags", "archive-tags", ["Ship"], [], "exotic", false, { move _ev => () })
+    }
+    assert html.contains("Ship")
+    assert html.contains("role=\"combobox\"")
+    assert html.contains("Remover tag Ship")
+}

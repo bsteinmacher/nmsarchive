@@ -1,0 +1,57 @@
+namespace archive.ui
+
+pub fn draw_confirm_delete_dialog<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    open: bool,
+    title: str,
+    description: str,
+    confirm_label: str,
+    pending: bool,
+    on_cancel: M,
+    on_confirm: M,
+) {
+    if !open { return }
+    v.div(class: "absolute inset-0 z-20 flex items-center justify-center bg-black/10 p-4") { v =>
+        v.attr("role", "alertdialog")
+        v.attr("aria-modal", "true")
+        v.attr("aria-labelledby", "confirm-delete-title")
+        v.attr("aria-describedby", "confirm-delete-desc")
+        v.div(class: "grid w-full max-w-md gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10") { v =>
+            v.div(class: "grid gap-2") { v =>
+                v.h2(class: "font-heading text-base font-medium") { v =>
+                    v.attr("id", "confirm-delete-title")
+                    v.text(title.clone())
+                }
+                v.p(class: "text-sm text-muted-foreground") { v =>
+                    v.attr("id", "confirm-delete-desc")
+                    v.text(description.clone())
+                }
+            }
+            v.div(class: "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end") { v =>
+                draw_button(mut v, "confirm-cancel", .Outline, .Default, "", pending, on_cancel) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "confirm-delete", .Destructive, .Default, "", pending, on_confirm) { v =>
+                    if pending { v.text(message("common.deleting")) } else { v.text(confirm_label.clone()) }
+                }
+            }
+        }
+    }
+}
+
+test "confirmacao de exclusao e um alertdialog" {
+    let html = web.render_html { v =>
+        draw_confirm_delete_dialog(mut v, true, "Excluir Horizon?", "O item sai do arquivo pessoal. O save aberto não muda.", "Excluir item", false, (), ())
+    }
+    assert html.contains("role=\"alertdialog\"")
+    assert html.contains("Excluir Horizon?")
+    assert html.contains("Cancelar")
+    assert html.contains("Excluir item")
+}
+
+test "confirmacao fechada nao desenha nada" {
+    let html = web.render_html { v =>
+        draw_confirm_delete_dialog(mut v, false, "x", "y", "z", false, (), ())
+    }
+    assert !html.contains("alertdialog")
+}

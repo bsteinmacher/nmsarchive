@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 4b concluída. **Próximo passo:** Fase 4c na branch `feat/blood-fase4c`, criada a partir da `blood`.
+**Estado:** Fase 4c concluída. **Próximo passo:** Fase 4d na branch `feat/blood-fase4d`, criada a partir da `blood` depois do merge da 4c.
 
 ## Como usar
 
@@ -212,16 +212,16 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ### 4c. Arquivo (`components/items`)
 
-- [ ] `item-tags`, `card-open-target`, `seed-line`, `list-view-toggle`
-- [ ] `item-grid` e `item-table`
-- [ ] `tag-input` (Refazer): o `Combobox` escolhe um valor só. Escrever chips, vírgula, ponto e vírgula e Backspace
-- [ ] `archive-filters`
-- [ ] `archive-home-page`, `archive-home`, `grouped-archive-home`
-- [ ] `screenshot-field` e `screenshot-client.ts` (Adaptar): `page.js` converte e a ilha envia
-- [ ] `companion-rank-field` e `multitool-type-field`
-- [ ] `confirm-delete-dialog` e `version-mismatch-dialog`
-- [ ] `item-detail-dialog`
-- [ ] `export-menu` e `archive-item-actions`
+- [x] `item-tags`, `card-open-target`, `seed-line`, `list-view-toggle`
+- [x] `item-grid` e `item-table`
+- [x] `tag-input` (Refazer): o `Combobox` escolhe um valor só. Escrever chips, vírgula, ponto e vírgula e Backspace
+- [x] `archive-filters`
+- [x] `archive-home-page`, `archive-home`, `grouped-archive-home`
+- [x] `screenshot-field` e `screenshot-client.ts` (Adaptar): `page.js` converte e a ilha envia
+- [x] `companion-rank-field` e `multitool-type-field`
+- [x] `confirm-delete-dialog` e `version-mismatch-dialog`
+- [x] `item-detail-dialog`
+- [x] `export-menu` e `archive-item-actions`
 
 ### 4d. Save aberto
 
@@ -323,3 +323,10 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - `.sr-only` fora de `@layer` vencia `focus:not-sr-only`. O atalho "Ir ao conteúdo" passou a aparecer no foco depois de remover a regra duplicada; o Tailwind já emite `.sr-only`.
   - Na prévia estática, `POST /api/rpc/items.counts` responde 501 e `GET /api/game-folder` devolve HTML, então o card da pasta mostra que não achou a pasta. Isso some quando o binário do servidor puder escutar.
   - No celular, Settings ficou no rodapé da sidebar, acima de Theme. O sheet fecha no overlay: `page.js` põe `closedby="any"` no `<dialog>`, porque o callback do blood-web só alcança o miolo. Trocar de rota também fecha o menu.
+- **2026-12-31:** Fase 4c fechada na branch `feat/blood-fase4c`. Arquivo em `blood/ui/`: tags, cards, grade, tabela, filtros, home agrupada, detalhe, edição, exclusão, export e ações. `tag-input` escreve chips, vírgula, ponto e vírgula e Backspace. `page.js` converte a foto e grava o cookie `nmsarchive-view` a partir de `data-nms-view`. O servidor lê esse cookie nas props da ilha. `items.update` trata string vazia como limpar foto, classe ou tipo. `companion_rank_extra` entrou no núcleo. Prévia em `http://127.0.0.1:4181` com RPC mock lendo a cópia `blood/data/nmsarchive.db` (106 itens), porque `blood run archive.server.main` continua recusado. O Next não foi aberto. Comparação visual: home em grade e tabela, naves, bases e cargueiras agrupadas, detalhe e edição de companion, menu Ações, busca e classe, tema claro e celular. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 173 testes. `npm test`: 213.
+  - `Subs.route` entrega só o caminho. Os filtros atualizam o estado local e fazem `navigate` com replace. Voltar ou avançar no histórico não relê a query.
+  - A prévia estática não injeta `AppProps`, então o cookie de vista não vale no primeiro paint. O HTML da SPA sim.
+  - A cópia do banco guarda `screenshotPath`, mas os arquivos WebP não estão em `blood/data/screenshots/`. Na prévia as fotos quebram.
+  - Sem save aberto, Aplicar no save vai para `/save`. Com save pronto, a 4c busca o item e ainda não abre o diálogo de apply. `version-mismatch-dialog` está portado; o apply da 4d é quem o abre.
+  - O badge de slot da sessão compara a seed. A sessão fica vazia até a 4d.
+  - O teste nativo recusou `UseUninit` quando um `str` era interpolado duas vezes, quando `send` era chamado no loop dos chips, ou quando `menu_send` atravessava views aninhadas. A correção clona o campo, desenha o input antes dos chips com `order-1`/`order-2`, e extrai o corpo do card e da linha sem o menu.
