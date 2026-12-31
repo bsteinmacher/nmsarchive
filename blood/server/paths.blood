@@ -1,0 +1,61 @@
+namespace archive.server
+
+pub fn cwd() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.resolve(".")?
+}
+
+pub fn data_dir() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(cwd()?, "data")
+}
+
+pub fn backups_dir() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(data_dir()?, "backups")
+}
+
+pub fn screenshots_dir() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(data_dir()?, "screenshots")
+}
+
+pub fn mapping_cache_path() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(data_dir()?, "mapping.json")
+}
+
+pub fn local_game_config_path() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(data_dir()?, "local-game.json")
+}
+
+pub fn database_url_display(database_url: Option<str>) -> str {
+    if database_url is .Some(url) { return url.clone() }
+    "file:../data/nmsarchive.db"
+}
+
+pub fn env_database_url() -> str needs { std.sys.Env } {
+    std.sys.Env.var("DATABASE_URL") ?? "file:../data/nmsarchive.db"
+}
+
+/// Resolve `DATABASE_URL` `file:` relativo ao diretório `prisma/`, como o app atual.
+pub fn resolve_database_path(database_url: str, cwd_path: str) -> str {
+    let stripped = if database_url.starts_with("file:") {
+        database_url[5u64..].clone()
+    } else {
+        database_url.clone()
+    }
+    if std.path.is_abs(stripped) { return stripped }
+    std.path.normalize(std.path.join(std.path.join(cwd_path, "prisma"), stripped))
+}
+
+pub fn resolve_database_path_here(database_url: Option<str>) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let url = database_url ?? env_database_url()
+    resolve_database_path(url, cwd()?)
+}
+
+test "resolve DATABASE_URL file: relativo ao prisma/" {
+    provide { std.sys.SystemFs } {
+        let here = cwd()?
+        let resolved = resolve_database_path("file:../data/nmsarchive.db", here)
+        let want = std.path.normalize(std.path.join(here, "data/nmsarchive.db"))
+        assert resolved == want
+        assert resolved.contains("data")
+        assert !resolved.contains("/data/nmsarchive.db") || resolved.ends_with("data/nmsarchive.db")
+    }
+}

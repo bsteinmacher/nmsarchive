@@ -1,0 +1,46 @@
+namespace archive.server
+
+@derive(Eq, Show, std.Json)
+pub struct HealthStatus {
+    pub ok: bool
+    pub service: str
+    pub error: Option<str> = .None
+}
+
+pub struct HealthCheck {
+    pub status: u16
+    pub body: HealthStatus
+}
+
+pub fn check_health_ok() -> HealthCheck {
+    HealthCheck {
+        status: 200u16,
+        body: HealthStatus { ok: true, service: "nmsarchive", error: .None },
+    }
+}
+
+pub fn check_health_fail(message: str) -> HealthCheck {
+    HealthCheck {
+        status: 503u16,
+        body: HealthStatus { ok: false, service: "nmsarchive", error: .Some(message.clone()) },
+    }
+}
+
+pub fn ping_database() -> bool needs { sql.Db } {
+    (sql.scalar<i64>("SELECT 1", []) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => 0i64 }) == 1i64
+}
+
+test "retorna 200 quando o ping do banco passa" {
+    let result = check_health_ok()
+    assert result.status == 200u16
+    assert result.body.ok
+    assert result.body.service == "nmsarchive"
+    assert result.body.error is .None
+}
+
+test "retorna 503 quando o ping falha" {
+    let result = check_health_fail("database unavailable")
+    assert result.status == 503u16
+    assert !result.body.ok
+    assert result.body.error == .Some("database unavailable")
+}

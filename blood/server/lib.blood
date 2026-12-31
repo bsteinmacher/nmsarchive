@@ -1,10 +1,10 @@
 namespace archive.server
 
-/// Marca que o pacote vazio ainda compila. Sai quando o servidor for portado.
-pub fn ready() -> bool {
+/// Marca que o servidor da Fase 3 começa a compilar.
+priv fn ready() -> bool {
     true
 }
 
-test "empty server compiles" {
+test "server package compiles" {
     assert ready()
 }

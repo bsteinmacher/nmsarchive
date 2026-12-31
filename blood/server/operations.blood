@@ -1,0 +1,33 @@
+namespace archive.server
+
+pub fn operation_actions() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("export")
+    out.push("import")
+    out.push("archive")
+    out.push("update")
+    out.push("delete")
+    out.push("backup")
+    out.push("restore")
+    out.push("mapping_update")
+    out.push("currency_edit")
+    out.push("reorder")
+    out.push("save_create")
+    out.push("tag_create")
+    out.push("tag_update")
+    out.push("tag_delete")
+    out
+}
+
+pub fn log_operation(action: str, category: Option<str>, item_id: Option<str>, save_id: Option<str>, detail: Option<std.json.Value>) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, std.sys.IoError } {
+    let id = new_id()?
+    let detail_text = match detail {
+        .Some(v) => Option<str>.Some(v.encode()),
+        .None => Option<str>.None,
+    }
+    sql.exec(
+        "INSERT INTO OperationLog (id, action, category, itemId, saveId, detail, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [sql.text(id), sql.text(action), opt_text(category), opt_text(item_id), opt_text(save_id), opt_text(detail_text), sql.int(now_ms())],
+    )?
+    id
+}

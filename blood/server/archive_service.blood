@@ -1,0 +1,772 @@
+namespace archive.server
+
+@derive(Eq, Show)
+pub struct ArchiveError {
+    pub code: str
+    pub message: str
+}
+
+pub struct SaveRecord {
+    pub id: str
+    pub file_name: str
+    pub platform: str
+    pub game_version: Option<i64>
+    pub format_hint: Option<str>
+    pub player_name: Option<str>
+    pub save_name: Option<str>
+    pub galaxy: Option<i64>
+    pub play_time_sec: Option<i64>
+    pub sha256: str
+    pub slot_hint: Option<str>
+    pub created_at: i64
+    pub updated_at: i64
+}
+
+pub struct SaveCreateResult {
+    pub save: SaveRecord
+    pub created: bool
+}
+
+pub struct ArchiveItemInput {
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub metadata: std.json.Value
+    pub screenshot_path: Option<str>
+    pub coordinates: Option<str>
+    pub galaxy: Option<i64>
+    pub source_save_id: Option<str>
+    pub tags: Vec<str>
+}
+
+pub struct ListItemsFilter {
+    pub category: Option<str>
+    pub class_name: Option<str>
+    pub item_type: Option<str>
+    pub tags: Vec<str>
+    pub galaxy: Option<i64>
+    pub q: Option<str>
+    pub seed: Option<str>
+}
+
+pub struct ArchivedSummary {
+    pub id: str
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub notes: str
+    pub galaxy: Option<i64>
+    pub coordinates: Option<str>
+    pub screenshot_path: Option<str>
+    pub game_version: Option<f64>
+    pub class_name: str
+    pub ship_type: str
+    pub filename: str
+    pub extra: Map<str, str>
+    pub identity_seed: Option<str>
+    pub tags: Vec<archive.core.ArchivedItemTag>
+    pub created_at: i64
+    pub updated_at: i64
+}
+
+pub struct ArchivedDetail {
+    pub summary: ArchivedSummary
+    pub payload: std.json.Value
+    pub metadata: std.json.Value
+    pub source_save_id: Option<str>
+}
+
+pub struct TagRow {
+    pub id: str
+    pub slug: str
+    pub label: str
+    pub item_count: i64
+}
+
+pub struct UpdateItemInput {
+    pub id: str
+    pub description: Option<str>
+    pub notes: Option<str>
+    pub tags: Option<Vec<str>>
+    pub screenshot_path: Option<Option<str>>
+    pub class_name: Option<Option<str>>
+    pub ship_type: Option<Option<str>>
+    pub extra: Option<Map<str, str>>
+}
+
+@derive(sql.Row)
+struct SaveRow {
+    id: str
+    file_name: str
+    platform: str
+    game_version: Option<i64>
+    format_hint: Option<str>
+    player_name: Option<str>
+    save_name: Option<str>
+    galaxy: Option<i64>
+    play_time_sec: Option<i64>
+    sha256: str
+    slot_hint: Option<str>
+    created_at: i64
+    updated_at: i64
+}
+
+@derive(sql.Row)
+struct ItemRow {
+    id: str
+    category: str
+    name: str
+    seed: str
+    description: str
+    metadata: str
+    screenshot_path: Option<str>
+    coordinates: Option<str>
+    galaxy: Option<i64>
+    source_save_id: Option<str>
+    created_at: i64
+    updated_at: i64
+}
+
+@derive(sql.Row)
+struct TagJoinRow {
+    slug: str
+    label: str
+}
+
+@derive(sql.Row)
+struct TagDbRow {
+    id: str
+    slug: str
+    label: str
+}
+
+@derive(sql.Row)
+struct TagCountRow {
+    id: str
+    slug: str
+    label: str
+    item_count: i64
+}
+
+@derive(sql.Row)
+struct CategoryCountRow {
+    category: str
+    n: i64
+}
+
+@derive(sql.Row)
+struct BaseMetaRow {
+    category: str
+    metadata: str
+}
+
+@derive(sql.Row)
+struct LogRow {
+    action: str
+}
+
+priv fn parse_meta(text: str) -> std.json.Value {
+    std.json.Value.parse(text) ?? archive.core.json_empty_object()
+}
+
+priv fn extra_from_json(value: std.json.Value) -> Map<str, str> {
+    let extra = Map.new<str, str>()
+    let .Some(rec) = archive.core.as_record(value) else { return extra }
+    for key in archive.core.json_keys(rec) {
+        if archive.core.as_string(archive.core.json_get(rec, key) ?? archive.core.json_null()) is .Some(text) {
+            extra.insert(key.clone(), text.clone())
+        }
+    }
+    extra
+}
+
+priv fn extra_json(extra: Map<str, str>) -> std.json.Value {
+    let obj = archive.core.json_empty_object()
+    for key in extra.keys_view() {
+        obj = archive.core.object_set(obj, key.clone(), archive.core.json_str(extra.lookup(key) ?? ""))
+    }
+    obj
+}
+
+priv fn metadata_summary(category: str, metadata: std.json.Value) -> (Option<f64>, str, str, str, Map<str, str>) {
+    let rec = archive.core.as_record(metadata) ?? archive.core.json_empty_object()
+    let extra_rec = archive.core.as_record(archive.core.json_get(rec, "extra") ?? archive.core.json_null()) ?? archive.core.json_empty_object()
+    let extra_map = extra_from_json(extra_rec)
+    let payload = archive.core.json_get(rec, "payload") ?? archive.core.json_null()
+    let battle = if category == "companion" {
+        archive.core.companion_battle_from_archived(extra_map, payload)
+    } else {
+        archive.core.CompanionBattleStats {
+            biome: extra_map.lookup("biome") ?? "",
+            element: extra_map.lookup("element") ?? "",
+            level: extra_map.lookup("level") ?? "",
+        }
+    }
+    let extra = archive.core.pick_list_extra(extra_rec)
+    if !battle.biome.is_empty() { extra.insert("biome", battle.biome) }
+    if !battle.element.is_empty() { extra.insert("element", battle.element) }
+    if !battle.level.is_empty() { extra.insert("level", battle.level) }
+    let raw_type = archive.core.as_string(archive.core.json_get(rec, "shipType") ?? archive.core.json_null()) ?? ""
+    let ship_type = if category == "multitool" {
+        let mapped = archive.core.archive_multitool_type(raw_type)
+        if mapped.is_empty() { raw_type } else { mapped }
+    } else {
+        raw_type
+    }
+    (
+        archive.core.as_number(archive.core.json_get(rec, "gameVersion") ?? archive.core.json_null()),
+        archive.core.as_string(archive.core.json_get(rec, "className") ?? archive.core.json_null()) ?? "",
+        ship_type,
+        archive.core.as_string(archive.core.json_get(rec, "filename") ?? archive.core.json_null()) ?? "",
+        extra,
+    )
+}
+
+priv fn identity_seed_from_metadata(category: str, metadata: std.json.Value) -> Option<str> {
+    let .Some(parsed) = archive.core.parse_category(category) else { return .None }
+    let payload = archive.core.json_get(archive.core.as_record(metadata) ?? archive.core.json_empty_object(), "payload") ?? return .None
+    let identity = archive.core.seed_from_payload(parsed, payload)
+    if identity.is_empty() || identity == "0x0" { return .None }
+    .Some(identity)
+}
+
+priv fn load_tags(item_id: str) -> Vec<archive.core.ArchivedItemTag> needs { sql.Db } fails { sql.Error } {
+    let rows = sql.query_as<TagJoinRow>(
+        "SELECT t.slug AS slug, t.label AS label FROM ItemTag it JOIN Tag t ON t.id = it.tagId WHERE it.itemId = ? ORDER BY it.position ASC",
+        [sql.text(item_id)],
+    )?
+    let tags = Vec.new<archive.core.ArchivedItemTag>()
+    for row in rows {
+        tags.push(archive.core.ArchivedItemTag { slug: row.slug.clone(), label: row.label.clone() })
+    }
+    tags
+}
+
+priv fn to_summary(move row: ItemRow) -> ArchivedSummary needs { sql.Db } fails { sql.Error } {
+    let metadata = parse_meta(row.metadata)
+    let (game_version, class_name, ship_type, filename, extra) = metadata_summary(row.category, metadata)
+    let rec = archive.core.as_record(metadata) ?? archive.core.json_empty_object()
+    ArchivedSummary {
+        id: row.id.clone(),
+        category: row.category.clone(),
+        name: row.name,
+        seed: row.seed,
+        description: row.description,
+        notes: archive.core.as_string(archive.core.json_get(rec, "notes") ?? archive.core.json_null()) ?? "",
+        galaxy: row.galaxy,
+        coordinates: row.coordinates,
+        screenshot_path: row.screenshot_path,
+        game_version: game_version,
+        class_name: class_name,
+        ship_type: ship_type,
+        filename: filename,
+        extra: extra,
+        identity_seed: identity_seed_from_metadata(row.category, metadata),
+        tags: load_tags(row.id)?,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
+}
+
+priv fn hint_extra(metadata: std.json.Value) -> Map<str, str> {
+    let rec = archive.core.as_record(metadata) ?? archive.core.json_empty_object()
+    extra_from_json(archive.core.json_get(rec, "extra") ?? archive.core.json_empty_object())
+}
+
+priv fn in_archive_category(row: ItemRow, category: Option<str>) -> bool {
+    let .Some(want) = category else { return true }
+    let metadata = parse_meta(row.metadata)
+    let rec = archive.core.as_record(metadata) ?? archive.core.json_empty_object()
+    let ship_type = archive.core.as_string(archive.core.json_get(rec, "shipType") ?? archive.core.json_null()) ?? ""
+    let ui = archive.core.archive_ui_category(row.category, ship_type, hint_extra(metadata))
+    if want == "freighter" { return row.category == "freighter" || ui == "freighter" }
+    if want == "deepspace" { return row.category == "deepspace" || ui == "deepspace" }
+    if want == "spacestation" { return row.category == "spacestation" || ui == "spacestation" }
+    if want == "base" { return ui == "base" && row.category == "base" }
+    row.category == want
+}
+
+priv fn save_from_row(move row: SaveRow) -> SaveRecord {
+    SaveRecord {
+        id: row.id,
+        file_name: row.file_name,
+        platform: row.platform,
+        game_version: row.game_version,
+        format_hint: row.format_hint,
+        player_name: row.player_name,
+        save_name: row.save_name,
+        galaxy: row.galaxy,
+        play_time_sec: row.play_time_sec,
+        sha256: row.sha256,
+        slot_hint: row.slot_hint,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
+}
+
+const SAVE_SELECT: str = "SELECT id, fileName AS file_name, platform, gameVersion AS game_version, formatHint AS format_hint, playerName AS player_name, saveName AS save_name, galaxy, playTimeSec AS play_time_sec, sha256, slotHint AS slot_hint, createdAt AS created_at, updatedAt AS updated_at FROM Save"
+
+const ITEM_SELECT: str = "SELECT id, category, name, seed, description, metadata, screenshotPath AS screenshot_path, coordinates, galaxy, sourceSaveId AS source_save_id, createdAt AS created_at, updatedAt AS updated_at FROM ArchivedItem"
+
+pub fn create_save_metadata(file_name: str, platform: str, game_version: Option<i64>, format_hint: Option<str>, player_name: Option<str>, save_name: Option<str>, galaxy: Option<i64>, play_time_sec: Option<f64>, sha256: str, slot_hint: Option<str>) -> SaveCreateResult needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, std.sys.IoError } {
+    let existing = sql.query_opt<SaveRow>("$SAVE_SELECT WHERE sha256 = ?", [sql.text(sha256)])?
+    let play = match play_time_sec {
+        .Some(v) => Option<i64>.Some(std.f64.round(v).to_i64()),
+        .None => Option<i64>.None,
+    }
+    let now = now_ms()
+    if existing is .Some(row) {
+        sql.exec(
+            "UPDATE Save SET fileName = ?, platform = ?, gameVersion = ?, formatHint = ?, playerName = ?, saveName = ?, galaxy = ?, playTimeSec = ?, slotHint = ?, updatedAt = ? WHERE id = ?",
+            [sql.text(file_name), sql.text(platform), opt_int(game_version), opt_text(format_hint), opt_text(player_name), opt_text(save_name), opt_int(galaxy), opt_int(play), opt_text(slot_hint), sql.int(now), sql.text(row.id)],
+        )?
+        let updated = sql.query_one<SaveRow>("$SAVE_SELECT WHERE id = ?", [sql.text(row.id)])?
+        return SaveCreateResult { save: save_from_row(updated), created: false }
+    }
+    let id = new_id()?
+    sql.exec(
+        "INSERT INTO Save (id, fileName, platform, gameVersion, formatHint, playerName, saveName, galaxy, playTimeSec, sha256, slotHint, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [sql.text(id), sql.text(file_name), sql.text(platform), opt_int(game_version), opt_text(format_hint), opt_text(player_name), opt_text(save_name), opt_int(galaxy), opt_int(play), sql.text(sha256), opt_text(slot_hint), sql.int(now), sql.int(now)],
+    )?
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "fileName", archive.core.json_str(file_name))
+    detail = archive.core.object_set(detail, "sha256", archive.core.json_str(sha256))
+    let _ = log_operation("save_create", .None, .None, .Some(id.clone()), .Some(detail))?
+    let created = sql.query_one<SaveRow>("$SAVE_SELECT WHERE id = ?", [sql.text(id)])?
+    SaveCreateResult { save: save_from_row(created), created: true }
+}
+
+priv fn sync_tags(item_id: str, labels: Vec<str>) needs { sql.Db, std.sys.Random } fails { sql.Error, std.sys.IoError } {
+    let unique = Map.new<str, str>()
+    for label in labels {
+        let slug = archive.core.slugify_tag(label)
+        if unique.lookup(slug).is_none() { unique.insert(slug.clone(), label.clone()) }
+    }
+    sql.exec("DELETE FROM ItemTag WHERE itemId = ?", [sql.text(item_id)])?
+    let position = 0i64
+    for slug in unique.keys_view() {
+        let label = unique.lookup(slug) ?? slug.clone()
+        let existing = sql.query_opt<TagDbRow>("SELECT id, slug, label FROM Tag WHERE slug = ?", [sql.text(slug)])?
+        let tag_id = if existing is .Some(tag) {
+            sql.exec("UPDATE Tag SET label = ? WHERE id = ?", [sql.text(label), sql.text(tag.id)])?
+            tag.id
+        } else {
+            let id = new_id()?
+            sql.exec("INSERT INTO Tag (id, slug, label) VALUES (?, ?, ?)", [sql.text(id), sql.text(slug), sql.text(label)])?
+            id
+        }
+        sql.exec("INSERT INTO ItemTag (itemId, tagId, position) VALUES (?, ?, ?)", [sql.text(item_id), sql.text(tag_id), sql.int(position)])?
+        position += 1i64
+    }
+}
+
+pub fn archive_item(input: ArchiveItemInput) -> ArchivedSummary needs { sql.Db, std.sys.Clock, std.sys.Random } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    if input.source_save_id is .Some(save_id) {
+        let found = sql.query_opt<SaveRow>("$SAVE_SELECT WHERE id = ?", [sql.text(save_id)])?
+        if found is .None { fail ArchiveError { code: "NOT_FOUND", message: "Save de origem não encontrado." } }
+    }
+    let id = new_id()?
+    let now = now_ms()
+    sql.exec(
+        "INSERT INTO ArchivedItem (id, category, name, seed, description, metadata, screenshotPath, coordinates, galaxy, sourceSaveId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            sql.text(id),
+            sql.text(input.category),
+            sql.text(input.name),
+            sql.text(std.text.lower(input.seed)),
+            sql.text(input.description),
+            sql.text(input.metadata.encode()),
+            opt_text(input.screenshot_path),
+            opt_text(input.coordinates),
+            opt_int(input.galaxy),
+            opt_text(input.source_save_id),
+            sql.int(now),
+            sql.int(now),
+        ],
+    )?
+    sync_tags(id, input.tags)?
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "name", archive.core.json_str(input.name))
+    detail = archive.core.object_set(detail, "seed", archive.core.json_str(std.text.lower(input.seed)))
+    let _ = log_operation("archive", .Some(input.category.clone()), .Some(id.clone()), input.source_save_id, .Some(detail))?
+    let row = sql.query_one<ItemRow>("$ITEM_SELECT WHERE id = ?", [sql.text(id)])?
+    to_summary(move row)?
+}
+
+pub fn list_items(filter: ListItemsFilter) -> Vec<ArchivedSummary> needs { sql.Db } fails { sql.Error } {
+    let rows = if filter.category is .Some(category) {
+        if category == "freighter" || category == "deepspace" || category == "spacestation" {
+            sql.query_as<ItemRow>("$ITEM_SELECT WHERE category IN (?, 'base') ORDER BY createdAt DESC", [sql.text(category)])?
+        } else {
+            sql.query_as<ItemRow>("$ITEM_SELECT WHERE category = ? ORDER BY createdAt DESC", [sql.text(category)])?
+        }
+    } else {
+        sql.query_as<ItemRow>("$ITEM_SELECT ORDER BY createdAt DESC", [])?
+    }
+    let extras = archive.core.ArchiveFilterInput {
+        class_name: filter.class_name.clone(),
+        item_type: filter.item_type.clone(),
+        tags: filter.tags.clone(),
+        galaxy: filter.galaxy,
+        q: filter.q.clone(),
+        seed: filter.seed.clone(),
+    }
+    let out = Vec.new<ArchivedSummary>()
+    for row in rows {
+        if !in_archive_category(row, filter.category) { continue }
+        let summary = to_summary(row.clone())?
+        if archive.core.has_active_archive_filters(extras) {
+            let filterable = archive.core.ArchiveFilterable {
+                name: summary.name.clone(),
+                description: summary.description.clone(),
+                notes: summary.notes.clone(),
+                seed: summary.seed.clone(),
+                class_name: summary.class_name.clone(),
+                ship_type: summary.ship_type.clone(),
+                galaxy: summary.galaxy,
+                tags: summary.tags.clone(),
+                extra: summary.extra.clone(),
+            }
+            if !archive.core.matches_archive_filters(filterable, extras) { continue }
+        }
+        out.push(summary)
+    }
+    out
+}
+
+pub fn list_all_tags() -> Vec<TagRow> needs { sql.Db } fails { sql.Error } {
+    let rows = sql.query_as<TagCountRow>(
+        "SELECT t.id AS id, t.slug AS slug, t.label AS label, COUNT(it.itemId) AS item_count FROM Tag t LEFT JOIN ItemTag it ON it.tagId = t.id GROUP BY t.id, t.slug, t.label ORDER BY t.slug ASC",
+        [],
+    )?
+    let out = Vec.new<TagRow>()
+    for row in rows {
+        out.push(TagRow { id: row.id.clone(), slug: row.slug.clone(), label: row.label.clone(), item_count: row.item_count })
+    }
+    out
+}
+
+pub fn create_tag(label: str) -> TagRow needs { sql.Db, std.sys.Clock, std.sys.Random } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    let slug = archive.core.slugify_tag(label)
+    let existing = sql.query_opt<TagDbRow>("SELECT id, slug, label FROM Tag WHERE slug = ?", [sql.text(slug)])?
+    if existing is .Some(_) { fail ArchiveError { code: "CONFLICT", message: "Já existe uma tag com esse nome." } }
+    let id = new_id()?
+    sql.exec("INSERT INTO Tag (id, slug, label) VALUES (?, ?, ?)", [sql.text(id), sql.text(slug), sql.text(label)])?
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "slug", archive.core.json_str(slug))
+    detail = archive.core.object_set(detail, "label", archive.core.json_str(label))
+    let _ = log_operation("tag_create", .None, .None, .None, .Some(detail))?
+    TagRow { id: id, slug: slug, label: label.clone(), item_count: 0i64 }
+}
+
+pub fn update_tag(id: str, label: str) -> TagRow needs { sql.Db, std.sys.Clock, std.sys.Random } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    let existing = sql.query_opt<TagCountRow>(
+        "SELECT t.id AS id, t.slug AS slug, t.label AS label, COUNT(it.itemId) AS item_count FROM Tag t LEFT JOIN ItemTag it ON it.tagId = t.id WHERE t.id = ? GROUP BY t.id, t.slug, t.label",
+        [sql.text(id)],
+    )?
+    let .Some(row) = existing else { fail ArchiveError { code: "NOT_FOUND", message: "Tag não encontrada." } }
+    let slug = archive.core.slugify_tag(label)
+    let clash = sql.query_opt<TagDbRow>("SELECT id, slug, label FROM Tag WHERE slug = ?", [sql.text(slug)])?
+    if clash is .Some(other) && other.id != row.id {
+        fail ArchiveError { code: "CONFLICT", message: "Já existe uma tag com esse nome." }
+    }
+    sql.exec("UPDATE Tag SET slug = ?, label = ? WHERE id = ?", [sql.text(slug), sql.text(label), sql.text(row.id)])?
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "slug", archive.core.json_str(slug))
+    detail = archive.core.object_set(detail, "label", archive.core.json_str(label))
+    detail = archive.core.object_set(detail, "previousSlug", archive.core.json_str(row.slug))
+    let _ = log_operation("tag_update", .None, .None, .None, .Some(detail))?
+    TagRow { id: row.id.clone(), slug: slug, label: label.clone(), item_count: row.item_count }
+}
+
+pub fn delete_tag(id: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    let existing = sql.query_opt<TagCountRow>(
+        "SELECT t.id AS id, t.slug AS slug, t.label AS label, COUNT(it.itemId) AS item_count FROM Tag t LEFT JOIN ItemTag it ON it.tagId = t.id WHERE t.id = ? GROUP BY t.id, t.slug, t.label",
+        [sql.text(id)],
+    )?
+    let .Some(row) = existing else { fail ArchiveError { code: "NOT_FOUND", message: "Tag não encontrada." } }
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "slug", archive.core.json_str(row.slug))
+    detail = archive.core.object_set(detail, "label", archive.core.json_str(row.label))
+    detail = archive.core.object_set(detail, "itemCount", archive.core.json_i64(row.item_count))
+    let _ = log_operation("tag_delete", .None, .None, .None, .Some(detail))?
+    sql.exec("DELETE FROM Tag WHERE id = ?", [sql.text(id)])?
+    id.clone()
+}
+
+pub fn list_tags(query: Option<str>) -> Vec<archive.core.ArchivedItemTag> needs { sql.Db } fails { sql.Error } {
+    let rows = sql.query_as<TagDbRow>("SELECT id, slug, label FROM Tag ORDER BY slug ASC LIMIT 200", [])?
+    let needle = std.text.lower((query ?? "").trim())
+    let slug_needle = if needle.is_empty() { "" } else { archive.core.slugify_tag(needle) }
+    let out = Vec.new<archive.core.ArchivedItemTag>()
+    for tag in rows {
+        if !needle.is_empty() {
+            if !tag.slug.contains(slug_needle) && !std.text.lower(tag.label).contains(needle) { continue }
+        }
+        out.push(archive.core.ArchivedItemTag { slug: tag.slug.clone(), label: tag.label.clone() })
+        if out.len() >= 40u64 { break }
+    }
+    out
+}
+
+priv fn sort_strings(move items: Vec<str>) -> Vec<str> {
+    items.sort()
+    items
+}
+
+pub fn list_filter_options(category: Option<str>) -> archive.core.ArchiveFilterOptions needs { sql.Db } fails { sql.Error } {
+    let items = list_items(ListItemsFilter {
+        category: category.clone(),
+        class_name: .None,
+        item_type: .None,
+        tags: [],
+        galaxy: .None,
+        q: .None,
+        seed: .None,
+    })?
+    let classes = Set.new<str>()
+    let types = Set.new<str>()
+    let galaxies = Set.new<i64>()
+    let tags = Map.new<str, str>()
+    let pairs = Vec.new<(str, str)>()
+    for item in items {
+        if !item.class_name.is_empty() { classes.insert(item.class_name.clone()) }
+        if !item.ship_type.is_empty() { types.insert(item.ship_type.clone()) }
+        if item.galaxy is .Some(g) { galaxies.insert(g) }
+        for tag in item.tags {
+            if tags.lookup(tag.slug).is_none() { tags.insert(tag.slug.clone(), tag.label.clone()) }
+        }
+        pairs.push((item.category.clone(), item.ship_type.clone()))
+    }
+    let class_list = Vec.new<str>()
+    for value in classes.items_view() { class_list.push(value.clone()) }
+    let type_list = Vec.new<str>()
+    for value in types.items_view() { type_list.push(value.clone()) }
+    let galaxy_list = Vec.new<i64>()
+    for value in galaxies.items_view() { galaxy_list.push(value) }
+    galaxy_list.sort()
+    let tag_list = Vec.new<archive.core.ArchivedItemTag>()
+    let slugs = Vec.new<str>()
+    for slug in tags.keys_view() { slugs.push(slug.clone()) }
+    slugs = sort_strings(slugs)
+    for slug in slugs {
+        tag_list.push(archive.core.ArchivedItemTag { slug: slug.clone(), label: tags.lookup(slug) ?? slug.clone() })
+    }
+    archive.core.ArchiveFilterOptions {
+        classes: sort_strings(class_list),
+        types: sort_strings(type_list),
+        type_groups: archive.core.group_archive_types(pairs),
+        galaxies: galaxy_list,
+        tags: tag_list,
+    }
+}
+
+pub fn count_items_by_category() -> Map<str, i64> needs { sql.Db } fails { sql.Error } {
+    let grouped = sql.query_as<CategoryCountRow>("SELECT category, COUNT(*) AS n FROM ArchivedItem GROUP BY category", [])?
+    let counts = Map.new<str, i64>()
+    for row in grouped { counts.insert(row.category.clone(), row.n) }
+    let bases = sql.query_as<BaseMetaRow>("SELECT category, metadata FROM ArchivedItem WHERE category = 'base'", [])?
+    let remapped = Map.new<str, i64>()
+    for row in bases {
+        let metadata = parse_meta(row.metadata)
+        let rec = archive.core.as_record(metadata) ?? archive.core.json_empty_object()
+        let ship_type = archive.core.as_string(archive.core.json_get(rec, "shipType") ?? archive.core.json_null()) ?? ""
+        let ui = archive.core.archive_ui_category(row.category, ship_type, hint_extra(metadata))
+        if ui == "base" { continue }
+        remapped.insert(ui.clone(), (remapped.lookup(ui) ?? 0i64) + 1i64)
+    }
+    let remapped_total = 0i64
+    for key in remapped.keys_view() { remapped_total += remapped.lookup(key) ?? 0i64 }
+    if remapped_total > 0i64 {
+        for key in remapped.keys_view() {
+            counts.insert(key.clone(), (counts.lookup(key) ?? 0i64) + (remapped.lookup(key) ?? 0i64))
+        }
+        let next_base = (counts.lookup("base") ?? 0i64) - remapped_total
+        if next_base > 0i64 { counts.insert("base", next_base) } else { let _ = counts.remove("base") }
+    }
+    counts
+}
+
+pub fn get_item(id: str) -> ArchivedDetail needs { sql.Db } fails { ArchiveError, sql.Error } {
+    let row = sql.query_opt<ItemRow>("$ITEM_SELECT WHERE id = ?", [sql.text(id)])?
+    let .Some(found) = row else { fail ArchiveError { code: "NOT_FOUND", message: "Item não encontrado no arquivo." } }
+    let metadata = parse_meta(found.metadata)
+    let rec = archive.core.as_record(metadata)
+    let payload = if rec is .Some(obj) && archive.core.json_has(obj, "payload") && archive.core.json_has(obj, "gameVersion") {
+        archive.core.json_get(obj, "payload") ?? metadata.clone()
+    } else {
+        metadata.clone()
+    }
+    let parsed_meta = if rec is .Some(obj) && archive.core.json_has(obj, "gameVersion") && archive.core.json_has(obj, "payload") {
+        metadata.clone()
+    } else {
+        let fallback = archive.core.json_empty_object()
+        fallback = archive.core.object_set(fallback, "gameVersion", archive.core.json_i64(0i64))
+        fallback = archive.core.object_set(fallback, "payload", metadata.clone())
+        fallback
+    }
+    ArchivedDetail {
+        summary: to_summary(found.clone())?,
+        payload: payload,
+        metadata: parsed_meta,
+        source_save_id: found.source_save_id,
+    }
+}
+
+pub fn update_item(input: UpdateItemInput) -> ArchivedSummary needs { sql.Db, std.sys.Clock, std.sys.Random, std.sys.Fs } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    let existing = sql.query_opt<ItemRow>("$ITEM_SELECT WHERE id = ?", [sql.text(input.id)])?
+    let .Some(row) = existing else { fail ArchiveError { code: "NOT_FOUND", message: "Item não encontrado no arquivo." } }
+    if input.description is .Some(description) {
+        sql.exec("UPDATE ArchivedItem SET description = ?, updatedAt = ? WHERE id = ?", [sql.text(description), sql.int(now_ms()), sql.text(input.id)])?
+    }
+    if input.tags is .Some(tags) {
+        sync_tags(input.id, tags)?
+    }
+    if input.screenshot_path is .Some(next) {
+        let previous = row.screenshot_path.clone()
+        sql.exec("UPDATE ArchivedItem SET screenshotPath = ?, updatedAt = ? WHERE id = ?", [opt_text(next), sql.int(now_ms()), sql.text(input.id)])?
+        if previous is .Some(prev) && prev != (next ?? "") {
+            delete_screenshot(.Some(prev))
+        }
+    }
+    if input.notes.is_some() || input.class_name.is_some() || input.ship_type.is_some() || input.extra.is_some() {
+        let rec = archive.core.as_record(parse_meta(row.metadata)) ?? archive.core.json_empty_object()
+        let current_extra = extra_from_json(archive.core.json_get(rec, "extra") ?? archive.core.json_empty_object())
+        let extra = input.extra ?? current_extra
+        let notes = if input.notes is .Some(raw) { raw.trim() } else { archive.core.as_string(archive.core.json_get(rec, "notes") ?? archive.core.json_null()) ?? "" }
+        let metadata = rec.clone()
+        if input.class_name is .Some(class_name) {
+            if class_name is .Some(value) && !value.is_empty() {
+                metadata = archive.core.object_set(metadata, "className", archive.core.json_str(value))
+            } else {
+                metadata = archive.core.object_remove(metadata, "className")
+            }
+        }
+        if input.ship_type is .Some(ship_type) {
+            if ship_type is .Some(value) && !value.is_empty() {
+                metadata = archive.core.object_set(metadata, "shipType", archive.core.json_str(value))
+            } else {
+                metadata = archive.core.object_remove(metadata, "shipType")
+            }
+        }
+        if extra.len() > 0u64 {
+            metadata = archive.core.object_set(metadata, "extra", extra_json(extra))
+        }
+        if !notes.is_empty() {
+            metadata = archive.core.object_set(metadata, "notes", archive.core.json_str(notes))
+        } else {
+            metadata = archive.core.object_remove(metadata, "notes")
+        }
+        sql.exec("UPDATE ArchivedItem SET metadata = ?, updatedAt = ? WHERE id = ?", [sql.text(metadata.encode()), sql.int(now_ms()), sql.text(input.id)])?
+    }
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "name", archive.core.json_str(row.name))
+    detail = archive.core.object_set(detail, "seed", archive.core.json_str(row.seed))
+    detail = archive.core.object_set(detail, "description", archive.core.json_bool(input.description.is_some()))
+    detail = archive.core.object_set(detail, "notes", archive.core.json_bool(input.notes.is_some()))
+    detail = archive.core.object_set(detail, "tags", archive.core.json_bool(input.tags.is_some()))
+    detail = archive.core.object_set(detail, "screenshot", archive.core.json_bool(input.screenshot_path.is_some()))
+    detail = archive.core.object_set(detail, "rank", archive.core.json_bool(input.class_name.is_some() || input.extra.is_some()))
+    detail = archive.core.object_set(detail, "type", archive.core.json_bool(input.ship_type.is_some()))
+    let _ = log_operation("update", .Some(row.category.clone()), .Some(row.id.clone()), row.source_save_id, .Some(detail))?
+    let reloaded = sql.query_one<ItemRow>("$ITEM_SELECT WHERE id = ?", [sql.text(input.id)])?
+    to_summary(move reloaded)?
+}
+
+pub fn delete_item(id: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random, std.sys.Fs } fails { ArchiveError, sql.Error, std.sys.IoError } {
+    let existing = sql.query_opt<ItemRow>("$ITEM_SELECT WHERE id = ?", [sql.text(id)])?
+    let .Some(row) = existing else { fail ArchiveError { code: "NOT_FOUND", message: "Item não encontrado no arquivo." } }
+    let detail = archive.core.json_empty_object()
+    detail = archive.core.object_set(detail, "name", archive.core.json_str(row.name))
+    detail = archive.core.object_set(detail, "seed", archive.core.json_str(row.seed))
+    let _ = log_operation("delete", .Some(row.category.clone()), .Some(row.id.clone()), row.source_save_id, .Some(detail))?
+    sql.exec("DELETE FROM ArchivedItem WHERE id = ?", [sql.text(id)])?
+    delete_screenshot(row.screenshot_path)
+    id.clone()
+}
+
+pub fn list_logs(limit: i64, action: Option<str>) -> Vec<archive.contract.LogOut> needs { sql.Db } fails { sql.Error } {
+    let rows = if action is .Some(want) {
+        sql.query_as<LogFullRow>(
+            "SELECT id, action, category, itemId AS item_id, saveId AS save_id, detail, createdAt AS created_at FROM OperationLog WHERE action = ? ORDER BY createdAt DESC LIMIT ?",
+            [sql.text(want), sql.int(limit)],
+        )?
+    } else {
+        sql.query_as<LogFullRow>(
+            "SELECT id, action, category, itemId AS item_id, saveId AS save_id, detail, createdAt AS created_at FROM OperationLog ORDER BY createdAt DESC LIMIT ?",
+            [sql.int(limit)],
+        )?
+    }
+    let out = Vec.new<archive.contract.LogOut>()
+    for row in rows {
+        let owned = row.clone()
+        let item = if owned.item_id is .Some(item_id) {
+            sql.query_opt<LogItemRow>("SELECT name, seed, category FROM ArchivedItem WHERE id = ?", [sql.text(item_id)])?
+        } else { Option<LogItemRow>.None }
+        let save = if owned.save_id is .Some(save_id) {
+            sql.query_opt<LogSaveRow>("SELECT fileName AS file_name, saveName AS save_name FROM Save WHERE id = ?", [sql.text(save_id)])?
+        } else { Option<LogSaveRow>.None }
+        out.push(archive.contract.LogOut {
+            id: owned.id,
+            action: owned.action,
+            category: owned.category,
+            item_id: owned.item_id,
+            save_id: owned.save_id,
+            detail: if owned.detail is .Some(text) { .Some(parse_meta(text)) } else { .None },
+            created_at: owned.created_at,
+            item: if item is .Some(found) { .Some(archive.contract.LogItemOut { name: found.name, seed: found.seed, category: found.category }) } else { .None },
+            save: if save is .Some(found) { .Some(archive.contract.LogSaveOut { file_name: found.file_name, save_name: found.save_name }) } else { .None },
+        })
+    }
+    out
+}
+
+@derive(sql.Row)
+struct LogFullRow {
+    id: str
+    action: str
+    category: Option<str>
+    item_id: Option<str>
+    save_id: Option<str>
+    detail: Option<str>
+    created_at: i64
+}
+
+@derive(sql.Row)
+struct LogItemRow {
+    name: str
+    seed: str
+    category: str
+}
+
+@derive(sql.Row)
+struct LogSaveRow {
+    file_name: str
+    save_name: Option<str>
+}
+
+priv fn log_actions() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let rows = sql.query_as<LogRow>("SELECT action FROM OperationLog ORDER BY createdAt ASC", [])?
+    let out = Vec.new<str>()
+    for row in rows { out.push(row.action.clone()) }
+    out
+}
+
+priv fn meta(game_version: f64, class_name: Option<str>, ship_type: Option<str>, extra: Option<std.json.Value>, payload: std.json.Value) -> std.json.Value {
+    let obj = archive.core.json_empty_object()
+    obj = archive.core.object_set(obj, "gameVersion", archive.core.json_f64(game_version))
+    if class_name is .Some(v) { obj = archive.core.object_set(obj, "className", archive.core.json_str(v)) }
+    if ship_type is .Some(v) { obj = archive.core.object_set(obj, "shipType", archive.core.json_str(v)) }
+    if extra is .Some(v) { obj = archive.core.object_set(obj, "extra", v) }
+    archive.core.object_set(obj, "payload", payload)
+}
+
+priv fn extra_obj(pairs: Vec<(str, str)>) -> std.json.Value {
+    let obj = archive.core.json_empty_object()
+    for pair in pairs {
+        obj = archive.core.object_set(obj, pair.0, archive.core.json_str(pair.1))
+    }
+    obj
+}

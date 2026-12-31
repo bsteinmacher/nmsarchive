@@ -1,0 +1,126 @@
+namespace archive.server
+
+@derive(Eq, Show)
+pub struct MappingNodeError {
+    pub message: str
+}
+
+@derive(Eq, Show)
+pub struct MappingDownload {
+    pub version: str
+    pub dest: str
+    pub entries: u64
+}
+
+priv fn mapping_error_text(err: archive.core.MappingError) -> str {
+    match err {
+        .Invalid => "Arquivo de compatibilidade inválido",
+        .NoArray => "Arquivo de compatibilidade incompleto",
+        .Entry => "Arquivo de compatibilidade: entrada inválida",
+        .EntryKeys => "Arquivo de compatibilidade: entrada incompleta",
+    }
+}
+
+priv fn parse_mapping_text(raw: str) -> (std.json.Value, archive.core.MappingFile) fails { MappingNodeError } {
+    let json = std.json.Value.parse(raw) catch { std.json.Bad { .. } => fail MappingNodeError { message: "Arquivo de compatibilidade inválido" } }
+    let parsed = archive.core.parse_mapping_file(json) catch { e => fail MappingNodeError { message: mapping_error_text(e) } }
+    (json, parsed)
+}
+
+priv fn fetch_remote_mapping() -> (std.json.Value, archive.core.MappingFile) needs { http.Client } fails { MappingNodeError } {
+    let req = http.ClientRequest.get(archive.core.MAPPING_URL).with_max_response_bytes(16777216u64)
+    let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 10u32, strip_sensitive_cross_origin: true, allow_https_downgrade: false }) catch {
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail MappingNodeError { message: "Falha ao baixar a compatibilidade (0)" },
+    }
+    if resp.status < 200u16 || resp.status > 299u16 {
+        let status = resp.status.to_u64()
+        fail MappingNodeError { message: "Falha ao baixar a compatibilidade ($status)" }
+    }
+    let raw = std.text.from_utf8(resp.body) catch { std.Malformed { .. } => fail MappingNodeError { message: "Arquivo de compatibilidade inválido" } }
+    parse_mapping_text(raw)?
+}
+
+priv fn fetch_and_cache_mapping() -> archive.core.MappingFile needs { http.Client, std.sys.Fs } fails { MappingNodeError, std.sys.IoError } {
+    let (json, parsed) = fetch_remote_mapping()?
+    std.sys.Fs.make_dir_all(data_dir()?)?
+    std.sys.write_text(mapping_cache_path()?, json.encode())?
+    parsed
+}
+
+pub fn peek_remote_mapping_version() -> str needs { http.Client } fails { MappingNodeError } {
+    let (_, parsed) = fetch_remote_mapping()?
+    parsed.lib_mbin_version
+}
+
+pub fn load_mapping_cached() -> archive.core.MappingFile needs { http.Client, std.sys.Fs } fails { MappingNodeError, std.sys.IoError } {
+    let path = mapping_cache_path()?
+    if std.sys.Fs.exists(path)? {
+        let raw_opt: Option<str> = try std.sys.Fs.read_text(path)
+        if raw_opt is .Some(raw) {
+            let loaded = try parse_mapping_text(raw)
+            if loaded is .Ok(pair) { return pair.1 }
+        }
+    }
+    fetch_and_cache_mapping()?
+}
+
+pub fn refresh_mapping() -> archive.core.MappingFile needs { http.Client, std.sys.Fs } fails { MappingNodeError, std.sys.IoError } {
+    fetch_and_cache_mapping()?
+}
+
+priv fn download_mapping_json(dest: str) -> MappingDownload needs { http.Client, std.sys.Fs } fails { MappingNodeError, std.sys.IoError } {
+    let req = http.ClientRequest.get(archive.core.MAPPING_URL).with_max_response_bytes(16777216u64)
+    let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 10u32, strip_sensitive_cross_origin: true, allow_https_downgrade: false }) catch {
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail MappingNodeError { message: "Falha ao baixar mapping.json (0)" },
+    }
+    if resp.status < 200u16 || resp.status > 299u16 {
+        let status = resp.status.to_u64()
+        fail MappingNodeError { message: "Falha ao baixar mapping.json ($status)" }
+    }
+    let raw = std.text.from_utf8(resp.body) catch { std.Malformed { .. } => fail MappingNodeError { message: "Arquivo de compatibilidade inválido" } }
+    let (json, parsed) = parse_mapping_text(raw)?
+    if std.path.parent_view(dest) is .Some(dir) { std.sys.Fs.make_dir_all(dir.to_owned())? }
+    let text = json.encode()
+    text.push("\n")
+    std.sys.write_text(dest, text)?
+    MappingDownload { version: parsed.lib_mbin_version, dest: dest.clone(), entries: parsed.mapping.len() }
+}
+
+priv fn mapping_payload(version: str) -> str {
+    "{\"libMBIN_version\":\"$version\",\"Mapping\":[{\"Key\":\"F2P\",\"Value\":\"Version\"}]}"
+}
+
+test "grava o mapping baixado depois de validar o schema" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Url { url: archive.core.MAPPING_URL }, 200u16, mapping_payload("7.1.0.1")))
+        let dir = std.test.TempDir.with_prefix("nmsarchive-mapping-")?
+        defer dir.close_quiet()
+        let dest = dir.join("mapping.json")?
+        let result = download_mapping_json(dest)?
+        assert result.version == "7.1.0.1"
+        assert result.dest == dest
+        assert result.entries == 1u64
+        let written = std.json.Value.parse(std.sys.Fs.read_text(dest)?)?
+        assert archive.core.as_string(archive.core.json_get(written, "libMBIN_version") ?? archive.core.json_null()) == .Some("7.1.0.1")
+    }
+}
+
+test "lê a versão remota sem gravar o cache" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Url { url: archive.core.MAPPING_URL }, 200u16, mapping_payload("7.10.0.1")))
+        assert peek_remote_mapping_version()? == "7.10.0.1"
+    }
+}
+
+test "rejeita HTTP de erro e JSON sem Mapping" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Url { url: archive.core.MAPPING_URL }, 502u16, ""))
+        let message = try { download_mapping_json("/tmp/unused.json")?; "baixou" } catch { MappingNodeError { message, .. } => message, std.sys.IoError { .. } => "io" }
+        assert message.contains("502")
+    }
+    provide { std.sys.SystemFs, std.sys.SystemEnv, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.add_route(http.StubRoute.text(.Get, .Url { url: archive.core.MAPPING_URL }, 200u16, "{\"libMBIN_version\":\"x\"}"))
+        let message = try { download_mapping_json("/tmp/unused.json")?; "baixou" } catch { MappingNodeError { message, .. } => message, std.sys.IoError { .. } => "io" }
+        assert message.contains("incompleto")
+    }
+}

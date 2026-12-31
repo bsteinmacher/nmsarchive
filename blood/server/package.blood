@@ -1,7 +1,17 @@
-/// Servidor HTTP, SQLite e pasta do jogo. As capacidades do host entram na Fase 3.
+/// Servidor HTTP, SQLite e pasta do jogo.
 Package {
     name: "archive.server"
     version: "0.1.0"
-    caps: []
-    test_caps: []
+    entry: "archive.server.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "archive.core" }
+        Dep { name: "archive.contract" }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web" } }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
 }

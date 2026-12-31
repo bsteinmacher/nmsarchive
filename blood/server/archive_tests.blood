@@ -1,0 +1,396 @@
+namespace archive.server
+
+priv fn empty_filter() -> ListItemsFilter {
+    ListItemsFilter { category: .None, class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None }
+}
+
+priv fn payload_ship() -> std.json.Value {
+    std.json.Value.parse("{\"Name\":\"Horizon Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABCDEF\"]}}") ?? archive.core.json_empty_object()
+}
+
+test "arquiva, lista, atualiza tags, lê payload e registra o log" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let created = create_save_metadata("save2.hg", "Win|Final", .Some(6783i64), .Some("lz4"), .None, .Some("Test"), .Some(255i64), .Some(3600.0), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", .None)?
+        assert !created.save.id.is_empty()
+        let same = create_save_metadata("save2-copy.hg", "Win|Final", .None, .None, .None, .None, .None, .None, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", .None)?
+        assert !same.created
+        assert same.save.id == created.save.id
+        let tags = Vec.new<str>()
+        tags.push("fighter")
+        tags.push("S-class")
+        let archived = archive_item(ArchiveItemInput {
+            category: "ship",
+            name: "Horizon Vector",
+            seed: "0xABCDEF",
+            description: "Fighter do save de teste.",
+            metadata: meta(6783.0, .Some("S"), .Some("Fighter"), .None, payload_ship()),
+            screenshot_path: .None,
+            coordinates: .None,
+            galaxy: .Some(255i64),
+            source_save_id: .Some(created.save.id.clone()),
+            tags: tags,
+        })?
+        assert archived.ship_type == "Fighter"
+        assert archived.tags.len() == 2u64
+        let listed = list_items(ListItemsFilter { category: .Some("ship"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed.len() == 1u64
+        assert listed[0u64].id == archived.id
+        let detail = get_item(archived.id)?
+        assert archive.core.json_eq(detail.payload, payload_ship())
+        let renamed = Vec.new<str>()
+        renamed.push("exotic")
+        let updated = update_item(UpdateItemInput {
+            id: archived.id.clone(),
+            description: .Some("Atualizada."),
+            notes: .Some("Comprada em Euclid."),
+            tags: .Some(renamed),
+            screenshot_path: .None,
+            class_name: .None,
+            ship_type: .None,
+            extra: .None,
+        })?
+        assert updated.description == "Atualizada."
+        assert updated.notes == "Comprada em Euclid."
+        assert updated.tags.len() == 1u64
+        assert updated.tags[0u64].slug == "exotic"
+        let _ = delete_item(archived.id)?
+        let gone = get_item(archived.id) catch { ArchiveError { .. } => {
+            ArchivedDetail {
+                summary: ArchivedSummary {
+                    id: "", category: "", name: "", seed: "", description: "", notes: "",
+                    galaxy: .None, coordinates: .None, screenshot_path: .None, game_version: .None,
+                    class_name: "", ship_type: "", filename: "", extra: Map.new<str, str>(),
+                    identity_seed: .None, tags: [], created_at: 0i64, updated_at: 0i64,
+                },
+                payload: archive.core.json_null(),
+                metadata: archive.core.json_null(),
+                source_save_id: .None,
+            }
+        }, sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => {
+            ArchivedDetail {
+                summary: ArchivedSummary {
+                    id: "", category: "", name: "", seed: "", description: "", notes: "",
+                    galaxy: .None, coordinates: .None, screenshot_path: .None, game_version: .None,
+                    class_name: "", ship_type: "", filename: "", extra: Map.new<str, str>(),
+                    identity_seed: .None, tags: [], created_at: 0i64, updated_at: 0i64,
+                },
+                payload: archive.core.json_null(),
+                metadata: archive.core.json_null(),
+                source_save_id: .None,
+            }
+        } }
+        assert gone.summary.id.is_empty()
+        let actions = log_actions()?
+        assert actions.len() == 4u64
+        assert actions[0u64] == "save_create"
+        assert actions[1u64] == "archive"
+        assert actions[2u64] == "update"
+        assert actions[3u64] == "delete"
+    }
+}
+
+test "aceita as categorias arquiváveis da Fase 3" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let archived = archive_item(ArchiveItemInput {
+            category: "multitool",
+            name: "Atlas Sceptre",
+            seed: "0x1",
+            description: "staff atlas",
+            metadata: meta(1.0, .None, .Some("Atlas Staff"), .None, archive.core.json_empty_object()),
+            screenshot_path: .None,
+            coordinates: .None,
+            galaxy: .None,
+            source_save_id: .None,
+            tags: [],
+        })?
+        assert archived.category == "multitool"
+        assert archived.ship_type == "Voltaic Staff"
+    }
+}
+
+test "atualiza o tipo da multi-tool no metadata" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let tags = Vec.new<str>()
+        tags.push("Multi-tool")
+        let archived = archive_item(ArchiveItemInput {
+            category: "multitool",
+            name: "Pistol placeholder",
+            seed: "0xmt1",
+            description: "tipo ainda genérico",
+            metadata: meta(1.0, .None, .Some("Multi-tool"), .None, archive.core.json_empty_object()),
+            screenshot_path: .None,
+            coordinates: .None,
+            galaxy: .None,
+            source_save_id: .None,
+            tags: tags,
+        })?
+        assert archived.ship_type == "Multi-tool"
+        let next_tags = Vec.new<str>()
+        next_tags.push("Pistol")
+        let updated = update_item(UpdateItemInput {
+            id: archived.id.clone(),
+            description: .None,
+            notes: .None,
+            tags: .Some(next_tags),
+            screenshot_path: .None,
+            class_name: .None,
+            ship_type: .Some(.Some("Pistol")),
+            extra: .None,
+        })?
+        assert updated.ship_type == "Pistol"
+        assert updated.tags[0u64].label == "Pistol"
+        let _ = delete_item(archived.id)?
+    }
+}
+
+test "guarda Atk/Agi/HP do companion no metadata, sem mexer no payload" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let extra = extra_obj([("biome", "Radioactive"), ("element", "Radioactive")])
+        let payload = std.json.Value.parse("{\"CreatureSeed\":[true,\"0x3c\"]}") ?? archive.core.json_empty_object()
+        let archived = archive_item(ArchiveItemInput {
+            category: "companion",
+            name: "Sodelle",
+            seed: "0x3c",
+            description: "pet da arena",
+            metadata: meta(1.0, .None, .None, .Some(extra), payload.clone()),
+            screenshot_path: .None,
+            coordinates: .None,
+            galaxy: .None,
+            source_save_id: .None,
+            tags: [],
+        })?
+        assert archived.extra.lookup("biome") == .Some("Radioactive")
+        let rank = Map.new<str, str>()
+        rank.insert("biome", "Radioactive")
+        rank.insert("element", "Radioactive")
+        rank.insert("rank", "S/S/S")
+        rank.insert("atk", "S")
+        rank.insert("agi", "S")
+        rank.insert("hp", "S")
+        let updated = update_item(UpdateItemInput {
+            id: archived.id.clone(),
+            description: .None,
+            notes: .None,
+            tags: .None,
+            screenshot_path: .None,
+            class_name: .Some(.Some("S/S/S")),
+            ship_type: .None,
+            extra: .Some(rank),
+        })?
+        assert updated.class_name == "S/S/S"
+        let detail = get_item(archived.id)?
+        let extra_meta = extra_from_json(archive.core.json_get(detail.metadata, "extra") ?? archive.core.json_empty_object())
+        assert extra_meta.lookup("rank") == .Some("S/S/S")
+        assert extra_meta.lookup("atk") == .Some("S")
+        assert archive.core.json_eq(detail.payload, payload)
+    }
+}
+
+test "expõe identitySeed do payload mesmo com CreatureSeed 0x0" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let payload = std.json.Value.parse("{\"CreatureID\":\"^FIEND\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":1,\"GenusSeed\":1}") ?? archive.core.json_empty_object()
+        let archived = archive_item(ArchiveItemInput {
+            category: "companion",
+            name: "UI_FIEND_NAME",
+            seed: "0x0",
+            description: "fiend do teste",
+            metadata: meta(1.0, .None, .None, .None, payload),
+            screenshot_path: .None,
+            coordinates: .None,
+            galaxy: .None,
+            source_save_id: .None,
+            tags: [],
+        })?
+        let .Some(identity) = archived.identity_seed else { assert false }
+        assert identity.starts_with("0x")
+        assert identity != "0x0"
+        let listed = list_items(ListItemsFilter { category: .Some("companion"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed[0u64].identity_seed == archived.identity_seed
+    }
+}
+
+test "lista FreighterBase em cargueiras, não em bases" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let interior = archive_item(ArchiveItemInput {
+            category: "base", name: "Base Cargueira", seed: "0x79ff", description: "interior da frota",
+            metadata: meta(1.0, .None, .Some("Cargueira"), .Some(extra_obj([("baseType", "FreighterBase"), ("objects", "616")])), std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"FreighterBase\"}}") ?? archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let planet = archive_item(ArchiveItemInput {
+            category: "base", name: "Casa", seed: "0x11", description: "base planetária",
+            metadata: meta(1.0, .None, .Some("Planeta"), .Some(extra_obj([("baseType", "HomePlanetBase")])), archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let freighter = archive_item(ArchiveItemInput {
+            category: "freighter", name: "Omen", seed: "0xab", description: "cargueira atual",
+            metadata: meta(1.0, .None, .Some("Pirate"), .None, std.json.Value.parse("{\"kind\":\"current\"}") ?? archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let listed_f = list_items(ListItemsFilter { category: .Some("freighter"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed_f.filter { row => row.id == interior.id }.len() == 1u64
+        assert listed_f.filter { row => row.id == freighter.id }.len() == 1u64
+        assert listed_f.filter { row => row.id == planet.id }.len() == 0u64
+        let listed_b = list_items(ListItemsFilter { category: .Some("base"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed_b.filter { row => row.id == interior.id }.len() == 0u64
+        assert listed_b.filter { row => row.id == planet.id }.len() == 1u64
+        let counts = count_items_by_category()?
+        assert (counts.lookup("freighter") ?? 0i64) >= 2i64
+        assert listed_b.len().to_i64() == (counts.lookup("base") ?? 0i64)
+        let _ = delete_item(interior.id)?
+        let _ = delete_item(planet.id)?
+        let _ = delete_item(freighter.id)?
+    }
+}
+
+test "lista Deep Space e Space Station COSMOS, inclusive itens velhos category=base" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let old_deep = archive_item(ArchiveItemInput {
+            category: "base", name: "Orbital antiga", seed: "0xaaa1", description: "arquivada como base antes da 4b",
+            metadata: meta(6785.0, .None, .Some("PlayerSpaceBase"), .Some(extra_obj([("baseType", "PlayerSpaceBase"), ("objects", "40")])), std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"}}") ?? archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let new_deep = archive_item(ArchiveItemInput {
+            category: "deepspace", name: "Orbital nova", seed: "0xaaa2", description: "envelope deepspace",
+            metadata: meta(6785.0, .None, .Some("Deep Space"), .Some(extra_obj([("baseType", "PlayerSpaceBase")])), std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"}}") ?? archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let old_station = archive_item(ArchiveItemInput {
+            category: "base", name: "Estação antiga", seed: "0xbbb1", description: "arquivada como base",
+            metadata: meta(6785.0, .None, .None, .Some(extra_obj([("baseType", "PlayerSpaceStationBase"), ("objects", "200")])), std.json.Value.parse("{\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"}}") ?? archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let planet = archive_item(ArchiveItemInput {
+            category: "base", name: "Casa", seed: "0x11", description: "planetária",
+            metadata: meta(1.0, .None, .Some("Planeta"), .Some(extra_obj([("baseType", "HomePlanetBase")])), archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        let listed_deep = list_items(ListItemsFilter { category: .Some("deepspace"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed_deep.filter { row => row.id == old_deep.id }.len() == 1u64
+        assert listed_deep.filter { row => row.id == new_deep.id }.len() == 1u64
+        assert listed_deep.filter { row => row.id == planet.id }.len() == 0u64
+        let listed_station = list_items(ListItemsFilter { category: .Some("spacestation"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed_station.filter { row => row.id == old_station.id }.len() == 1u64
+        assert listed_station.filter { row => row.id == planet.id }.len() == 0u64
+        let listed_bases = list_items(ListItemsFilter { category: .Some("base"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed_bases.filter { row => row.id == planet.id }.len() == 1u64
+        assert listed_bases.filter { row => row.id == old_deep.id }.len() == 0u64
+        let counts = count_items_by_category()?
+        assert (counts.lookup("deepspace") ?? 0i64) >= 2i64
+        assert (counts.lookup("spacestation") ?? 0i64) >= 1i64
+        assert listed_bases.len().to_i64() == (counts.lookup("base") ?? 0i64)
+        let _ = delete_item(old_deep.id)?
+        let _ = delete_item(new_deep.id)?
+        let _ = delete_item(old_station.id)?
+        let _ = delete_item(planet.id)?
+    }
+}
+
+test "filtra S-class + tag exotic e ignora o resto" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let hit = archive_item(ArchiveItemInput {
+            category: "ship", name: "Golden Vector", seed: "0xaaa", description: "exotic de teste",
+            metadata: meta(1.0, .Some("S"), .Some("Exotic"), .None, archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .Some(0i64), source_save_id: .None, tags: ["exotic", "keeper"],
+        })?
+        let miss_class = archive_item(ArchiveItemInput {
+            category: "ship", name: "Hauler", seed: "0xbbb", description: "também exotic",
+            metadata: meta(1.0, .Some("A"), .Some("Hauler"), .None, archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: ["exotic"],
+        })?
+        let miss_tag = archive_item(ArchiveItemInput {
+            category: "ship", name: "Fighter S", seed: "0xccc", description: "S sem a tag",
+            metadata: meta(1.0, .Some("S"), .Some("Fighter"), .None, archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: ["fighter"],
+        })?
+        let filtered = list_items(ListItemsFilter { category: .Some("ship"), class_name: .Some("S"), item_type: .None, tags: ["exotic"], galaxy: .None, q: .None, seed: .None })?
+        assert filtered.len() == 1u64
+        assert filtered[0u64].id == hit.id
+        let by_text = list_items(ListItemsFilter { category: .None, class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .Some("golden"), seed: .None })?
+        assert by_text.len() == 1u64 && by_text[0u64].id == hit.id
+        let by_galaxy = list_items(ListItemsFilter { category: .None, class_name: .None, item_type: .None, tags: [], galaxy: .Some(0i64), q: .None, seed: .None })?
+        assert by_galaxy.filter { row => row.id == hit.id }.len() == 1u64
+        assert by_galaxy.filter { row => row.id == miss_class.id }.len() == 0u64
+        let tags = list_tags(.Some("exo"))?
+        assert tags.filter { t => t.slug == "exotic" }.len() == 1u64
+        let _ = delete_item(hit.id)?
+        let _ = delete_item(miss_class.id)?
+        let _ = delete_item(miss_tag.id)?
+    }
+}
+
+test "guarda screenshotPath no resumo" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let path = "22222222-2222-4222-8222-222222222222.webp"
+        let archived = archive_item(ArchiveItemInput {
+            category: "ship", name: "Com foto", seed: "0xddd", description: "tem screenshot",
+            metadata: meta(1.0, .Some("S"), .Some("Fighter"), .None, archive.core.json_empty_object()),
+            screenshot_path: .Some(path.clone()), coordinates: .None, galaxy: .None, source_save_id: .None, tags: [],
+        })?
+        assert archived.screenshot_path == .Some(path.clone())
+        let listed = list_items(ListItemsFilter { category: .Some("ship"), class_name: .None, item_type: .None, tags: [], galaxy: .None, q: .None, seed: .None })?
+        assert listed[0u64].screenshot_path == .Some(path)
+        let _ = delete_item(archived.id)?
+    }
+}
+
+test "não lista FreighterBase em bases mesmo com filtro de tag" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let interior = archive_item(ArchiveItemInput {
+            category: "base", name: "Interior tagged", seed: "0xee", description: "exotic interior",
+            metadata: meta(1.0, .None, .Some("Cargueira"), .Some(extra_obj([("baseType", "FreighterBase")])), archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: ["exotic"],
+        })?
+        let filtered_base = list_items(ListItemsFilter { category: .Some("base"), class_name: .None, item_type: .None, tags: ["exotic"], galaxy: .None, q: .None, seed: .None })?
+        assert filtered_base.filter { row => row.id == interior.id }.len() == 0u64
+        let filtered_freighter = list_items(ListItemsFilter { category: .Some("freighter"), class_name: .None, item_type: .None, tags: ["exotic"], galaxy: .None, q: .None, seed: .None })?
+        assert filtered_freighter.filter { row => row.id == interior.id }.len() == 1u64
+        let _ = delete_item(interior.id)?
+    }
+}
+
+test "cria, renomeia e exclui tags do arquivo" {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        migrate_archive()?
+        let created = create_tag("Tóxico")?
+        assert created.slug == "toxico"
+        assert created.label == "Tóxico"
+        assert created.item_count == 0i64
+        let clash = create_tag("toxico") catch {
+            ArchiveError { code, .. } => TagRow { id: code, slug: "", label: "", item_count: 0i64 },
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => TagRow { id: "other", slug: "", label: "", item_count: 0i64 },
+            std.sys.IoError { .. } => TagRow { id: "other", slug: "", label: "", item_count: 0i64 },
+        }
+        assert clash.id == "CONFLICT"
+        let renamed = update_tag(created.id, "Toxic")?
+        assert renamed.slug == "toxic"
+        assert renamed.label == "Toxic"
+        let listed = list_all_tags()?
+        assert listed.filter { tag => tag.id == renamed.id && tag.label == "Toxic" }.len() == 1u64
+        let item = archive_item(ArchiveItemInput {
+            category: "companion", name: "Tagged pet", seed: "0xabc1", description: "usa a tag",
+            metadata: meta(1.0, .None, .None, .None, archive.core.json_empty_object()),
+            screenshot_path: .None, coordinates: .None, galaxy: .None, source_save_id: .None, tags: ["Toxic"],
+        })?
+        assert item.tags[0u64].slug == "toxic"
+        let _ = delete_tag(renamed.id)?
+        let missing = update_tag(renamed.id, "Ice") catch {
+            ArchiveError { code, .. } => TagRow { id: code, slug: "", label: "", item_count: 0i64 },
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => TagRow { id: "other", slug: "", label: "", item_count: 0i64 },
+            std.sys.IoError { .. } => TagRow { id: "other", slug: "", label: "", item_count: 0i64 },
+        }
+        assert missing.id == "NOT_FOUND"
+        let after = get_item(item.id)?
+        assert after.summary.tags.len() == 0u64
+        let _ = delete_item(item.id)?
+    }
+}
