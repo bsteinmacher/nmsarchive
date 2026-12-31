@@ -1,0 +1,129 @@
+/// Coluna da direita: recolhida mostra só o ícone e lista só a sessão.
+namespace archive.ui
+
+pub fn draw_activity_rail_trigger<M: std.Storable + std.Clone>(mut v: web.View<M>, open: bool, dirty: bool, controls: str, msg: M) {
+    let label = if dirty {
+        if open { message("settings.activityCollapseDirty") } else { message("settings.activityOpenDirty") }
+    } else if open {
+        message("settings.activityCollapse")
+    } else {
+        message("settings.activityOpen")
+    }
+    draw_button(mut v, "activity-toggle", .Ghost, .Icon, "", false, msg) { v =>
+        v.attr("aria-expanded", if open { "true" } else { "false" })
+        if !controls.is_empty() { v.attr("aria-controls", controls) }
+        v.attr("aria-label", label)
+        v.span(class: "relative") { v =>
+            if open { icon_chevron_right(mut v) } else { icon_chevron_left(mut v) }
+            if dirty {
+                v.span(class: "absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary") { _v => () }
+            }
+        }
+    }
+}
+
+priv fn draw_session_entry<M: std.Storable + std.Clone>(mut v: web.View<M>, event: SessionActivityEvent) {
+    let label = session_activity_label(event)
+    let when = format_short_datetime(event.at_ms)
+    if activity_is_lifecycle(event.kind) {
+        v.el("li", class: "grid gap-1.5 px-2 py-2") { v =>
+            v.div(class: "border-t border-border") { v => v.attr("role", "separator") }
+            v.p(class: "text-center text-sm") { v => v.text(label.clone()) }
+            v.el("time", class: "text-center text-xs text-muted-foreground") { v =>
+                v.text(when.clone())
+            }
+        }
+    } else {
+        v.el("li", class: "rounded-lg px-2 py-1.5 text-sm") { v =>
+            v.p { v => v.text(label.clone()) }
+            v.el("time", class: "text-xs text-muted-foreground") { v => v.text(when.clone()) }
+        }
+    }
+}
+
+priv fn draw_activity_feed<M: std.Storable + std.Clone>(mut v: web.View<M>, events: Vec<SessionActivityEvent>) {
+    v.div(class: "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain") { v =>
+        if events.len() == 0u64 {
+            v.p(class: "mt-auto px-3 py-2 text-sm text-muted-foreground") { v =>
+                v.text(message("settings.activityEmpty"))
+            }
+        } else {
+            v.el("ol", class: "mt-auto flex flex-col gap-0.5 p-3") { v =>
+                for event in events { draw_session_entry(mut v, event) }
+            }
+        }
+    }
+}
+
+priv fn draw_rail_body<M: std.Storable + std.Clone>(mut v: web.View<M>, heading_id: str, events: Vec<SessionActivityEvent>, save_ready: bool, dirty: bool, noop: M) {
+    v.h2(class: "sr-only") { v =>
+        v.attr("id", heading_id)
+        v.text(message("settings.activityHeading"))
+    }
+    draw_activity_feed(mut v, events)
+    v.div(class: "grid shrink-0 gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]") { v =>
+        draw_button(mut v, "save-actions", if dirty { .Default } else { .Outline }, .Default, "w-full", true, noop) { v =>
+            icon_save(mut v)
+            v.text(message("common.save"))
+            icon_chevron_up(mut v, "ms-auto")
+        }
+        if !save_ready {
+            v.p(class: "text-xs text-muted-foreground") { v => v.text(message("settings.activityNeedSave")) }
+        }
+    }
+}
+
+pub fn draw_activity_rail<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    mobile: bool,
+    open: bool,
+    dirty: bool,
+    save_ready: bool,
+    events: Vec<SessionActivityEvent>,
+    sheet: web.ui.Dialog,
+    sheet_send: (move web.ui.Dialog.Event) -> M,
+    close_msg: M,
+    toggle_msg: M,
+) {
+    if mobile {
+        let _ = draw_sheet(sheet, mut v, "activity-rail", sheet_send, .Right, message("settings.activityHeading"), "gap-0 p-0 sm:max-w-sm", false, "Close", close_msg, { v =>
+            v.div(class: "flex h-full min-h-0 flex-col") { v =>
+                v.div(class: "flex h-12 shrink-0 items-center gap-2 border-b px-2") { v =>
+                    draw_activity_rail_trigger(mut v, open, dirty, "activity-panel", toggle_msg)
+                    v.span(class: "font-heading text-sm font-medium") { v => v.text(message("settings.activityTitle")) }
+                }
+                draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, toggle_msg.clone())
+            }
+        })
+        return
+    }
+    let width = if open { "w-80" } else { "w-12" }
+    let aside_class = "hidden h-svh shrink-0 flex-col border-l bg-sidebar text-sidebar-foreground md:flex motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-linear $width"
+    v.aside(class: aside_class) { v =>
+        v.attr("data-state", if open { "expanded" } else { "collapsed" })
+        v.div(class: if open { "flex h-12 shrink-0 items-center gap-2 overflow-hidden px-2" } else { "flex h-12 shrink-0 items-center gap-2 overflow-hidden px-2 justify-center" }) { v =>
+            draw_activity_rail_trigger(mut v, open, dirty, "activity-panel", toggle_msg)
+            v.span(class: if open { "font-heading text-sm font-medium" } else { "font-heading text-sm font-medium sr-only" }) { v =>
+                v.text(message("settings.activityTitle"))
+            }
+        }
+        v.div(class: if open { "flex min-h-0 flex-1 flex-col overflow-hidden" } else { "flex min-h-0 flex-1 flex-col overflow-hidden invisible w-0" }) { v =>
+            v.attr("id", "activity-panel")
+            v.attr("aria-labelledby", "activity-heading")
+            if !open {
+                v.attr("aria-hidden", "true")
+                v.attr("inert", "")
+            }
+            draw_rail_body(mut v, "activity-heading", events, save_ready, dirty, toggle_msg.clone())
+        }
+    }
+}
+
+test "activity rail collapsed keeps the toggle and empty copy" {
+    let html = web.render_html { v =>
+        draw_activity_rail(mut v, false, false, false, false, [], web.ui.Dialog.new(), { move _ev => () }, (), ())
+    }
+    assert html.contains("Atividade")
+    assert html.contains("data-state=\"collapsed\"")
+    assert html.contains("Abrir atividade")
+}

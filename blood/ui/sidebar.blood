@@ -180,6 +180,34 @@ pub fn draw_sidebar_menu_button<M: std.Storable + std.Clone>(
     }
 }
 
+pub fn draw_sidebar_menu_link<M: std.Storable>(
+    mut v: web.View<M>,
+    key: str,
+    href: str,
+    active: bool,
+    collapsed: bool,
+    tooltip: str,
+    body: (mut web.View<M>) -> (),
+) {
+    if collapsed && !tooltip.is_empty() {
+        draw_tooltip(mut v, "tip-$key", tooltip, .Right, false) { v =>
+            v.link(href, key: key, class: MENU_BUTTON) { v =>
+                v.attr("data-slot", "sidebar-menu-button")
+                v.attr("data-sidebar", "menu-button")
+                if active { v.attr("data-active", "true") } else { v.attr("data-active", "false") }
+                body(mut v)
+            }
+        }
+    } else {
+        v.link(href, key: key, class: MENU_BUTTON) { v =>
+            v.attr("data-slot", "sidebar-menu-button")
+            v.attr("data-sidebar", "menu-button")
+            if active { v.attr("data-active", "true") } else { v.attr("data-active", "false") }
+            body(mut v)
+        }
+    }
+}
+
 pub fn draw_sidebar_menu_badge<M>(mut v: web.View<M>, text: str) {
     v.div(class: "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden") { v =>
         v.attr("data-slot", "sidebar-menu-badge")

@@ -1,0 +1,166 @@
+/// Sidebar do arquivo: categorias, save aberto, Settings e Theme.
+namespace archive.ui
+
+pub fn category_count(counts: Vec<(str, i64)>, category: str) -> i64 {
+    if category == "base" {
+        return count_of(counts, "base") + count_of(counts, "deepspace") + count_of(counts, "spacestation")
+    }
+    count_of(counts, category)
+}
+
+pub fn counts_total(counts: Vec<(str, i64)>) -> i64 {
+    let total = 0i64
+    for row in counts { total += row.1 }
+    total
+}
+
+priv fn count_of(counts: Vec<(str, i64)>, category: str) -> i64 {
+    for row in counts {
+        if row.0 == category { return row.1 }
+    }
+    0i64
+}
+
+pub fn parse_counts_json(text: str) -> Vec<(str, i64)> {
+    let out = Vec.new<(str, i64)>()
+    let value = std.json.Value.parse(text) ?? return out
+    if !value.is_object() { return out }
+    for category in archive.core.categories() {
+        if archive.core.json_get(value, category) is .Some(raw) {
+            if archive.core.as_number(raw) is .Some(n) {
+                out.push((category.clone(), n.to_i64()))
+            }
+        }
+    }
+    out
+}
+
+priv fn draw_category_icon<M>(mut v: web.View<M>, category: str) {
+    match category {
+        "ship" => icon_rocket(mut v),
+        "multitool" => icon_swords(mut v),
+        "freighter" => icon_truck(mut v),
+        "frigate" => icon_telescope(mut v),
+        "squadron" => icon_users(mut v),
+        "companion" => icon_dog(mut v),
+        "wonder" => icon_sparkles(mut v),
+        "exosuit" => icon_shirt(mut v),
+        "base" => icon_landmark(mut v),
+        "deepspace" => icon_orbit(mut v),
+        "spacestation" => icon_satellite(mut v),
+        _ => icon_package(mut v),
+    }
+}
+
+pub fn draw_app_sidebar<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    path: str,
+    collapsed: bool,
+    save_ready: bool,
+    counts: Vec<(str, i64)>,
+    dark: bool,
+    theme_msg: M,
+    rail_msg: M,
+) {
+    let archive_home = path == "/" || path == "/archive"
+    let total = counts_total(counts)
+    let total_badge = "$total"
+    draw_sidebar(mut v, !collapsed) { v =>
+        draw_sidebar_header(mut v) { v =>
+            v.div(class: "flex h-12 items-center gap-2 overflow-hidden px-2 group-data-[collapsible=icon]:justify-center") { v =>
+                icon_package(mut v)
+                v.span(class: "font-heading font-medium group-data-[collapsible=icon]:hidden") { v =>
+                    v.text("NMS Archive")
+                }
+            }
+        }
+        draw_sidebar_content(mut v) { v =>
+            draw_sidebar_group(mut v) { v =>
+                draw_sidebar_group_label(mut v) { v => v.text(message("nav.archiveGroup")) }
+                draw_sidebar_group_content(mut v) { v =>
+                    draw_sidebar_menu(mut v) { v =>
+                        draw_sidebar_menu_item(mut v) { v =>
+                            draw_sidebar_menu_link(mut v, "all", "/", archive_home, collapsed, message("common.all")) { v =>
+                                icon_layout_grid(mut v)
+                                v.span { v => v.text(message("common.all")) }
+                            }
+                            if total > 0i64 {
+                                draw_sidebar_menu_badge(mut v, total_badge)
+                            }
+                        }
+                        for category in archive.core.sidebar_categories() {
+                            let slug = category.clone()
+                            let href = archive.core.archive_href(.Some(slug.clone()))
+                            let count = category_count(counts, slug)
+                            let label = category_label(slug)
+                            let key = "archive-$slug"
+                            let badge = "$count"
+                            draw_sidebar_menu_item(mut v) { v =>
+                                draw_sidebar_menu_link(mut v, key.clone(), href.clone(), path == href, collapsed, label.clone()) { v =>
+                                    draw_category_icon(mut v, slug.clone())
+                                    v.span { v => v.text(label.clone()) }
+                                }
+                                if count > 0i64 {
+                                    draw_sidebar_menu_badge(mut v, badge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            draw_sidebar_separator(mut v)
+            draw_sidebar_group(mut v) { v =>
+                draw_sidebar_group_label(mut v) { v => v.text(message("nav.openSaveGroup")) }
+                draw_sidebar_group_content(mut v) { v =>
+                    draw_sidebar_menu(mut v) { v =>
+                        draw_sidebar_menu_item(mut v) { v =>
+                            draw_sidebar_menu_link(mut v, "dashboard", "/save", path == "/save", collapsed, message("nav.dashboard")) { v =>
+                                icon_layout_dashboard(mut v)
+                                v.span { v => v.text(message("nav.dashboard")) }
+                            }
+                        }
+                        if save_ready {
+                            for category in archive.core.sidebar_categories() {
+                                let slug = category.clone()
+                                let href = archive.core.save_href(slug)
+                                let label = category_label(slug)
+                                let key = "save-$slug"
+                                draw_sidebar_menu_item(mut v) { v =>
+                                    draw_sidebar_menu_link(mut v, key.clone(), href.clone(), path == href, collapsed, label.clone()) { v =>
+                                        draw_category_icon(mut v, slug.clone())
+                                        v.span { v => v.text(label.clone()) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        draw_sidebar_footer(mut v) { v =>
+            draw_sidebar_menu(mut v) { v =>
+                draw_sidebar_menu_item(mut v) { v =>
+                    draw_sidebar_menu_link(mut v, "settings", "/settings", path == "/settings", collapsed, message("nav.settings")) { v =>
+                        icon_settings(mut v)
+                        v.span { v => v.text(message("nav.settings")) }
+                    }
+                }
+            }
+            draw_theme_toggle(mut v, dark, theme_msg)
+        }
+        draw_sidebar_rail(mut v, rail_msg)
+    }
+}
+
+test "sidebar lists archive categories and settings" {
+    let html = web.render_html { v =>
+        draw_app_sidebar(mut v, "/", false, false, [("ship", 2i64)], true, (), ())
+    }
+    assert html.contains("Personal Archive")
+    assert html.contains("Naves")
+    assert html.contains("Exotraje")
+    assert html.contains("Settings")
+    assert html.contains("Theme")
+    assert html.contains("href=\"/archive/ship\"")
+    assert !html.contains("href=\"/ship\"")
+}

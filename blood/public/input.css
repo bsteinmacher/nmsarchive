@@ -5,7 +5,7 @@
 @source "../ui";
 @source "../wasm";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -86,7 +86,8 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
-.dark {
+.dark,
+[data-theme="dark"] {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -174,18 +175,6 @@
   }
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-}
-
 dialog.nms-dialog:not([open]),
 dialog.nms-sheet:not([open]) {
   display: none;
@@ -216,6 +205,15 @@ dialog.nms-sheet:not([open]) {
 
   dialog.nms-sheet::backdrop {
     background: rgb(0 0 0 / 10%);
+  }
+
+  /* O blood-web envolve o miolo em .bw-dialog__body. Sem isto o sheet
+     não estica e o rodapé do trilho de atividade sobe. */
+  dialog.nms-sheet[open] > .bw-dialog__body {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
   }
 }
 

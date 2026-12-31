@@ -1,0 +1,67 @@
+/// Mesmo HTML em toda rota do app. Cookie da sidebar entra nas props da ilha.
+namespace archive.server
+
+priv fn html_attr(raw: str) -> str {
+    let amp = std.text.replace(raw, "&", "&amp;")
+    let quot = std.text.replace(amp, "\"", "&quot;")
+    let lt = std.text.replace(quot, "<", "&lt;")
+    std.text.replace(lt, ">", "&gt;")
+}
+
+priv fn public_dir() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(cwd()?, "public")
+}
+
+priv fn looks_like_asset(path: str) -> bool {
+    let parts = path.split("/")
+    if parts.len() == 0u64 { return false }
+    let last = parts[parts.len() - 1u64]
+    last.contains(".")
+}
+
+priv fn spa_html(path: str, cookie: str) -> str {
+    let props = archive.ui.AppProps {
+        path: path.clone(),
+        sidebar_open: archive.ui.sidebar_open_from_cookie(cookie),
+        theme: "dark",
+    }
+    let hex = web.hex_encode(web.encode(props))
+    let safe_hex = html_attr(hex)
+    let title = html_attr(archive.ui.message("common.metaTitle"))
+    let desc = html_attr(archive.ui.message("common.metaDescription"))
+    let loading = "Carregando archive.wasm..."
+    "<!doctype html>
+<html lang=\"pt-BR\" data-theme=\"dark\" class=\"dark\">
+<head>
+  <meta charset=\"utf-8\">
+  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+  <title>$title</title>
+  <meta name=\"description\" content=\"$desc\">
+  <link rel=\"icon\" href=\"/favicon.ico\">
+  <link rel=\"stylesheet\" href=\"/app.css\">
+  <script type=\"module\" src=\"/blood-boot-prod.min.js\"></script>
+  <script src=\"/page.js\"></script>
+</head>
+<body class=\"min-h-full font-sans antialiased\">
+  <div data-bw-island=\"nmsarchive\" data-bw-src=\"/archive.wasm\" data-bw-boot=\"eager\" data-bw-feat=\"host\" data-bw-props=\"$safe_hex\">
+    <p>$loading</p>
+  </div>
+</body>
+</html>
+"
+}
+
+pub fn handle_spa(req: http.Request) -> http.Response needs { std.sys.Fs } {
+    let path = request_path(req)
+    if path.starts_with("/api/") || path == "/api" { return http.Response.status(404u16) }
+    if looks_like_asset(path) {
+        let root = public_dir() catch { std.sys.IoError { .. } => return http.Response.status(500u16) }
+        let file = http.serve_file(std.path.OsPath.from_str(root), path, req, http.FileOptions { cache_control: .Some("no-store") })
+        if file.status != 404u16 { return file }
+    }
+    let cookie = req.header("Cookie") ?? (req.header("cookie") ?? "")
+    let html = spa_html(path, cookie)
+    http.Response.bytes(200u16, std.bytes.of_str(html))
+        .with_content_type("text/html; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+}

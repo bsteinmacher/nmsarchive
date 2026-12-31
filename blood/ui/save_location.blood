@@ -1,0 +1,286 @@
+/// Pasta do jogo só pela rota local. A escolha pelo navegador não entra.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct LocalFolder {
+    pub path: str = ""
+    pub name: str = ""
+    pub storage: str = ""
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SlotSummary {
+    pub game_mode_label: str = ""
+    pub save_name: str = ""
+    pub last_modified: i64 = 0i64
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct LocationFile {
+    pub name: str = ""
+    pub last_modified: i64 = 0i64
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct LocationSlot {
+    pub slot: u64 = 0u64
+    pub files: Vec<LocationFile> = []
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct GameFolderInfoJson {
+    pub path: str
+    pub name: str
+    pub storage: str
+    pub newest: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct GameFolderFileJson {
+    pub name: str
+    pub last_modified: i64
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct GameFolderStatusJson {
+    pub folders: Vec<GameFolderInfoJson>
+    pub selected_path: Option<str> = .None
+    pub selected_name: Option<str> = .None
+    pub backup_dir: Option<str> = .None
+    pub files: Vec<GameFolderFileJson>
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct FolderErrorJson {
+    pub error: str
+    pub last_modified: Option<i64> = .None
+}
+
+@derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WriteSaveJson {
+    pub backup_name: str
+    pub last_modified: i64
+    pub file_name: str
+}
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub enum SaveInPlaceStatus {
+    @std.Default(default)
+    Saved
+    Export
+    Cancelled
+    Stale
+    Unbound
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SaveInPlaceResult {
+    pub status: SaveInPlaceStatus = .Unbound
+    pub backup_name: str = ""
+    pub file_name: str = ""
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SaveLocation {
+    pub supported: bool = false
+    pub hydrated: bool = false
+    pub save_folder_name: str = ""
+    pub save_folder_path: str = ""
+    pub local_folders: Vec<LocalFolder> = []
+    pub backup_folder_name: str = ""
+    pub scanning: bool = false
+    pub writing: bool = false
+    pub slots: Vec<LocationSlot> = []
+    pub summaries: Vec<(str, SlotSummary)> = []
+    pub selected_name: str = ""
+    pub bound_name: str = ""
+    pub disk_stale: bool = false
+    pub writable: bool = false
+    pub error: str = ""
+}
+
+pub fn folder_error_text(body: str) -> str {
+    let parsed = std.json.decode<FolderErrorJson>(body) catch { std.json.Bad { .. } => return "Não deu para falar com a pasta do jogo neste computador." }
+    if parsed.error.is_empty() { "Não deu para falar com a pasta do jogo neste computador." } else { parsed.error.clone() }
+}
+
+pub fn modified_matches(disk: i64, session: Option<i64>) -> bool {
+    let .Some(stamp) = session else { return true }
+    let delta = if disk >= stamp { disk - stamp } else { stamp - disk }
+    delta <= 1i64
+}
+
+priv fn core_slots(files: Vec<LocationFile>) -> Vec<archive.core.SaveSlot> {
+    let pairs = Vec.new<(str, u64)>()
+    for file in files {
+        let stamp = if file.last_modified < 0i64 { 0u64 } else { file.last_modified.to_u64() }
+        pairs.push((file.name.clone(), stamp))
+    }
+    archive.core.group_save_slots(pairs)
+}
+
+priv fn location_slots(slots: Vec<archive.core.SaveSlot>) -> Vec<LocationSlot> {
+    let out = Vec.new<LocationSlot>()
+    for slot in slots {
+        let files = Vec.new<LocationFile>()
+        for file in slot.files {
+            files.push(LocationFile { name: file.name.clone(), last_modified: file.last_modified.to_i64() })
+        }
+        out.push(LocationSlot { slot: slot.slot, files: files })
+    }
+    out
+}
+
+pub fn location_entry(slots: Vec<LocationSlot>, name: str) -> Option<LocationFile> {
+    if name.is_empty() { return .None }
+    for slot in slots {
+        for file in slot.files {
+            if file.name == name { return .Some(file.clone()) }
+        }
+    }
+    .None
+}
+
+priv fn with_modified(slots: Vec<LocationSlot>, name: str, last_modified: i64) -> Vec<LocationSlot> {
+    let out = Vec.new<LocationSlot>()
+    for slot in slots {
+        let files = Vec.new<LocationFile>()
+        for file in slot.files {
+            if file.name == name {
+                files.push(LocationFile { name: file.name.clone(), last_modified: last_modified })
+            } else {
+                files.push(file.clone())
+            }
+        }
+        out.push(LocationSlot { slot: slot.slot, files: files })
+    }
+    out
+}
+
+pub fn SaveLocation.apply_status(mut loc: SaveLocation, status: GameFolderStatusJson, session: SaveSession, autoload: bool) {
+    let files = Vec.new<LocationFile>()
+    for file in status.files {
+        files.push(LocationFile { name: file.name.clone(), last_modified: file.last_modified })
+    }
+    let grouped = core_slots(files)
+    let folders = Vec.new<LocalFolder>()
+    for folder in status.folders {
+        folders.push(LocalFolder { path: folder.path.clone(), name: folder.name.clone(), storage: folder.storage.clone() })
+    }
+    let local_active = status.selected_path is .Some(_)
+    let match_name = session.file_name.clone()
+    let found = location_entry(location_slots(grouped), match_name)
+    let bound = if !autoload && found is .Some(_) && session.origin == .Some(SessionOrigin.Directory) && session.status == SessionStatus.Ready {
+        match_name.clone()
+    } else {
+        ""
+    }
+    let disk_stale = if !bound.is_empty() {
+        if found is .Some(entry) { !modified_matches(entry.last_modified, session.disk_modified) } else { false }
+    } else {
+        false
+    }
+    let open_name: Option<str> = if bound.is_empty() { .None } else { .Some(bound.clone()) }
+    let selected = archive.core.preferred_save_file_name(session.status == SessionStatus.Ready, open_name, grouped)
+    loc.supported = true
+    loc.hydrated = true
+    loc.scanning = false
+    loc.writable = local_active
+    loc.save_folder_name = (status.selected_name ?? "").clone()
+    loc.save_folder_path = (status.selected_path ?? "").clone()
+    loc.local_folders = folders
+    loc.backup_folder_name = (status.backup_dir ?? "").clone()
+    loc.slots = location_slots(grouped)
+    loc.summaries = []
+    loc.selected_name = selected ?? ""
+    loc.bound_name = bound
+    loc.disk_stale = disk_stale
+    loc.error = if local_active && loc.slots.len() == 0u64 { message("save.noHg") } else { "" }
+}
+
+pub fn SaveLocation.note_open(mut loc: SaveLocation, name: str, last_modified: i64, summary: Option<SessionSummary>) {
+    loc.selected_name = name.clone()
+    loc.bound_name = name.clone()
+    loc.disk_stale = false
+    loc.slots = with_modified(loc.slots, name, last_modified)
+    if summary is .Some(info) {
+        loc.summaries = replace_summary(loc.summaries, name, SlotSummary {
+            game_mode_label: info.game_mode_label.clone(),
+            save_name: info.save_name.clone(),
+            last_modified: last_modified,
+        })
+    }
+}
+
+priv fn replace_summary(rows: Vec<(str, SlotSummary)>, name: str, summary: SlotSummary) -> Vec<(str, SlotSummary)> {
+    let out = Vec.new<(str, SlotSummary)>()
+    let found = false
+    for row in rows {
+        if row.0 == name {
+            out.push((name.clone(), summary.clone()))
+            found = true
+        } else {
+            out.push(row.clone())
+        }
+    }
+    if !found { out.push((name.clone(), summary.clone())) }
+    out
+}
+
+pub fn SaveLocation.unbind_upload(mut loc: SaveLocation) {
+    loc.bound_name = ""
+    loc.disk_stale = false
+}
+
+pub fn SaveLocation.mark_stale(mut loc: SaveLocation, name: str, last_modified: i64) {
+    loc.writing = false
+    loc.disk_stale = true
+    loc.slots = with_modified(loc.slots, name, last_modified)
+}
+
+pub fn SaveLocation.mark_saved(mut loc: SaveLocation, name: str, last_modified: i64) {
+    loc.writing = false
+    loc.disk_stale = false
+    loc.slots = with_modified(loc.slots, name, last_modified)
+}
+
+pub fn can_save_in_place(session: SaveSession, loc: SaveLocation) -> bool {
+    if loc.bound_name.is_empty() { return false }
+    if session.origin != .Some(SessionOrigin.Directory) { return false }
+    if session.file_name != loc.bound_name { return false }
+    session.status == SessionStatus.Ready
+}
+
+test "modified_matches aceita diferença de 1 ms" {
+    assert modified_matches(10i64, .None)
+    assert modified_matches(10i64, .Some(10i64))
+    assert modified_matches(11i64, .Some(10i64))
+    assert !modified_matches(12i64, .Some(10i64))
+}
+
+test "apply_status agrupa saves e escolhe o mais recente" {
+    let status = GameFolderStatusJson {
+        folders: [GameFolderInfoJson { path: "/tmp/st_1", name: "st_1", storage: "Steam", newest: 20i64 }],
+        selected_path: .Some("/tmp/st_1"),
+        selected_name: .Some("st_1"),
+        backup_dir: .Some("/tmp/docs"),
+        files: [
+            GameFolderFileJson { name: "save.hg", last_modified: 10i64 },
+            GameFolderFileJson { name: "save2.hg", last_modified: 20i64 },
+        ],
+    }
+    let loc = SaveLocation {}
+    loc.apply_status(status, SaveSession {}, false)
+    assert loc.hydrated
+    assert loc.writable
+    assert loc.save_folder_name == "st_1"
+    assert loc.slots.len() == 1u64
+    assert loc.selected_name == "save2.hg"
+    assert loc.bound_name.is_empty()
+    assert folder_error_text("{\"error\":\"Só neste computador.\"}") == "Só neste computador."
+}

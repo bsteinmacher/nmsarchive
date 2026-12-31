@@ -1,0 +1,138 @@
+/// Atividade só da sessão. O histórico permanente fica em Settings.
+namespace archive.ui
+
+pub const ACTIVITY_MAX_EVENTS: u64 = 40u64
+pub const ACTIVITY_RAIL_STORAGE_KEY: str = "nmsarchive:activity-rail"
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub enum SessionActivityKind {
+    @std.Default(default)
+    Open
+    Save
+    Cancel
+    Change
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SessionActivityEvent {
+    pub id: str = ""
+    pub kind: SessionActivityKind = .Change
+    pub file_name: Option<str> = .None
+    pub save_name: Option<str> = .None
+    pub label: Option<str> = .None
+    pub at_ms: i64 = 0i64
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SessionActivity {
+    pub events: Vec<SessionActivityEvent> = []
+    pub rail_open: bool = false
+    pub next_id: u64 = 1u64
+}
+
+pub fn activity_kind_name(kind: SessionActivityKind) -> str {
+    match kind {
+        .Open => "open",
+        .Save => "save",
+        .Cancel => "cancel",
+        .Change => "change",
+    }
+}
+
+pub fn activity_is_lifecycle(kind: SessionActivityKind) -> bool {
+    kind is .Open || kind is .Save || kind is .Cancel
+}
+
+priv fn trim_opt(value: Option<str>) -> Option<str> {
+    if value is .Some(text) {
+        let trimmed = text.trim()
+        if trimmed.is_empty() { return .None }
+        return .Some(trimmed)
+    }
+    .None
+}
+
+pub fn SessionActivity.push(mut a: SessionActivity, kind: SessionActivityKind, file_name: Option<str>, save_name: Option<str>, label: Option<str>, at_ms: i64) {
+    let id = "evt-${a.next_id}"
+    a.next_id += 1u64
+    a.events.push(SessionActivityEvent {
+        id: id,
+        kind: kind,
+        file_name: trim_opt(file_name),
+        save_name: trim_opt(save_name),
+        label: trim_opt(label),
+        at_ms: at_ms,
+    })
+    if a.events.len() > ACTIVITY_MAX_EVENTS {
+        let drop = a.events.len() - ACTIVITY_MAX_EVENTS
+        a.events = a.events.slice(drop, a.events.len())
+    }
+    if kind is .Save || kind is .Cancel { a.rail_open = true }
+}
+
+pub fn SessionActivity.set_rail_open(mut a: SessionActivity, open: bool) {
+    a.rail_open = open
+}
+
+pub fn rail_storage_value(open: bool) -> str {
+    if open { "1" } else { "0" }
+}
+
+pub fn rail_open_from_storage(raw: Option<str>) -> bool {
+    if raw is .Some(value) {
+        if value == "1" { return true }
+        if value == "0" { return false }
+    }
+    false
+}
+
+pub fn session_activity_label(event: SessionActivityEvent) -> str {
+    if event.kind is .Change {
+        if event.label is .Some(label) { return label.clone() }
+        return message("settings.activity.changed")
+    }
+    let name = if event.save_name is .Some(save_name) {
+        save_name.clone()
+    } else if event.file_name is .Some(file_name) {
+        file_name.clone()
+    } else {
+        ""
+    }
+    if event.kind is .Open {
+        if name.is_empty() { return message("settings.activity.opened") }
+        return fill_named(message("settings.activity.openedNamed"), "name", name)
+    }
+    if event.kind is .Save {
+        if name.is_empty() { return message("settings.activity.saved") }
+        return fill_named(message("settings.activity.savedNamed"), "name", name)
+    }
+    if name.is_empty() { return message("settings.activity.cancelled") }
+    fill_named(message("settings.activity.cancelledNamed"), "name", name)
+}
+
+test "sessionActivityLabel usa o nome do save e o arquivo como fallback" {
+    let opened = SessionActivityEvent { id: "1", kind: .Open, file_name: .None, save_name: .Some("Main"), label: .None, at_ms: 0i64 }
+    assert session_activity_label(opened) == "Abriu save Main"
+    let saved = SessionActivityEvent { id: "1", kind: .Save, file_name: .Some("save2.hg"), save_name: .None, label: .None, at_ms: 0i64 }
+    assert session_activity_label(saved) == "Salvou save2.hg"
+    let cancelled = SessionActivityEvent { id: "1", kind: .Cancel, file_name: .None, save_name: .None, label: .None, at_ms: 0i64 }
+    assert session_activity_label(cancelled) == "Cancelou"
+    let changed = SessionActivityEvent { id: "1", kind: .Change, file_name: .None, save_name: .None, label: .Some("Aplicou Golden Vector"), at_ms: 0i64 }
+    assert session_activity_label(changed) == "Aplicou Golden Vector"
+}
+
+test "atividade da sessão guarda no máximo 40 eventos e abre o trilho ao salvar" {
+    let a = SessionActivity {}
+    a.push(.Open, .Some("save.hg"), .Some("Main"), .None, 1i64)
+    assert a.events.len() == 1u64
+    assert !a.rail_open
+    a.push(.Save, .Some("save.hg"), .Some("Main"), .None, 2i64)
+    assert a.rail_open
+    for i in 0u64..45u64 {
+        a.push(.Change, .None, .None, .Some("n$i"), 3i64)
+    }
+    assert a.events.len() == ACTIVITY_MAX_EVENTS
+    assert rail_open_from_storage(.Some("1"))
+    assert !rail_open_from_storage(.Some("0"))
+    assert !rail_open_from_storage(.None)
+}

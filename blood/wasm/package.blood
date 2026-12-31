@@ -1,4 +1,4 @@
-/// Entrada WASM da ilha. A galeria da Fase 4a exporta `bw_call`.
+/// Entrada WASM da ilha. A Fase 4b exporta `bw_call` do app.
 Package {
     name: "archive.wasm"
     version: "0.1.0"

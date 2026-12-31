@@ -1,0 +1,497 @@
+/// Sessão do save aberto. Sem IndexedDB: o estado vive na ilha e some no início.
+namespace archive.ui
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub enum SessionStatus {
+    @std.Default(default)
+    Idle
+    Hydrating
+    Loading
+    Ready
+    Error
+}
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub enum SessionOrigin {
+    @std.Default(default)
+    Upload
+    Directory
+}
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub enum SessionContext {
+    @std.Default(default)
+    Main
+    Expedition
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SessionSummary {
+    pub save_name: str = ""
+    pub save_summary: str = ""
+    pub platform: str = ""
+    pub game_version: f64 = 0.0
+    pub game_mode: f64 = 0.0
+    pub game_mode_label: str = ""
+    pub galaxy: f64 = 0.0
+    pub galaxy_label: str = ""
+    pub play_time_sec: f64 = 0.0
+    pub units: f64 = 0.0
+    pub nanites: f64 = 0.0
+    pub specials: f64 = 0.0
+    pub ship_count: u64 = 0u64
+    pub ship_slots: u64 = 0u64
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SessionSlot {
+    pub category: str = ""
+    pub index: u64 = 0u64
+    pub name: str = ""
+    pub seed: str = ""
+    pub empty: bool = true
+    pub readonly: bool = false
+    pub class_name: str = ""
+    pub item_type: str = ""
+    pub filename: str = ""
+    pub warning: str = ""
+    pub slot_label: str = ""
+    pub group: str = ""
+    pub ship_type: str = ""
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct SaveSession {
+    pub status: SessionStatus = .Idle
+    pub hydrated: bool = false
+    pub error: str = ""
+    pub file_name: str = ""
+    pub mapping_version: str = ""
+    pub sha256: str = ""
+    pub format_hint: str = ""
+    pub origin: Option<SessionOrigin> = .None
+    pub disk_modified: Option<i64> = .None
+    pub unknown_keys: Vec<str> = []
+    pub save_context: SessionContext = .Main
+    pub expedition_available: bool = false
+    pub dirty: bool = false
+    pub summary: Option<SessionSummary> = .None
+    pub ships: Vec<SessionSlot> = []
+    pub items_ship: Vec<SessionSlot> = []
+    pub items_multitool: Vec<SessionSlot> = []
+    pub items_companion: Vec<SessionSlot> = []
+    pub items_exosuit: Vec<SessionSlot> = []
+    pub items_freighter: Vec<SessionSlot> = []
+    pub items_frigate: Vec<SessionSlot> = []
+    pub items_squadron: Vec<SessionSlot> = []
+    pub items_base: Vec<SessionSlot> = []
+    pub items_deepspace: Vec<SessionSlot> = []
+    pub items_spacestation: Vec<SessionSlot> = []
+    pub items_wonder: Vec<SessionSlot> = []
+    pub mapped_json: Vec<u8> = []
+    pub original_bytes: Vec<u8> = []
+    pub mapping_bytes: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum SessionFail {
+    Message(str)
+}
+
+pub fn session_fail_text(err: SessionFail) -> str {
+    match err {
+        .Message(text) => text.clone(),
+    }
+}
+
+priv fn core_context(context: SessionContext) -> archive.core.SaveContext {
+    match context {
+        .Main => .Main,
+        .Expedition => .Expedition,
+    }
+}
+
+priv fn from_core_context(context: archive.core.SaveContext) -> SessionContext {
+    match context {
+        .Main => .Main,
+        .Expedition => .Expedition,
+    }
+}
+
+priv fn summary_from_core(summary: archive.core.PlayerSummary) -> SessionSummary {
+    SessionSummary {
+        save_name: summary.save_name.clone(),
+        save_summary: summary.save_summary.clone(),
+        platform: summary.platform.clone(),
+        game_version: summary.game_version,
+        game_mode: summary.game_mode,
+        game_mode_label: summary.game_mode_label.clone(),
+        galaxy: summary.galaxy,
+        galaxy_label: summary.galaxy_label.clone(),
+        play_time_sec: summary.play_time_sec,
+        units: summary.units,
+        nanites: summary.nanites,
+        specials: summary.specials,
+        ship_count: summary.ship_count,
+        ship_slots: summary.ship_slots,
+    }
+}
+
+priv fn slot_from_core(slot: archive.core.ExtractedSlot) -> SessionSlot {
+    SessionSlot {
+        category: archive.core.category_slug(slot.category),
+        index: slot.index,
+        name: slot.name.clone(),
+        seed: slot.seed.clone(),
+        empty: slot.empty,
+        readonly: slot.readonly,
+        class_name: slot.class_name.clone(),
+        item_type: slot.item_type.clone(),
+        filename: slot.filename.clone(),
+        warning: slot.warning.clone(),
+        slot_label: slot.slot_label.clone(),
+        group: slot.group.clone(),
+        ship_type: slot.ship_type.clone(),
+    }
+}
+
+priv fn slots_from_core(slots: Vec<archive.core.ExtractedSlot>) -> Vec<SessionSlot> {
+    let out = Vec.new<SessionSlot>()
+    for slot in slots { out.push(slot_from_core(slot)) }
+    out
+}
+
+priv fn format_hint_of(kind: archive.core.SaveFormat) -> str {
+    match kind {
+        .Json => "json",
+        .Lz4 => "lz4",
+        .Unknown => "unknown",
+    }
+}
+
+priv fn save_error_text(err: archive.core.SaveError) -> str {
+    match err {
+        .UnknownFormat => "Formato de save desconhecido.",
+        .Truncated => "O save está truncado.",
+        .BadBlock => "Bloco LZ4 inválido.",
+        .Reserved => "Cabeçalho de save inválido.",
+        .ChunkTooLarge => "Bloco do save grande demais.",
+        .Empty => "Save vazio.",
+        .Lz4 => "Não deu para descomprimir o save.",
+        .Json => "JSON do save inválido.",
+        .Latin1 => "Texto do save inválido.",
+    }
+}
+
+pub fn assert_save_file_name(file_name: str) -> () fails { SessionFail } {
+    let lower = std.text.ascii_lower_str(file_name)
+    if lower.starts_with("mf_") { fail .Message(message("common.mfSave")) }
+}
+
+priv fn mapping_from_bytes(bytes: [u8]) -> archive.core.MappingFile fails { SessionFail } {
+    let text = std.text.from_utf8_lossy(bytes)
+    let value = std.json.Value.parse(text) catch { _ => fail .Message(message("save.mappingFetch")) }
+    archive.core.parse_mapping_file(value) catch { archive.core.MappingError.Invalid | archive.core.MappingError.NoArray | archive.core.MappingError.Entry | archive.core.MappingError.EntryKeys => fail .Message(message("save.mappingFetch")) }
+}
+
+priv fn mapped_json_of(s: SaveSession) -> std.json.Value fails { SessionFail } {
+    if s.mapped_json.is_empty() { fail .Message(message("common.noSaveOpen")) }
+    let text = std.text.from_utf8_lossy(s.mapped_json)
+    std.json.Value.parse(text) catch { _ => fail .Message(message("common.noSaveOpen")) }
+}
+
+priv fn mapping_of(s: SaveSession) -> archive.core.MappingFile fails { SessionFail } {
+    if s.mapping_bytes.is_empty() { fail .Message(message("common.noSaveOpen")) }
+    mapping_from_bytes(s.mapping_bytes)?
+}
+
+priv fn store_mapped(mut s: SaveSession, json: std.json.Value) {
+    s.mapped_json = std.bytes.of_str(json.encode())
+}
+
+priv fn apply_parsed(mut s: SaveSession, json: std.json.Value, context: SessionContext) {
+    let core = core_context(context)
+    s.status = .Ready
+    s.error = ""
+    s.save_context = context
+    s.expedition_available = archive.core.has_expedition_context(json)
+    s.summary = .Some(summary_from_core(archive.core.summarize_player(json, core)))
+    s.ships = slots_from_core(archive.core.list_ships(json, core))
+    s.items_ship = slots_from_core(archive.core.list_category(json, .Ship, core))
+    s.items_multitool = slots_from_core(archive.core.list_category(json, .Multitool, core))
+    s.items_companion = slots_from_core(archive.core.list_category(json, .Companion, core))
+    s.items_exosuit = slots_from_core(archive.core.list_category(json, .Exosuit, core))
+    s.items_freighter = slots_from_core(archive.core.list_category(json, .Freighter, core))
+    s.items_frigate = slots_from_core(archive.core.list_category(json, .Frigate, core))
+    s.items_squadron = slots_from_core(archive.core.list_category(json, .Squadron, core))
+    s.items_base = slots_from_core(archive.core.list_category(json, .Base, core))
+    s.items_deepspace = slots_from_core(archive.core.list_category(json, .Deepspace, core))
+    s.items_spacestation = slots_from_core(archive.core.list_category(json, .Spacestation, core))
+    s.items_wonder = slots_from_core(archive.core.list_category(json, .Wonder, core))
+}
+
+pub fn SaveSession.items_of(s: SaveSession, category: str) -> Vec<SessionSlot> {
+    match category {
+        "ship" => s.items_ship.clone(),
+        "multitool" => s.items_multitool.clone(),
+        "companion" => s.items_companion.clone(),
+        "exosuit" => s.items_exosuit.clone(),
+        "freighter" => s.items_freighter.clone(),
+        "frigate" => s.items_frigate.clone(),
+        "squadron" => s.items_squadron.clone(),
+        "base" => s.items_base.clone(),
+        "deepspace" => s.items_deepspace.clone(),
+        "spacestation" => s.items_spacestation.clone(),
+        "wonder" => s.items_wonder.clone(),
+        _ => Vec.new<SessionSlot>(),
+    }
+}
+
+pub fn SaveSession.hydrate(mut s: SaveSession) {
+    if s.hydrated { return }
+    s.status = .Hydrating
+    s.clear()
+    s.status = .Idle
+    s.hydrated = true
+}
+
+pub fn SaveSession.clear(mut s: SaveSession) {
+    s.status = .Idle
+    s.error = ""
+    s.file_name = ""
+    s.mapping_version = ""
+    s.sha256 = ""
+    s.format_hint = ""
+    s.origin = .None
+    s.disk_modified = .None
+    s.unknown_keys = []
+    s.save_context = .Main
+    s.expedition_available = false
+    s.dirty = false
+    s.summary = .None
+    s.ships = []
+    s.items_ship = []
+    s.items_multitool = []
+    s.items_companion = []
+    s.items_exosuit = []
+    s.items_freighter = []
+    s.items_frigate = []
+    s.items_squadron = []
+    s.items_base = []
+    s.items_deepspace = []
+    s.items_spacestation = []
+    s.items_wonder = []
+    s.mapped_json = []
+    s.original_bytes = []
+    s.mapping_bytes = []
+}
+
+pub fn SaveSession.load_bytes(mut s: SaveSession, file_name: str, bytes: Vec<u8>, mapping_bytes: Vec<u8>, origin: SessionOrigin, disk_modified: Option<i64>) -> () fails { SessionFail } {
+    assert_save_file_name(file_name)?
+    s.status = .Loading
+    s.error = ""
+    let mapping = mapping_from_bytes(mapping_bytes)?
+    let parsed = archive.core.parse_hg(bytes, mapping) catch { archive.core.SaveError.UnknownFormat | archive.core.SaveError.Truncated | archive.core.SaveError.BadBlock | archive.core.SaveError.Reserved | archive.core.SaveError.ChunkTooLarge | archive.core.SaveError.Empty | archive.core.SaveError.Lz4 | archive.core.SaveError.Json | archive.core.SaveError.Latin1 => {
+        let text = "Falha ao ler o save."
+        s.status = if s.summary.is_some() { .Ready } else { .Error }
+        s.error = text.clone()
+        fail .Message(text)
+    } }
+    s.file_name = file_name.clone()
+    s.unknown_keys = parsed.unknown_keys.clone()
+    s.mapping_version = parsed.mapping_version.clone()
+    s.sha256 = archive.core.sha256_hex(bytes)
+    s.format_hint = format_hint_of(archive.core.detect(bytes))
+    s.origin = .Some(origin)
+    s.disk_modified = if origin is .Directory { disk_modified } else { .None }
+    s.dirty = false
+    s.original_bytes = bytes.clone()
+    s.mapping_bytes = mapping_bytes.clone()
+    store_mapped(mut s, parsed.json)
+    apply_parsed(mut s, parsed.json, from_core_context(archive.core.initial_save_context(parsed.json)))
+}
+
+pub fn SaveSession.set_save_context(mut s: SaveSession, context: SessionContext) {
+    if s.mapped_json.is_empty() { return }
+    if context is .Expedition && !s.expedition_available { return }
+    if context == s.save_context { return }
+    let json = mapped_json_of(s) catch { SessionFail.Message(_) => return }
+    apply_parsed(mut s, json, context)
+}
+
+pub fn SaveSession.preview_bytes(s: SaveSession, file_name: str, bytes: Vec<u8>, mapping_bytes: Vec<u8>) -> SessionSummary fails { SessionFail } {
+    assert_save_file_name(file_name)?
+    let mapping = if mapping_bytes.is_empty() { mapping_of(s)? } else { mapping_from_bytes(mapping_bytes)? }
+    let parsed = archive.core.parse_hg(bytes, mapping) catch { archive.core.SaveError.UnknownFormat | archive.core.SaveError.Truncated | archive.core.SaveError.BadBlock | archive.core.SaveError.Reserved | archive.core.SaveError.ChunkTooLarge | archive.core.SaveError.Empty | archive.core.SaveError.Lz4 | archive.core.SaveError.Json | archive.core.SaveError.Latin1 => fail .Message("Falha ao ler o save.") }
+    summary_from_core(archive.core.summarize_player(parsed.json, archive.core.initial_save_context(parsed.json)))
+}
+
+priv fn find_slot(slots: Vec<SessionSlot>, index: u64) -> Option<SessionSlot> {
+    for slot in slots {
+        if slot.index == index { return .Some(slot.clone()) }
+    }
+    .None
+}
+
+priv fn core_slot(json: std.json.Value, category: archive.core.Category, index: u64, context: archive.core.SaveContext) -> Option<archive.core.ExtractedSlot> {
+    for slot in archive.core.list_category(json, category, context) {
+        if slot.index == index { return .Some(slot.clone()) }
+    }
+    .None
+}
+
+pub fn SaveSession.export_item(s: SaveSession, category: str, index: u64, exported_at: str) -> archive.core.NmsItemFile fails { SessionFail } {
+    let .Some(summary) = s.summary else { fail .Message(message("common.itemNotFound")) }
+    let json = mapped_json_of(s)?
+    let .Some(kind) = archive.core.parse_category(category) else { fail .Message(message("common.unknownCategory")) }
+    let .Some(slot) = core_slot(json, kind, index, core_context(s.save_context)) else { fail .Message(message("common.itemNotFound")) }
+    if slot.empty || slot.readonly { fail .Message(message("common.itemNotFound")) }
+    let seed = if slot.seed.is_empty() { "0x0" } else { slot.seed.clone() }
+    archive.core.build_nms_item(category, slot.name, seed, slot.payload, summary.game_version, "", [], .None, .Some(summary.galaxy), exported_at) catch { archive.core.NmsItemError.BadJson | archive.core.NmsItemError.BadSchema => fail .Message(message("common.itemNotFound")) }
+}
+
+pub fn SaveSession.export_all_ships(s: SaveSession, exported_at: str) -> Vec<archive.core.NmsItemFile> fails { SessionFail } {
+    let .Some(summary) = s.summary else { fail .Message(message("common.noSaveOpen")) }
+    let json = mapped_json_of(s)?
+    let out = Vec.new<archive.core.NmsItemFile>()
+    for slot in archive.core.list_ships(json, core_context(s.save_context)) {
+        if slot.empty { continue }
+        let item = archive.core.build_nms_item("ship", slot.name, slot.seed, slot.payload, summary.game_version, "", [], .None, .Some(summary.galaxy), exported_at) catch { archive.core.NmsItemError.BadJson | archive.core.NmsItemError.BadSchema => fail .Message(message("common.itemNotFound")) }
+        out.push(item)
+    }
+    out
+}
+
+priv fn mark_dirty_json(mut s: SaveSession, json: std.json.Value) fails { SessionFail } {
+    store_mapped(mut s, json)
+    let context = s.save_context
+    apply_parsed(mut s, json, context)
+    s.dirty = true
+}
+
+pub fn SaveSession.import_item(mut s: SaveSession, item: archive.core.NmsItemFile, options: Option<archive.core.ApplyRequest>) -> u64 fails { SessionFail } {
+    let json = mapped_json_of(s)?
+    let .Some(kind) = archive.core.parse_category(item.category) else { fail .Message(message("common.unknownCategory")) }
+    let seed: Option<str> = if item.seed.is_empty() { .None } else { .Some(item.seed.clone()) }
+    let result = archive.core.apply_category_item(json, kind, item.payload, seed, core_context(s.save_context), options)
+    match result {
+        .Err { error } => fail .Message(error),
+        .Ok { json: next, index } => {
+            mark_dirty_json(mut s, next)?
+            index
+        },
+    }
+}
+
+pub fn SaveSession.clear_slot(mut s: SaveSession, category: str, index: u64) -> () fails { SessionFail } {
+    let json = mapped_json_of(s)?
+    let .Some(kind) = archive.core.parse_category(category) else { fail .Message(message("common.unknownCategory")) }
+    let result = archive.core.clear_category_slot(json, kind, index, core_context(s.save_context))
+    match result {
+        .Err { error } => fail .Message(error),
+        .Ok { json: next, .. } => mark_dirty_json(mut s, next)?,
+    }
+}
+
+pub fn SaveSession.reorder_slots(mut s: SaveSession, category: str, from: u64, to: u64) -> () fails { SessionFail } {
+    if from == to { return }
+    if !archive.core.is_reorderable_category(category) { fail .Message(message("common.noReorder")) }
+    let json = mapped_json_of(s)?
+    let .Some(kind) = archive.core.parse_category(category) else { fail .Message(message("common.unknownCategory")) }
+    let result = archive.core.reorder_category_slots(json, kind, from, to, core_context(s.save_context))
+    match result {
+        .Err { error } => fail .Message(error),
+        .Ok { json: next } => mark_dirty_json(mut s, next)?,
+    }
+}
+
+pub fn SaveSession.update_currencies(mut s: SaveSession, coins: archive.core.PlayerCurrencies) -> () fails { SessionFail } {
+    let json = mapped_json_of(s)?
+    let result = archive.core.set_player_currencies(json, coins, core_context(s.save_context))
+    match result {
+        .Err { error } => fail .Message(error),
+        .Ok { json: next } => mark_dirty_json(mut s, next)?,
+    }
+}
+
+pub fn SaveSession.download_rewritten(s: SaveSession) -> Vec<u8> fails { SessionFail } {
+    let json = mapped_json_of(s)?
+    let mapping = mapping_of(s)?
+    archive.core.write_hg(json, mapping) catch { archive.core.SaveError.UnknownFormat | archive.core.SaveError.Truncated | archive.core.SaveError.BadBlock | archive.core.SaveError.Reserved | archive.core.SaveError.ChunkTooLarge | archive.core.SaveError.Empty | archive.core.SaveError.Lz4 | archive.core.SaveError.Json | archive.core.SaveError.Latin1 => fail .Message("Falha ao gravar o save.") }
+}
+
+pub fn SaveSession.download_original(s: SaveSession) -> Vec<u8> fails { SessionFail } {
+    if s.original_bytes.is_empty() { fail .Message(message("common.originalBytes")) }
+    s.original_bytes.clone()
+}
+
+pub fn SaveSession.note_disk_write(mut s: SaveSession, disk_modified: i64, bytes: Vec<u8>) {
+    s.sha256 = archive.core.sha256_hex(bytes)
+    s.original_bytes = bytes.clone()
+    s.disk_modified = .Some(disk_modified)
+    s.origin = .Some(.Directory)
+    s.dirty = false
+}
+
+pub fn SaveSession.reparse_open_save(mut s: SaveSession, mapping_bytes: Vec<u8>) -> bool fails { SessionFail } {
+    if s.dirty || s.original_bytes.is_empty() { return false }
+    let mapping = mapping_from_bytes(mapping_bytes)?
+    let parsed = archive.core.parse_hg(s.original_bytes, mapping) catch { archive.core.SaveError.UnknownFormat | archive.core.SaveError.Truncated | archive.core.SaveError.BadBlock | archive.core.SaveError.Reserved | archive.core.SaveError.ChunkTooLarge | archive.core.SaveError.Empty | archive.core.SaveError.Lz4 | archive.core.SaveError.Json | archive.core.SaveError.Latin1 => fail .Message("Falha ao ler o save.") }
+    s.mapping_bytes = mapping_bytes.clone()
+    s.unknown_keys = parsed.unknown_keys.clone()
+    s.mapping_version = parsed.mapping_version.clone()
+    store_mapped(mut s, parsed.json)
+    let preferred = s.save_context
+    let context = if preferred is .Expedition && !archive.core.has_expedition_context(parsed.json) { SessionContext.Main } else { preferred }
+    apply_parsed(mut s, parsed.json, context)
+    s.dirty = false
+    true
+}
+
+pub fn SaveSession.display_name(s: SaveSession) -> str {
+    if s.summary is .Some(summary) {
+        if !summary.save_name.is_empty() { return summary.save_name.clone() }
+    }
+    if !s.file_name.is_empty() { return s.file_name.clone() }
+    message("save.fallbackName")
+}
+
+test "hydrate apaga a sessão em todo início" {
+    let s = SaveSession { file_name: "save.hg", dirty: true, hydrated: false }
+    s.hydrate()
+    assert s.hydrated
+    assert s.status == SessionStatus.Idle
+    assert s.file_name.is_empty()
+    assert !s.dirty
+    s.hydrate()
+    assert s.hydrated
+}
+
+test "recusa mf_save e abre save2.hg com JSON equivalente" {
+    provide { std.sys.SystemFs } {
+        let mapping = std.sys.Fs.read("data/mapping.json")?
+        let mf = std.sys.Fs.read("../.others/mf_save.hg")?
+        let blocked = SaveSession {}
+        let refused = try blocked.load_bytes("mf_save.hg", mf, mapping.clone(), .Upload, .None)
+        assert refused is .Err(_)
+        let bytes = std.sys.Fs.read("../.others/save2.hg")?
+        let s = SaveSession {}
+        s.load_bytes("save2.hg", bytes.clone(), mapping.clone(), .Upload, .None)?
+        assert s.status == SessionStatus.Ready
+        assert s.file_name == "save2.hg"
+        assert s.origin == .Some(SessionOrigin.Upload)
+        assert !s.dirty
+        assert s.summary is .Some(_)
+        assert s.ships.len() > 0u64
+        let original = s.download_original()?
+        assert original.len() == bytes.len()
+        let rewritten = s.download_rewritten()?
+        let mapping_file = mapping_from_bytes(mapping)?
+        let before = archive.core.parse_hg(bytes, mapping_file.clone())?
+        let after = archive.core.parse_hg(rewritten, mapping_file)?
+        assert before.json.encode() == after.json.encode() || archive.core.stringify_latin1_safe(before.json)? == archive.core.stringify_latin1_safe(after.json)?
+        s.clear()
+        assert s.status == SessionStatus.Idle
+        assert s.mapped_json.is_empty()
+    }
+}

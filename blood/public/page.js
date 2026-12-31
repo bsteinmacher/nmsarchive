@@ -68,24 +68,86 @@
     event.returnValue = "";
   });
 
-  function syncTheme() {
-    const dark = Boolean(document.querySelector("[data-nms-theme='dark']"));
-    document.documentElement.classList.toggle("dark", dark);
+  function storedTheme() {
+    try {
+      const value = localStorage.getItem("theme");
+      if (value === "light" || value === "dark") return value;
+    } catch (_err) {}
+    return "dark";
   }
+
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    if (document.documentElement.getAttribute("data-theme") !== next) {
+      document.documentElement.setAttribute("data-theme", next);
+    }
+    const dark = next === "dark";
+    if (document.documentElement.classList.contains("dark") !== dark) {
+      document.documentElement.classList.toggle("dark", dark);
+    }
+  }
+
+  function syncTheme() {
+    const attr = document.documentElement.getAttribute("data-theme");
+    applyTheme(attr === "light" || attr === "dark" ? attr : storedTheme());
+  }
+
+  applyTheme(storedTheme());
 
   const themeWatch = new MutationObserver(syncTheme);
   themeWatch.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+
+  function setCookie(name, value, maxAge) {
+    document.cookie = `${name}=${value}; path=/; max-age=${maxAge}`;
+  }
+
+  function syncSidebarCookie() {
+    const node = document.querySelector("[data-nms-sidebar]");
+    if (!node) return;
+    const open = node.getAttribute("data-nms-sidebar") !== "false";
+    setCookie("sidebar_state", open ? "true" : "false", 604800);
+  }
+
+  const sidebarWatch = new MutationObserver(syncSidebarCookie);
+  sidebarWatch.observe(document.documentElement, {
     subtree: true,
     attributes: true,
-    attributeFilter: ["data-nms-theme"],
+    attributeFilter: ["data-nms-sidebar"],
     childList: true,
   });
-  syncTheme();
+  window.addEventListener("load", syncSidebarCookie);
+  syncSidebarCookie();
+
+  // O blood-web desenha o miolo do sheet dentro de .bw-dialog__body.
+  // closedby precisa ir no <dialog> para o clique no overlay fechar.
+  function armSheets() {
+    document.querySelectorAll("dialog.nms-sheet").forEach((dialog) => {
+      if (dialog.getAttribute("closedby") !== "any") {
+        dialog.setAttribute("closedby", "any");
+      }
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    const dialog = event.target;
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    if (!dialog.classList.contains("nms-sheet") || !dialog.open) return;
+    dialog.close();
+  });
+
+  const sheetWatch = new MutationObserver(armSheets);
+  sheetWatch.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+  });
+  window.addEventListener("load", armSheets);
+  armSheets();
 
   window.nmsArchive = {
     prepareScreenshot,
-    setCookie(name, value, maxAge) {
-      document.cookie = `${name}=${value}; path=/; max-age=${maxAge}`;
-    },
+    setCookie,
   };
 })();

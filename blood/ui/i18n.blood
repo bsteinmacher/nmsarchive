@@ -18,6 +18,14 @@ pub fn fill(template: str, name: str, value: str) -> str {
     std.text.replace(template, needle, value)
 }
 
+/// Catálogo next-intl usa `{name}`; o gerador preserva essas chaves.
+pub fn fill_named(template: str, name: str, value: str) -> str {
+    let icu = "{$name}"
+    let braced = "{$name}"
+    let once = std.text.replace(template, icu, value)
+    std.text.replace(once, braced, value)
+}
+
 priv fn icu_plural_branch(raw: str, count: u64) -> str {
     if !raw.contains("one {") || !raw.contains("other {") { return raw.clone() }
     let one_at = raw.find("one {") ?? 0u64
@@ -169,4 +177,5 @@ test "plural result count" {
     assert result_count(1u64) == "1 item"
     assert result_count(2u64) == "2 itens"
     assert fill("Slot {slot}", "slot", "3") == "Slot 3"
+    assert fill_named("Abriu save {name}", "name", "Main") == "Abriu save Main"
 }

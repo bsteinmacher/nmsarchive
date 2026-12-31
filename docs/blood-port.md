@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 4a concluída. **Próximo passo:** Fase 4b, na branch `feat/blood-fase4b`, criada a partir da `blood`.
+**Estado:** Fase 4b concluída. **Próximo passo:** Fase 4c na branch `feat/blood-fase4c`, criada a partir da `blood`.
 
 ## Como usar
 
@@ -200,15 +200,15 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ### 4b. Estado e layout
 
-- [ ] Rotas e página inicial da ilha: `Subs.route`, `Cmds.navigate`
-- [ ] `save-session.ts` (Adaptar): sem IndexedDB. Hoje a sessão é apagada em todo início
-- [ ] `save-location.ts` (Adaptar): só o caminho pela rota local
-- [ ] `session-activity.ts` (Adaptar)
-- [ ] `layout.tsx` e `app-shell`
-- [ ] `app-sidebar`
-- [ ] `activity-rail`
-- [ ] `collapsible-card`
-- [ ] `theme-provider` e `theme-toggle` (Adaptar): `data-theme` no `<html>` e nova variante `dark` no CSS
+- [x] Rotas e página inicial da ilha: `Subs.route`, `Cmds.navigate`
+- [x] `save-session.ts` (Adaptar): sem IndexedDB. Hoje a sessão é apagada em todo início
+- [x] `save-location.ts` (Adaptar): só o caminho pela rota local
+- [x] `session-activity.ts` (Adaptar)
+- [x] `layout.tsx` e `app-shell`
+- [x] `app-sidebar`
+- [x] `activity-rail`
+- [x] `collapsible-card`
+- [x] `theme-provider` e `theme-toggle` (Adaptar): `data-theme` no `<html>` e nova variante `dark` no CSS
 
 ### 4c. Arquivo (`components/items`)
 
@@ -316,3 +316,10 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - `ToastQueue` mostra título e tom, sem os ícones Lucide do `sonner.tsx`. Os SVGs já estão em `icons.blood`.
   - Fora da 4a, sem port: `SidebarInput`, `SidebarGroupAction`, `SidebarMenuAction`, `SidebarMenuSkeleton`, `SidebarMenuSub*`; itens de dropdown além de Menu/Trigger/Content/Item. Cookie da sidebar no HTML do servidor entra na 4b.
   - `blood lint` continua só advice, inclusive `swappable_str_params` em `draw_input`/`draw_textarea` e `bool_param_flag` em `draw_sidebar_menu_button`.
+- **2026-12-31:** Fase 4b fechada na branch `feat/blood-fase4b`. Ilha SPA com `Subs.route` e `Cmds.navigate`. Sessão do save em memória, sem IndexedDB, apagada em todo início; o estado guarda bytes porque `std.json.Value` não é `Wire`. Pasta do jogo só pela rota local `/api/game-folder`. Casca, sidebar, trilho, card recolhível e tema com `data-theme` no `<html>`. O servidor devolve o mesmo HTML em toda rota de app e lê o cookie `sidebar_state`. Prévia estática em `http://127.0.0.1:4181` a partir de `blood/public`, porque `blood run archive.server.main` continua recusado (`worker_violation`). O Next não foi aberto. Comparação visual da casca, `/save`, `/settings`, tema claro, sidebar recolhida, trilho e celular. Corpos de arquivo, save e configurações ficam nas 4c, 4d e 4e. O menu Salvar do trilho aparece desabilitado até a 4d. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `save2.hg` comparado por equivalência de JSON. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 142 testes. `npm test`: 213.
+  - `TestApp.new` não aplica `AppProps.path` como rota viva; o teste de `/save` usa `emit_route`.
+  - `page.js` grava o cookie da sidebar a partir de `data-nms-sidebar`. O observador de tema só escreve `data-theme` quando o valor muda, senão o renderer entra em loop.
+  - O blood-web envolve o sheet em `.bw-dialog__body`. Sem esticar esse miolo, o rodapé do trilho mobile subia.
+  - `.sr-only` fora de `@layer` vencia `focus:not-sr-only`. O atalho "Ir ao conteúdo" passou a aparecer no foco depois de remover a regra duplicada; o Tailwind já emite `.sr-only`.
+  - Na prévia estática, `POST /api/rpc/items.counts` responde 501 e `GET /api/game-folder` devolve HTML, então o card da pasta mostra que não achou a pasta. Isso some quando o binário do servidor puder escutar.
+  - No celular, Settings ficou no rodapé da sidebar, acima de Theme. O sheet fecha no overlay: `page.js` põe `closedby="any"` no `<dialog>`, porque o callback do blood-web só alcança o miolo. Trocar de rota também fecha o menu.
