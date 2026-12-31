@@ -1,0 +1,50 @@
+/// Tema em `data-theme` no `<html>`. O padrão continua escuro.
+namespace archive.ui
+
+pub const THEME_STORAGE_KEY: str = "theme"
+
+pub fn theme_is_dark(theme: str) -> bool {
+    theme != "light"
+}
+
+pub fn theme_name(dark: bool) -> str {
+    if dark { "dark" } else { "light" }
+}
+
+pub fn theme_from_storage(raw: Option<str>, fallback_dark: bool) -> str {
+    if raw is .Some(value) {
+        if value == "light" || value == "dark" { return value.clone() }
+    }
+    theme_name(fallback_dark)
+}
+
+pub fn draw_theme_toggle<M: std.Storable + std.Clone>(mut v: web.View<M>, dark: bool, msg: M) {
+    v.el("button", key: "theme-toggle", class: "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted hover:text-foreground") { v =>
+        v.attr("type", "button")
+        v.attr("aria-label", message("common.theme"))
+        v.on_click(msg.clone())
+        if dark {
+            icon_sun(mut v, "size-4")
+        } else {
+            icon_moon(mut v, "size-4")
+        }
+        v.span(class: "group-data-[collapsible=icon]:hidden") { v => v.text(message("common.theme")) }
+    }
+}
+
+test "tema aceita light e dark e cai no padrão" {
+    assert theme_from_storage(.Some("light"), true) == "light"
+    assert theme_from_storage(.Some("dark"), false) == "dark"
+    assert theme_from_storage(.Some("system"), true) == "dark"
+    assert theme_from_storage(.None, false) == "light"
+    assert theme_is_dark("dark")
+    assert !theme_is_dark("light")
+}
+
+test "theme toggle keeps the current chrome" {
+    let html = web.render_html { v =>
+        draw_theme_toggle(mut v, true, ())
+    }
+    assert html.contains("Theme")
+    assert html.contains("aria-label=\"Theme\"")
+}

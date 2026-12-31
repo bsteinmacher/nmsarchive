@@ -1,0 +1,160 @@
+/// Casca: atalho para o conteúdo, sidebar, cabeçalho e trilho de atividade.
+namespace archive.ui
+
+pub fn shell_header(path: str, session: SaveSession) -> str {
+    if archive.core.is_save_path(path) && session.status == SessionStatus.Ready {
+        return fill_named(message("common.headerSave"), "name", session.display_name())
+    }
+    message("nav.header")
+}
+
+pub fn draw_app_shell<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    path: str,
+    session: SaveSession,
+    sidebar_open: bool,
+    mobile: bool,
+    dark: bool,
+    counts: Vec<(str, i64)>,
+    activity: SessionActivity,
+    mobile_nav: web.ui.Dialog,
+    activity_sheet: web.ui.Dialog,
+    toggle_sidebar: M,
+    close_mobile: M,
+    mobile_send: (move web.ui.Dialog.Event) -> M,
+    toggle_theme: M,
+    toggle_rail: M,
+    close_rail: M,
+    rail_send: (move web.ui.Dialog.Event) -> M,
+    body: (mut web.View<M>) -> (),
+) {
+    v.el("a", class: "sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-3 focus:rounded-lg focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50") { v =>
+        v.attr("href", "#conteudo")
+        v.text(message("common.skipToContent"))
+    }
+    draw_sidebar_provider(mut v, sidebar_open) { v =>
+        draw_app_sidebar(mut v, path, !sidebar_open, session.status == SessionStatus.Ready, counts, dark, toggle_theme, toggle_sidebar)
+        draw_sidebar_mobile(mobile_nav, mut v, mobile_send, close_mobile) { v =>
+            draw_sidebar_header(mut v) { v =>
+                v.div(class: "flex h-12 items-center gap-2 overflow-hidden px-2") { v =>
+                    icon_package(mut v)
+                    v.span(class: "font-heading font-medium") { v => v.text("NMS Archive") }
+                }
+            }
+            draw_sidebar_content(mut v) { v =>
+                draw_app_sidebar_mobile_nav(mut v, path, session.status == SessionStatus.Ready, counts)
+            }
+            draw_sidebar_footer(mut v) { v =>
+                draw_sidebar_menu(mut v) { v =>
+                    draw_sidebar_menu_item(mut v) { v =>
+                        draw_sidebar_menu_link(mut v, "settings-m", "/settings", path == "/settings", false, message("nav.settings")) { v =>
+                            icon_settings(mut v)
+                            v.span { v => v.text(message("nav.settings")) }
+                        }
+                    }
+                }
+                draw_theme_toggle(mut v, dark, toggle_theme)
+            }
+        }
+        draw_sidebar_inset(mut v, "h-svh max-h-svh overflow-hidden") { v =>
+            v.header(class: "flex h-12 shrink-0 items-center gap-2 border-b px-3") { v =>
+                draw_sidebar_trigger(mut v, toggle_sidebar)
+                draw_separator(mut v, .Vertical, "h-4")
+                v.span(class: "text-sm text-muted-foreground") { v => v.text(shell_header(path, session)) }
+                v.div(class: "ml-auto md:hidden") { v =>
+                    draw_activity_rail_trigger(mut v, activity.rail_open, session.dirty, "activity-panel", toggle_rail)
+                }
+            }
+            v.el("main", class: "flex min-w-0 flex-1 flex-col overflow-y-auto p-6") { v =>
+                v.attr("id", "conteudo")
+                body(mut v)
+            }
+        }
+        draw_activity_rail(mut v, mobile, activity.rail_open, session.dirty, session.status == SessionStatus.Ready, activity.events, activity_sheet, rail_send, close_rail, toggle_rail)
+    }
+}
+
+priv fn draw_app_sidebar_mobile_nav<M: std.Storable>(mut v: web.View<M>, path: str, save_ready: bool, counts: Vec<(str, i64)>) {
+    let archive_home = path == "/" || path == "/archive"
+    let total = counts_total(counts)
+    let total_badge = "$total"
+    draw_sidebar_group(mut v) { v =>
+        draw_sidebar_group_label(mut v) { v => v.text(message("nav.archiveGroup")) }
+        draw_sidebar_menu(mut v) { v =>
+            draw_sidebar_menu_item(mut v) { v =>
+                draw_sidebar_menu_link(mut v, "all-m", "/", archive_home, false, message("common.all")) { v =>
+                    icon_layout_grid(mut v)
+                    v.span { v => v.text(message("common.all")) }
+                }
+                if total > 0i64 {
+                    draw_sidebar_menu_badge(mut v, total_badge)
+                }
+            }
+            for category in archive.core.sidebar_categories() {
+                let slug = category.clone()
+                let href = archive.core.archive_href(.Some(slug.clone()))
+                let count = category_count(counts, slug)
+                let label = category_label(slug)
+                let key = "archive-m-$slug"
+                let badge = "$count"
+                draw_sidebar_menu_item(mut v) { v =>
+                    draw_sidebar_menu_link(mut v, key.clone(), href.clone(), path == href, false, label.clone()) { v =>
+                        draw_category_icon_mobile(mut v, slug.clone())
+                        v.span { v => v.text(label.clone()) }
+                    }
+                    if count > 0i64 {
+                        draw_sidebar_menu_badge(mut v, badge)
+                    }
+                }
+            }
+        }
+    }
+    draw_sidebar_separator(mut v)
+    draw_sidebar_group(mut v) { v =>
+        draw_sidebar_group_label(mut v) { v => v.text(message("nav.openSaveGroup")) }
+        draw_sidebar_menu(mut v) { v =>
+            draw_sidebar_menu_item(mut v) { v =>
+                draw_sidebar_menu_link(mut v, "dashboard-m", "/save", path == "/save", false, message("nav.dashboard")) { v =>
+                    icon_layout_dashboard(mut v)
+                    v.span { v => v.text(message("nav.dashboard")) }
+                }
+            }
+            if save_ready {
+                for category in archive.core.sidebar_categories() {
+                    let slug = category.clone()
+                    let href = archive.core.save_href(slug)
+                    let label = category_label(slug)
+                    let key = "save-m-$slug"
+                    draw_sidebar_menu_item(mut v) { v =>
+                        draw_sidebar_menu_link(mut v, key.clone(), href.clone(), path == href, false, label.clone()) { v =>
+                            draw_category_icon_mobile(mut v, slug.clone())
+                            v.span { v => v.text(label.clone()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_category_icon_mobile<M>(mut v: web.View<M>, category: str) {
+    match category {
+        "ship" => icon_rocket(mut v),
+        "multitool" => icon_swords(mut v),
+        "freighter" => icon_truck(mut v),
+        "frigate" => icon_telescope(mut v),
+        "squadron" => icon_users(mut v),
+        "companion" => icon_dog(mut v),
+        "wonder" => icon_sparkles(mut v),
+        "exosuit" => icon_shirt(mut v),
+        "base" => icon_landmark(mut v),
+        _ => icon_package(mut v),
+    }
+}
+
+test "shell header follows the open save" {
+    assert shell_header("/", SaveSession {}) == "Personal Archive"
+    let session = SaveSession { status: .Ready, file_name: "save2.hg", summary: .Some(SessionSummary { save_name: "Main" }) }
+    assert shell_header("/save", session) == "Save aberto · Main"
+    assert shell_header("/ship", session) == "Save aberto · Main"
+}

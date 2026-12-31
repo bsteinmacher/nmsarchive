@@ -1,0 +1,73 @@
+/// Card cujo cabeçalho inteiro abre e fecha. Começa fechado.
+namespace archive.ui
+
+pub fn draw_collapsible_card<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    title: str,
+    description: str,
+    expand_label: str,
+    collapse_label: str,
+    expanded: bool,
+    toggle: M,
+    content_class: str,
+    body: (mut web.View<M>) -> (),
+) {
+    let card_class = if expanded { "" } else { "py-0" }
+    draw_card(mut v, .Default, card_class) { v =>
+        let header = if expanded {
+            "group/card-header @container/card-header grid w-full auto-rows-min items-start gap-1 px-(--card-spacing) text-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] cursor-pointer bg-transparent text-inherit outline-none select-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 rounded-t-xl border-x-0 border-t-0 border-b border-border pb-(--card-spacing)"
+        } else {
+            "group/card-header @container/card-header grid w-full auto-rows-min items-start gap-1 px-(--card-spacing) text-start has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] cursor-pointer bg-transparent text-inherit outline-none select-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 rounded-xl border-0 py-(--card-spacing)"
+        }
+        let button_key = "collapse-$key"
+        v.el("button", key: button_key, class: header) { v =>
+            v.attr("type", "button")
+            v.attr("data-slot", "card-header")
+            if expanded { v.attr("aria-expanded", "true") } else { v.attr("aria-expanded", "false") }
+            if expanded {
+                let panel = "panel-$key"
+                v.attr("aria-controls", panel)
+            }
+            v.attr("aria-label", if expanded { collapse_label.clone() } else { expand_label.clone() })
+            v.on_click(toggle.clone())
+            draw_card_title(mut v, "") { v => v.text(title) }
+            if expanded && !description.is_empty() {
+                draw_card_description(mut v, "") { v => v.text(description) }
+            }
+            draw_card_action(mut v, "") { v =>
+                if expanded {
+                    icon_chevron_up(mut v, "mt-0.5 size-4 text-muted-foreground")
+                } else {
+                    icon_chevron_down(mut v, "mt-0.5 size-4 text-muted-foreground")
+                }
+            }
+        }
+        if expanded {
+            draw_card_content(mut v, content_class) { v =>
+                let panel = "panel-$key"
+                v.attr("id", panel)
+                body(mut v)
+            }
+        }
+    }
+}
+
+test "collapsible card starts closed and exposes the header button" {
+    let closed = web.render_html { v =>
+        draw_collapsible_card(mut v, "folder", "Pasta do jogo", "Abre o save mais recente.", "Abrir pasta do jogo", "Recolher pasta do jogo", false, (), "", { v =>
+            v.p { v => v.text("miolo") }
+        })
+    }
+    assert closed.contains("aria-expanded=\"false\"")
+    assert closed.contains("Pasta do jogo")
+    assert !closed.contains("miolo")
+    let opened = web.render_html { v =>
+        draw_collapsible_card(mut v, "folder", "Pasta do jogo", "Abre o save mais recente.", "Abrir pasta do jogo", "Recolher pasta do jogo", true, (), "", { v =>
+            v.p { v => v.text("miolo") }
+        })
+    }
+    assert opened.contains("aria-expanded=\"true\"")
+    assert opened.contains("miolo")
+    assert opened.contains("Abre o save mais recente.")
+}

@@ -69,6 +69,32 @@ test "rpc health e items.list no banco temporário" {
     }
 }
 
+test "SPA devolve o mesmo HTML e lê o cookie da sidebar" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
+        let home = http.call(.Get, "/")
+        assert home.status == 200u16
+        let home_html = response_text(home)
+        assert home_html.contains("data-bw-island=\"nmsarchive\"")
+        assert home_html.contains("data-theme=\"dark\"")
+        assert home_html.contains("/archive.wasm")
+        let settings = http.call(.Get, "/settings")
+        assert settings.status == 200u16
+        assert response_text(settings).contains("data-bw-island=\"nmsarchive\"")
+        let closed = http.call(.Get, "/", "Cookie: sidebar_state=false")
+        assert closed.status == 200u16
+        let closed_html = response_text(closed)
+        let open_hex = web.hex_encode(web.encode(archive.ui.AppProps { path: "/", sidebar_open: true, theme: "dark" }))
+        let closed_hex = web.hex_encode(web.encode(archive.ui.AppProps { path: "/", sidebar_open: false, theme: "dark" }))
+        assert home_html.contains(open_hex)
+        assert closed_html.contains(closed_hex)
+        assert open_hex != closed_hex
+        let css = http.call(.Get, "/app.css")
+        assert css.status == 200u16
+        let missing_api = http.call(.Get, "/api/does-not-exist")
+        assert missing_api.status == 404u16
+    }
+}
+
 test "pasta do jogo recusa origem de outro computador" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Process.Test, http.Client.Stub(http.ClientStubConfig.empty()), App.Archive } {
         let res = http.call(.Get, "/api/game-folder", "Host: example.com")

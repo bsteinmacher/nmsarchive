@@ -1,0 +1,98 @@
+/// Rotas da ilha. O servidor devolve o mesmo HTML em qualquer caminho do app.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub enum AppRoute {
+    @std.Default(default)
+    Home
+    Archive
+    ArchiveCategory(str)
+    Save
+    SaveCategory(str)
+    Settings
+    NotFound
+}
+
+pub fn route_path_only(raw: str) -> str {
+    let hash_at = raw.find("#") ?? raw.len()
+    let no_hash = raw[0u64..hash_at].clone()
+    let query_at = no_hash.find("?") ?? no_hash.len()
+    no_hash[0u64..query_at].clone()
+}
+
+pub fn parse_app_route(raw: str) -> AppRoute {
+    let path = route_path_only(raw)
+    if path.is_empty() || path == "/" { return .Home }
+    if path == "/archive" || path == "/archive/" { return .Archive }
+    if path == "/save" || path == "/save/" { return .Save }
+    if path == "/settings" || path == "/settings/" { return .Settings }
+    if path.starts_with("/archive/") {
+        let slug = path[9u64..].clone()
+        if slug.contains("/") { return .NotFound }
+        if archive.core.is_category(slug) { return .ArchiveCategory(slug) }
+        return .NotFound
+    }
+    if path.starts_with("/") {
+        let slug = path[1u64..].clone()
+        if slug.contains("/") { return .NotFound }
+        if archive.core.is_category(slug) { return .SaveCategory(slug) }
+    }
+    .NotFound
+}
+
+pub fn app_route_href(route: AppRoute) -> str {
+    match route {
+        .Home => "/",
+        .Archive => "/archive",
+        .ArchiveCategory(slug) => archive.core.archive_href(.Some(slug.clone())),
+        .Save => "/save",
+        .SaveCategory(slug) => archive.core.save_href(slug.clone()),
+        .Settings => "/settings",
+        .NotFound => "/",
+    }
+}
+
+pub fn app_route_path(route: AppRoute) -> str {
+    match route {
+        .Home => "/",
+        .Archive => "/archive",
+        .ArchiveCategory(slug) => "/archive/$slug",
+        .Save => "/save",
+        .SaveCategory(slug) => "/$slug",
+        .Settings => "/settings",
+        .NotFound => "/",
+    }
+}
+
+impl web.Route for AppRoute {
+    fn parse(path: str) -> Option<Self> {
+        .Some(parse_app_route(path))
+    }
+    fn href(r: Self) -> str {
+        app_route_href(r)
+    }
+}
+
+test "rotas da ilha cobrem arquivo, save e settings" {
+    assert parse_app_route("/") == AppRoute.Home
+    assert parse_app_route("/archive") == AppRoute.Archive
+    assert parse_app_route("/archive/ship") == AppRoute.ArchiveCategory("ship")
+    assert parse_app_route("/archive/base") == AppRoute.ArchiveCategory("base")
+    assert parse_app_route("/save") == AppRoute.Save
+    assert parse_app_route("/ship") == AppRoute.SaveCategory("ship")
+    assert parse_app_route("/settings") == AppRoute.Settings
+    assert parse_app_route("/nope") == AppRoute.NotFound
+    assert parse_app_route("/archive/ship?x=1") == AppRoute.ArchiveCategory("ship")
+    assert app_route_href(.Home) == "/"
+    assert app_route_href(.ArchiveCategory("ship")) == "/archive/ship"
+    assert app_route_href(.ArchiveCategory("deepspace")) == "/archive/base"
+    assert app_route_href(.SaveCategory("frigate")) == "/frigate"
+    assert app_route_href(.SaveCategory("deepspace")) == "/base"
+    assert web.Route.parse<AppRoute>("/companion") == .Some(AppRoute.SaveCategory("companion"))
+    assert web.Route.href(AppRoute.Settings) == "/settings"
+    assert archive.core.is_save_path("/save")
+    assert archive.core.is_save_path("/frigate")
+    assert !archive.core.is_save_path("/")
+    assert !archive.core.is_save_path("/archive/companion")
+    assert !archive.core.is_save_path("/settings")
+}

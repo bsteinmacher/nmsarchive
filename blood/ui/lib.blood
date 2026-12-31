@@ -1,5 +1,9 @@
 namespace archive.ui
 
-pub fn app() -> web.App<GalleryState, GalleryMsg, GalleryProps> {
+pub fn app() -> web.App<AppState, AppMsg, AppProps> {
+    island_app()
+}
+
+pub fn gallery() -> web.App<GalleryState, GalleryMsg, GalleryProps> {
     gallery_app()
 }
