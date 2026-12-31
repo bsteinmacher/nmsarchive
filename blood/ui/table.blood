@@ -1,0 +1,87 @@
+namespace archive.ui
+
+pub fn draw_table<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    v.div(class: "relative w-full overflow-x-auto") { v =>
+        v.attr("data-slot", "table-container")
+        let class = cn(["w-full caption-bottom text-sm", extra.clone()])
+        v.el("table", class: class) { v =>
+            v.attr("data-slot", "table")
+            body(mut v)
+        }
+    }
+}
+
+pub fn draw_table_header<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["[&_tr]:border-b", extra.clone()])
+    v.el("thead", class: class) { v =>
+        v.attr("data-slot", "table-header")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_body<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["[&_tr:last-child]:border-0", extra.clone()])
+    v.el("tbody", class: class) { v =>
+        v.attr("data-slot", "table-body")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_footer<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", extra.clone()])
+    v.el("tfoot", class: class) { v =>
+        v.attr("data-slot", "table-footer")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_row<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted", extra.clone()])
+    v.el("tr", class: class) { v =>
+        v.attr("data-slot", "table-row")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_head<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0", extra.clone()])
+    v.el("th", class: class) { v =>
+        v.attr("data-slot", "table-head")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_cell<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", extra.clone()])
+    v.el("td", class: class) { v =>
+        v.attr("data-slot", "table-cell")
+        body(mut v)
+    }
+}
+
+pub fn draw_table_caption<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["mt-4 text-sm text-muted-foreground", extra.clone()])
+    v.el("caption", class: class) { v =>
+        v.attr("data-slot", "table-caption")
+        body(mut v)
+    }
+}
+
+test "table html keeps slots" {
+    let html = web.render_html { v =>
+        draw_table(mut v, "") { v =>
+            draw_table_header(mut v, "") { v =>
+                draw_table_row(mut v, "") { v =>
+                    draw_table_head(mut v, "") { v => v.text("Nome") }
+                }
+            }
+            draw_table_body(mut v, "") { v =>
+                draw_table_row(mut v, "") { v =>
+                    draw_table_cell(mut v, "") { v => v.text("Horizon") }
+                }
+            }
+        }
+    }
+    assert html.contains("data-slot=\"table\"")
+    assert html.contains("Horizon")
+}

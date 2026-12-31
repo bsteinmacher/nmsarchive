@@ -1,0 +1,129 @@
+namespace archive.ui
+
+priv const DIALOG_CLASS: str = "nms-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+
+pub fn draw_dialog<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    key: str,
+    send: (move web.ui.Dialog.Event) -> M,
+    title: str,
+    description: str,
+    extra: str,
+    show_close: bool,
+    close_label: str,
+    close_msg: M,
+    header: (mut web.View<M>) -> (),
+    body: (mut web.View<M>) -> (),
+    footer: (mut web.View<M>) -> (),
+) -> web.Id {
+    let class = cn([DIALOG_CLASS, extra.clone()])
+    d.draw_slots(
+        mut v,
+        key,
+        send,
+        web.ui.Dialog.Options {
+            title: "",
+            description: "",
+            label: title,
+            class: class,
+            close_label: close_label,
+            show_close: false,
+        },
+        { v =>
+            draw_dialog_header(mut v, "") { v =>
+                if !title.is_empty() {
+                    draw_dialog_title(mut v, "") { v => v.text(title) }
+                }
+                if !description.is_empty() {
+                    draw_dialog_description(mut v, "") { v => v.text(description) }
+                }
+                header(mut v)
+            }
+            if show_close {
+                draw_button(mut v, "close", .Ghost, .IconSm, "absolute top-2 right-2", false, close_msg) { v =>
+                    icon_x(mut v)
+                    v.span(class: "sr-only") { v => v.text(close_label) }
+                }
+            }
+        },
+        { v =>
+            draw_dialog_body(mut v, "") { v =>
+                body(mut v)
+            }
+        },
+        footer,
+    )
+}
+
+pub fn draw_dialog_header<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["flex shrink-0 flex-col gap-2 pr-8", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "dialog-header")
+        body(mut v)
+    }
+}
+
+pub fn draw_dialog_body<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["min-h-0 flex-1 overflow-y-auto", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "dialog-body")
+        body(mut v)
+    }
+}
+
+pub fn draw_dialog_footer<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["-mx-4 -mb-4 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "dialog-footer")
+        body(mut v)
+    }
+}
+
+pub fn draw_dialog_title<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["font-heading text-base leading-none font-medium", extra.clone()])
+    v.h2(class: class) { v =>
+        v.attr("data-slot", "dialog-title")
+        body(mut v)
+    }
+}
+
+pub fn draw_dialog_description<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground", extra.clone()])
+    v.p(class: class) { v =>
+        v.attr("data-slot", "dialog-description")
+        body(mut v)
+    }
+}
+
+test "dialog slots keep header body footer" {
+    let html = web.render_html { v =>
+        let d = web.ui.Dialog.new()
+        let _ = draw_dialog(
+            d,
+            mut v,
+            "demo",
+            { move _ev => () },
+            "Arquivar",
+            "",
+            "sm:max-w-lg",
+            true,
+            "Fechar",
+            (),
+            { _v => () },
+            { v => v.text("miolo") },
+            { v =>
+                draw_dialog_footer(mut v, "") { v =>
+                    v.text("Salvar")
+                }
+            },
+        )
+        ()
+    }
+    assert html.contains("<dialog")
+    assert html.contains("data-slot=\"dialog-header\"")
+    assert html.contains("data-slot=\"dialog-body\"")
+    assert html.contains("data-slot=\"dialog-footer\"")
+    assert html.contains("miolo")
+    assert html.contains("Fechar")
+}

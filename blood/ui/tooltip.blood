@@ -1,0 +1,59 @@
+namespace archive.ui
+
+@derive(Copy, Eq, Show)
+pub enum TooltipSide {
+    Top
+    Right
+    Bottom
+    Left
+}
+
+pub fn tooltip_side_attr(side: TooltipSide) -> str {
+    match side {
+        .Top => "top",
+        .Right => "right",
+        .Bottom => "bottom",
+        .Left => "left",
+    }
+}
+
+priv const TOOLTIP_CONTENT: str = "nms-tooltip__content z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background"
+
+pub fn draw_tooltip<M: std.Storable>(
+    mut v: web.View<M>,
+    key: str,
+    text: str,
+    side: TooltipSide,
+    hidden: bool,
+    trigger: (mut web.View<M>) -> (),
+) {
+    v.span(key: key, class: "nms-tooltip") { v =>
+        let tip_id = v.child_id("tip")
+        let tip_dom = web.ui.dom_id(tip_id).clone()
+        v.attr("data-slot", "tooltip")
+        v.attr("data-side", tooltip_side_attr(side))
+        v.span { v =>
+            v.attr("data-slot", "tooltip-trigger")
+            v.attr("aria-describedby", tip_dom)
+            trigger(mut v)
+        }
+        if !hidden {
+            v.span(key: "tip", id: tip_dom, class: TOOLTIP_CONTENT) { v =>
+                v.attr("data-slot", "tooltip-content")
+                v.attr("role", "tooltip")
+                v.text(text)
+            }
+        }
+    }
+}
+
+test "tooltip wires aria-describedby" {
+    let html = web.render_html { v =>
+        draw_tooltip(mut v, "nav", "Naves", .Right, false) { v =>
+            v.text("ícone")
+        }
+    }
+    assert html.contains("aria-describedby=")
+    assert html.contains("role=\"tooltip\"")
+    assert html.contains("Naves")
+}

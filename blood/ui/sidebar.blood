@@ -1,0 +1,266 @@
+namespace archive.ui
+
+pub const SIDEBAR_COOKIE_NAME: str = "sidebar_state"
+pub const SIDEBAR_COOKIE_MAX_AGE: u64 = 604800u64
+pub const SIDEBAR_WIDTH: str = "16rem"
+pub const SIDEBAR_WIDTH_MOBILE: str = "18rem"
+pub const SIDEBAR_WIDTH_ICON: str = "3rem"
+pub const SIDEBAR_KEYBOARD_SHORTCUT: str = "b"
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub struct SidebarState {
+    pub open: bool = true
+    pub open_mobile: bool = false
+}
+
+pub fn cookie_value(header: str, name: str) -> Option<str> {
+    let parts = header.split(";")
+    for part in parts {
+        let trimmed = part.trim()
+        let prefix = "$name="
+        if trimmed.starts_with(prefix) {
+            return .Some(trimmed[prefix.len()..trimmed.len()].clone())
+        }
+    }
+    .None
+}
+
+/// Cookie lido no servidor. Ausente ou diferente de `false` mantém a sidebar aberta.
+pub fn sidebar_open_from_cookie(header: str) -> bool {
+    match cookie_value(header, SIDEBAR_COOKIE_NAME) {
+        .Some(value) => value != "false",
+        .None => true,
+    }
+}
+
+pub fn sidebar_cookie_assignment(open: bool) -> str {
+    let value = if open { "true" } else { "false" }
+    "$SIDEBAR_COOKIE_NAME=$value; path=/; max-age=$SIDEBAR_COOKIE_MAX_AGE"
+}
+
+pub fn SidebarState.toggle(mut s: SidebarState, mobile: bool) {
+    if mobile {
+        s.open_mobile = !s.open_mobile
+    } else {
+        s.open = !s.open
+    }
+}
+
+priv const MENU_BUTTON: str = "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate h-8 text-sm"
+
+pub fn draw_sidebar_provider<M: std.Storable>(mut v: web.View<M>, open: bool, body: (mut web.View<M>) -> ()) {
+    v.div(class: "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar") { v =>
+        v.attr("data-slot", "sidebar-wrapper")
+        if open { v.attr("data-state", "expanded") } else { v.attr("data-state", "collapsed") }
+        v.attr("style", "--sidebar-width: 16rem; --sidebar-width-icon: 3rem")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar<M: std.Storable>(mut v: web.View<M>, open: bool, body: (mut web.View<M>) -> ()) {
+    v.div(class: "group peer hidden text-sidebar-foreground md:block") { v =>
+        v.attr("data-slot", "sidebar")
+        if open {
+            v.attr("data-state", "expanded")
+            v.attr("data-collapsible", "")
+        } else {
+            v.attr("data-state", "collapsed")
+            v.attr("data-collapsible", "icon")
+        }
+        v.attr("data-variant", "sidebar")
+        v.attr("data-side", "left")
+        v.div(class: "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear group-data-[collapsible=icon]:w-(--sidebar-width-icon)") { v =>
+            v.attr("data-slot", "sidebar-gap")
+        }
+        v.div(class: "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 md:flex group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r") { v =>
+            v.attr("data-slot", "sidebar-container")
+            v.attr("data-side", "left")
+            v.div(class: "flex size-full flex-col bg-sidebar") { v =>
+                v.attr("data-sidebar", "sidebar")
+                v.attr("data-slot", "sidebar-inner")
+                body(mut v)
+            }
+        }
+    }
+}
+
+pub fn draw_sidebar_header<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "flex flex-col gap-2 p-2") { v =>
+        v.attr("data-slot", "sidebar-header")
+        v.attr("data-sidebar", "header")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_footer<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "flex flex-col gap-2 p-2") { v =>
+        v.attr("data-slot", "sidebar-footer")
+        v.attr("data-sidebar", "footer")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_content<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-visible") { v =>
+        v.attr("data-slot", "sidebar-content")
+        v.attr("data-sidebar", "content")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_group<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "relative flex w-full min-w-0 flex-col p-2") { v =>
+        v.attr("data-slot", "sidebar-group")
+        v.attr("data-sidebar", "group")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_group_label<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0") { v =>
+        v.attr("data-slot", "sidebar-group-label")
+        v.attr("data-sidebar", "group-label")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_group_content<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.div(class: "w-full text-sm") { v =>
+        v.attr("data-slot", "sidebar-group-content")
+        v.attr("data-sidebar", "group-content")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_menu<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.ul(class: "flex w-full min-w-0 flex-col gap-0") { v =>
+        v.attr("data-slot", "sidebar-menu")
+        v.attr("data-sidebar", "menu")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_menu_item<M>(mut v: web.View<M>, body: (mut web.View<M>) -> ()) {
+    v.li(class: "group/menu-item relative") { v =>
+        v.attr("data-slot", "sidebar-menu-item")
+        v.attr("data-sidebar", "menu-item")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_menu_button<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    active: bool,
+    collapsed: bool,
+    tooltip: str,
+    msg: M,
+    body: (mut web.View<M>) -> (),
+) {
+    if collapsed && !tooltip.is_empty() {
+        draw_tooltip(mut v, "tip-$key", tooltip, .Right, false) { v =>
+            v.el("button", key: key, class: MENU_BUTTON) { v =>
+                v.attr("type", "button")
+                v.attr("data-slot", "sidebar-menu-button")
+                v.attr("data-sidebar", "menu-button")
+                if active { v.attr("data-active", "true") } else { v.attr("data-active", "false") }
+                v.on_click(msg.clone())
+                body(mut v)
+            }
+        }
+    } else {
+        v.el("button", key: key, class: MENU_BUTTON) { v =>
+            v.attr("type", "button")
+            v.attr("data-slot", "sidebar-menu-button")
+            v.attr("data-sidebar", "menu-button")
+            if active { v.attr("data-active", "true") } else { v.attr("data-active", "false") }
+            v.on_click(msg.clone())
+            body(mut v)
+        }
+    }
+}
+
+pub fn draw_sidebar_menu_badge<M>(mut v: web.View<M>, text: str) {
+    v.div(class: "pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden") { v =>
+        v.attr("data-slot", "sidebar-menu-badge")
+        v.attr("data-sidebar", "menu-badge")
+        v.text(text)
+    }
+}
+
+pub fn draw_sidebar_separator<M: std.Storable>(mut v: web.View<M>) {
+    draw_separator(mut v, .Horizontal, "mx-2 w-auto bg-sidebar-border")
+}
+
+pub fn draw_sidebar_rail<M: std.Storable + std.Clone>(mut v: web.View<M>, msg: M) {
+    v.el("button", key: "rail", class: "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex") { v =>
+        v.attr("type", "button")
+        v.attr("data-slot", "sidebar-rail")
+        v.attr("data-sidebar", "rail")
+        v.attr("aria-label", "Toggle Sidebar")
+        v.attr("tabindex", "-1")
+        v.on_click(msg.clone())
+    }
+}
+
+pub fn draw_sidebar_inset<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["relative flex w-full flex-1 flex-col bg-background", extra.clone()])
+    v.main(class: class) { v =>
+        v.attr("data-slot", "sidebar-inset")
+        body(mut v)
+    }
+}
+
+pub fn draw_sidebar_trigger<M: std.Storable + std.Clone>(mut v: web.View<M>, msg: M) {
+    draw_button(mut v, "sidebar-trigger", .Ghost, .IconSm, "", false, msg) { v =>
+        v.attr("data-sidebar", "trigger")
+        v.attr("data-slot", "sidebar-trigger")
+        icon_panel_left(mut v)
+        v.span(class: "sr-only") { v => v.text("Toggle Sidebar") }
+    }
+}
+
+pub fn draw_sidebar_mobile<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    send: (move web.ui.Dialog.Event) -> M,
+    close_msg: M,
+    body: (mut web.View<M>) -> (),
+) {
+    v.div(class: "md:hidden") { v =>
+        let _ = draw_sheet(d, mut v, "sidebar-mobile", send, .Left, "Sidebar", "w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground", false, "Close", close_msg, { v =>
+            v.attr("data-mobile", "true")
+            draw_sheet_header(mut v, "sr-only") { v =>
+                draw_sheet_title(mut v, "") { v => v.text("Sidebar") }
+                draw_sheet_description(mut v, "") { v => v.text("Displays the mobile sidebar.") }
+            }
+            v.div(class: "flex h-full w-full flex-col") { v =>
+                body(mut v)
+            }
+        })
+    }
+}
+
+test "sidebar cookie defaults open and respects false" {
+    assert sidebar_open_from_cookie("")
+    assert sidebar_open_from_cookie("sidebar_state=true")
+    assert !sidebar_open_from_cookie("locale=pt-BR; sidebar_state=false")
+    assert sidebar_cookie_assignment(false).contains("sidebar_state=false")
+}
+
+test "sidebar html keeps slots" {
+    let html = web.render_html { v =>
+        draw_sidebar_provider(mut v, true) { v =>
+            draw_sidebar(mut v, true) { v =>
+                draw_sidebar_header(mut v) { v => v.text("NMS Archive") }
+                draw_sidebar_content(mut v) { v =>
+                    draw_sidebar_group(mut v) { v =>
+                        draw_sidebar_group_label(mut v) { v => v.text("Personal Archive") }
+                    }
+                }
+            }
+        }
+    }
+    assert html.contains("data-slot=\"sidebar\"")
+    assert html.contains("NMS Archive")
+}

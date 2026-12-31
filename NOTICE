@@ -16,6 +16,13 @@ Formato LZ4 dos saves (magic 0xFEEDA1E5)
 Nomes das 256 galáxias
   Lista comunitária (wiki / fandom), versionada em src/lib/nms/galaxies.ts.
 
-Ícones de UI do jogo em public/icons/
-  Recortes de No Man's Sky para o arquivo pessoal.
-  © Hello Games. Não são cobertos pela licença MIT deste repositório.
+Ícones Lucide em blood/ui/icons.blood
+  SVGs do lucide-react usados no chrome da interface.
+  ISC License, Copyright (c) 2026 Lucide Icons and Contributors.
+  Alguns ícones derivam do Feather (MIT, Copyright (c) 2013-present Cole Bemis).
+  https://lucide.dev/license
+
+Fontes Geist em blood/public/fonts/
+  Geist e Geist Mono, SIL Open Font License 1.1.
+  Copyright 2024 The Geist Project Authors.
+  https://github.com/vercel/geist-font/blob/main/LICENSE.txt

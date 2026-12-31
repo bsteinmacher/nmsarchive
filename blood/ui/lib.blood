@@ -1,10 +1,5 @@
 namespace archive.ui
 
-/// Marca que o pacote vazio ainda compila. Sai quando a interface for portada.
-pub fn ready() -> bool {
-    true
-}
-
-test "empty ui compiles" {
-    assert ready()
+pub fn app() -> web.App<GalleryState, GalleryMsg, GalleryProps> {
+    gallery_app()
 }

@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 3 concluída. **Próximo passo:** Fase 4a, na branch `feat/blood-fase4a`, criada a partir da `blood`.
+**Estado:** Fase 4a concluída. **Próximo passo:** Fase 4b, na branch `feat/blood-fase4b`, criada a partir da `blood`.
 
 ## Como usar
 
@@ -184,19 +184,19 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ### 4a. Base (`components/ui`)
 
-- [ ] CSS: Tailwind standalone, tokens de `globals.css`, fontes Geist locais e `favicon.ico`
-- [ ] `utils.ts` (Adaptar): só os auxiliares ainda usados
-- [ ] Gerador de `messages.blood` a partir de `messages/pt-BR/*.json`. Os JSON continuam sendo a fonte
-- [ ] `i18n/format.tsx` e `game-terms.ts`: formato pt-BR próprio, fuso de São Paulo. `request.ts` e `locales.ts` viram constantes do idioma
-- [ ] `icons.blood`: só os SVGs do Lucide em uso, com a licença no `NOTICE`
-- [ ] `button`, `card`, `input`, `textarea`, `label`, `separator`, `table`, `skeleton` (Direto)
-- [ ] `dialog` (Adaptar): `web.ui.Dialog.draw_slots`, com cabeçalho e rodapé fixos
-- [ ] `sheet` (Adaptar): `<dialog>` posicionado na lateral
-- [ ] `dropdown-menu` (Refazer): `web.ui.Popover` com setas, Home, End e `role="menu"`
-- [ ] `tooltip` (Refazer): CSS em hover e foco, com `aria-describedby`
-- [ ] `sonner` (Adaptar): `web.ui.ToastQueue`
-- [ ] `sidebar` (Refazer): só os subcomponentes usados; cookie lido no servidor. `use-mobile.ts` vira media query no CSS
-- [ ] `public/page.js`
+- [x] CSS: Tailwind standalone, tokens de `globals.css`, fontes Geist locais e `favicon.ico`
+- [x] `utils.ts` (Adaptar): só os auxiliares ainda usados
+- [x] Gerador de `messages.blood` a partir de `messages/pt-BR/*.json`. Os JSON continuam sendo a fonte
+- [x] `i18n/format.tsx` e `game-terms.ts`: formato pt-BR próprio, fuso de São Paulo. `request.ts` e `locales.ts` viram constantes do idioma
+- [x] `icons.blood`: só os SVGs do Lucide em uso, com a licença no `NOTICE`
+- [x] `button`, `card`, `input`, `textarea`, `label`, `separator`, `table`, `skeleton` (Direto)
+- [x] `dialog` (Adaptar): `web.ui.Dialog.draw_slots`, com cabeçalho e rodapé fixos
+- [x] `sheet` (Adaptar): `<dialog>` posicionado na lateral
+- [x] `dropdown-menu` (Refazer): `web.ui.Popover` com setas, Home, End e `role="menu"`
+- [x] `tooltip` (Refazer): CSS em hover e foco, com `aria-describedby`
+- [x] `sonner` (Adaptar): `web.ui.ToastQueue`
+- [x] `sidebar` (Refazer): só os subcomponentes usados; cookie lido no servidor. `use-mobile.ts` vira media query no CSS
+- [x] `public/page.js`
 
 ### 4b. Estado e layout
 
@@ -304,3 +304,15 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - HTTPS do mapping usa `tls.Unaudited`. `http.Client.Host` não traz TLS.
   - `blood build archive.server.main` foi recusado pelo `pkg/http` (`worker_violation` em `http.compile_app`). Os testes nativos e o `check` passam.
   - mtime de backup sai em RFC 3339; o JS grava ISO com milissegundos.
+- **2026-12-31:** Fase 4a fechada na branch `feat/blood-fase4a`. Base da UI em `blood/ui/` e `blood/public/`. Geradores `scripts/blood-messages.ts` e `scripts/blood-icons.ts`. Galeria temporária em `blood/public/index.html` para comparar a base; o servidor da Fase 3 ainda não serve a SPA (isso fica na 4b). Prévia em `http://127.0.0.1:4180`. O Next não foi aberto porque leria `data/nmsarchive.db`. Comparação visual contra as classes e slots atuais, nos dois temas, com teclado e no celular. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 124 testes. `npm test`: 213.
+  - `cn` junta classes e não faz o merge do Tailwind. No diálogo, `sm:max-w-sm` e um `sm:max-w-lg` extra podem coexistir; a ordem do CSS decide.
+  - Tailwind `flex` no `<dialog>` vence o `display:none` do UA. A regra de esconder diálogo fechado ficou fora de `@layer`. Padding, fundo e largura do chrome foram para `@layer components`, senão o CSS sem camada anulava as utilities.
+  - Sheet: as classes de lado precisam ir no próprio `<dialog>`. `data-side` só no miolo não posiciona.
+  - Popover nativo precisa do CSS de âncora do blood-web (`.bw-popover-root > .bw-popover`). Sem isso o menu nasce em 0,0.
+  - Tooltip em CSS. Na sidebar recolhida, `overflow-visible` no conteúdo para o tip não ser cortado; o app atual porta o tooltip para o `body`.
+  - O wrapper do tooltip é `inline-flex`. Dentro de uma coluna flex, o item vira `flex` e estica; `left: 50%` centrava o tip na coluna. `width: max-content` e `align-self: flex-start` mantêm o tip junto do gatilho.
+  - Layout mobile da sidebar: `md:hidden` / `md:block`. O toggle usa `Subs.media("(max-width: 767px)")` para não abrir o `<dialog>` modal no desktop, onde o ancestral `display:none` ainda deixaria a página inerte.
+  - `page.js`: `beforeunload` e WebP com perda, como o plano. Também `setCookie` (Blood não grava cookie) e sincroniza `html.dark` a partir de `[data-nms-theme]`. A 4b troca o tema para `data-theme`.
+  - `ToastQueue` mostra título e tom, sem os ícones Lucide do `sonner.tsx`. Os SVGs já estão em `icons.blood`.
+  - Fora da 4a, sem port: `SidebarInput`, `SidebarGroupAction`, `SidebarMenuAction`, `SidebarMenuSkeleton`, `SidebarMenuSub*`; itens de dropdown além de Menu/Trigger/Content/Item. Cookie da sidebar no HTML do servidor entra na 4b.
+  - `blood lint` continua só advice, inclusive `swappable_str_params` em `draw_input`/`draw_textarea` e `bool_param_flag` em `draw_sidebar_menu_button`.

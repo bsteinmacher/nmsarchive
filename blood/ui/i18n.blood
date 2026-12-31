@@ -1,0 +1,172 @@
+namespace archive.ui
+
+pub const DEFAULT_LOCALE: str = "pt-BR"
+pub const LOCALE_COOKIE: str = "locale"
+pub const TIME_ZONE: str = "America/Sao_Paulo"
+pub const LOCALE_LABEL_PT_BR: str = "Português (Brasil)"
+
+pub fn has_locale(value: str) -> bool {
+    value == DEFAULT_LOCALE
+}
+
+pub fn locale_label(locale: str) -> str {
+    if locale == "pt-BR" { LOCALE_LABEL_PT_BR } else { locale.clone() }
+}
+
+pub fn fill(template: str, name: str, value: str) -> str {
+    let needle = "{$name}"
+    std.text.replace(template, needle, value)
+}
+
+priv fn icu_plural_branch(raw: str, count: u64) -> str {
+    if !raw.contains("one {") || !raw.contains("other {") { return raw.clone() }
+    let one_at = raw.find("one {") ?? 0u64
+    let other_at = raw.find("other {") ?? 0u64
+    let start = if count == 1u64 { one_at + 5u64 } else { other_at + 7u64 }
+    let rest = raw[start..raw.len()]
+    let end = rest.find("}") ?? rest.len()
+    rest[0u64..end].clone()
+}
+
+pub fn message_count(key: str, count: u64) -> str {
+    let raw = message(key)
+    if !raw.contains("plural") { return fill(raw, "count", "$count") }
+    let branch = icu_plural_branch(raw, count)
+    std.text.replace(branch, "#", "$count")
+}
+
+pub fn result_count(count: u64) -> str {
+    message_count("common.resultCount", count)
+}
+
+priv fn pad2(n: u8) -> str {
+    if n < 10u8 { "0$n" } else { "$n" }
+}
+
+priv fn month_short(month: u8) -> str {
+    match month {
+        1u8 => "jan.",
+        2u8 => "fev.",
+        3u8 => "mar.",
+        4u8 => "abr.",
+        5u8 => "mai.",
+        6u8 => "jun.",
+        7u8 => "jul.",
+        8u8 => "ago.",
+        9u8 => "set.",
+        10u8 => "out.",
+        11u8 => "nov.",
+        _ => "dez.",
+    }
+}
+
+/// America/Sao_Paulo, UTC-3 o ano inteiro desde 2019.
+pub fn sao_paulo_from_unix_ms(ms: i64) -> std.time.DateTime {
+    let shifted = ms.saturating_mul(1_000_000i64).saturating_sub(3i64 * 3_600i64 * 1_000_000_000i64)
+    std.time.utc(std.time.Timestamp { ns: shifted })
+}
+
+pub fn format_short_datetime(ms: i64) -> str {
+    let dt = sao_paulo_from_unix_ms(ms)
+    "${pad2(dt.date.day)} de ${month_short(dt.date.month)}, ${pad2(dt.time.hour)}:${pad2(dt.time.minute)}"
+}
+
+pub fn format_medium_datetime(ms: i64) -> str {
+    let dt = sao_paulo_from_unix_ms(ms)
+    "${pad2(dt.date.day)} de ${month_short(dt.date.month)} de ${dt.date.year}, ${pad2(dt.time.hour)}:${pad2(dt.time.minute)}"
+}
+
+pub fn format_integer(value: i64) -> str {
+    let negative = value < 0i64
+    let digits = if negative { "${0i64 - value}" } else { "$value" }
+    let out = ""
+    let n = digits.len()
+    for i in 0..n {
+        if i > 0u64 && (n - i) % 3u64 == 0u64 { out.push(".") }
+        out.push(digits[i..i + 1u64])
+    }
+    if negative {
+        let signed = "-"
+        signed.push(out)
+        signed
+    } else {
+        out
+    }
+}
+
+pub fn game_term_label(label: str) -> str {
+    let trimmed = label.trim()
+    if trimmed.is_empty() { return label.clone() }
+    match trimmed {
+        "Fighter" => "Caça",
+        "Hauler" => "Transportadora",
+        "Explorer" => "Exploradora",
+        "Shuttle" => "Ônibus espacial",
+        "Exotic" => "Exótica",
+        "Solar" => "Solar",
+        "Living Ship" => "Nave viva",
+        "Interceptor" => "Interceptadora",
+        "Corvette" => "Corveta",
+        "Pistol" => "Pistola",
+        "Rifle" => "Rifle",
+        "Experimental" => "Experimental",
+        "Alien" => "Alienígena",
+        "Exotic / Royal" => "Exótica / Real",
+        "Sentinel" => "Sentinela",
+        "Atlantid" => "Atlântida",
+        "Voltaic Staff" => "Cajado voltaico",
+        _ => label.clone(),
+    }
+}
+
+pub fn category_label(category: str) -> str {
+    let key = "nav.categories.$category.label"
+    let found = message(key)
+    if found == key { category.clone() } else { found }
+}
+
+pub fn column_message_key(id: str, header: str) -> str {
+    if id == "className" && header == "Rank" { "rank" } else { id.clone() }
+}
+
+pub fn column_header(id: str, header: str) -> str {
+    let key = "archive.columns.${column_message_key(id, header)}"
+    let found = message(key)
+    if found == key { header.clone() } else { found }
+}
+
+test "locale constants stay pt-BR" {
+    assert has_locale("pt-BR")
+    assert !has_locale("en-US")
+    assert TIME_ZONE == "America/Sao_Paulo"
+    assert DEFAULT_LOCALE == "pt-BR"
+    assert locale_label("pt-BR") == "Português (Brasil)"
+}
+
+test "short and medium datetime match pt-BR Sao Paulo" {
+    assert format_short_datetime(1798746840000i64) == "31 de dez., 16:54"
+    assert format_medium_datetime(1798746840000i64) == "31 de dez. de 2026, 16:54"
+    assert format_short_datetime(1767582240000i64) == "05 de jan., 00:04"
+    assert format_medium_datetime(1767582240000i64) == "05 de jan. de 2026, 00:04"
+}
+
+test "integer format uses pt-BR grouping" {
+    assert format_integer(1234567i64) == "1.234.567"
+    assert format_integer(0i64) == "0"
+    assert format_integer(-42i64) == "-42"
+}
+
+test "game terms and category labels" {
+    assert game_term_label("Fighter") == "Caça"
+    assert game_term_label("Unknown") == "Unknown"
+    assert game_term_label("  ") == "  "
+    assert category_label("ship") == "Naves"
+    assert column_header("className", "Rank") == "Rank"
+    assert column_header("className", "Classe") == "Classe"
+}
+
+test "plural result count" {
+    assert result_count(1u64) == "1 item"
+    assert result_count(2u64) == "2 itens"
+    assert fill("Slot {slot}", "slot", "3") == "Slot 3"
+}
