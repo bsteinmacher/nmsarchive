@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 0 em andamento, com Blood, blood-mcp, blood-lsp e skill instalados. **Próximo passo:** instalar o `wasm-ld` e compilar `examples/crud`, na branch `feat/blood-fase0`.
+**Estado:** Fase 0 em andamento, com as ferramentas e o `wasm-ld` instalados. **Próximo passo:** compilar `examples/crud`, na branch `feat/blood-fase0`.
 
 ## Como usar
 
@@ -83,9 +83,9 @@ blood/
 
 ## Fase 0: ferramentas
 
-As ferramentas estão instaladas globalmente nesta máquina. Falta o `wasm-ld`.
+As ferramentas e o `wasm-ld` estão instalados nesta máquina.
 
-- [ ] Instalar o `wasm-ld`: `sudo pacman -S lld`
+- [x] `wasm-ld` do pacote `lld` (`wasm-ld --version` mostra LLD 23.1.7)
 - [x] Blood 0.0.28 como padrão e 0.0.20 para o `blood-mcp`, em `~/.blood`
 - [x] [blood-mcp](https://github.com/AndreaGriffiths11/blood-mcp) em `~/.local/bin`, configurado em `~/.cursor/mcp.json`
 - [x] [blood-lsp](https://github.com/malaow3/blood-lsp) 0.2.7 em `~/.cargo/bin`, com a extensão `conikeec.blood`
@@ -288,3 +288,4 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
 
 - **2026-12-31:** plano criado. Nenhum código portado.
 - **2026-12-31:** ferramentas Blood instaladas globalmente. Definido que cada fase sai da `blood` e volta para ela.
+- **2026-12-31:** `lld` instalado; `wasm-ld` 23.1.7 disponível.
