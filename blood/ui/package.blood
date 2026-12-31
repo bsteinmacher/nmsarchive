@@ -1,0 +1,7 @@
+/// Componentes, estado, rotas e textos da ilha.
+Package {
+    name: "archive.ui"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+}

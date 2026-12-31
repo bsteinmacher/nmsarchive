@@ -1,0 +1,7 @@
+/// Funções puras do arquivo: leitura do save, categorias e regras. Sem acesso ao host.
+Package {
+    name: "archive.core"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+}

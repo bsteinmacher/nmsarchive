@@ -1,0 +1,11 @@
+// NMS Archive em Blood. O app Next.js em src/ continua sendo o oficial até a Fase 5.
+Workspace {
+    toolchain: "0.0.28"
+    members: [
+        "core",
+        "contract",
+        "ui",
+        "wasm",
+        "server",
+    ]
+}

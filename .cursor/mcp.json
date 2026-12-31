@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "blood-mcp": {
+      "type": "stdio",
+      "command": "/home/didizera/.local/bin/blood-mcp",
+      "args": [],
+      "env": {
+        "BLOOD_MCP_ROOT": "/home/didizera/dev/nmsArchive/nmsarchive/blood",
+        "PATH": "/home/didizera/.blood/bin:/home/didizera/.local/bin:/usr/bin:/bin"
+      }
+    }
+  }
+}

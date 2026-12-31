@@ -1,0 +1,7 @@
+/// Entrada WASM da ilha. O export `bw_call` entra quando a interface existir.
+Package {
+    name: "archive.wasm"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+}

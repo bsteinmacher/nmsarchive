@@ -1,0 +1,7 @@
+/// Servidor HTTP, SQLite e pasta do jogo. As capacidades do host entram na Fase 3.
+Package {
+    name: "archive.server"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+}

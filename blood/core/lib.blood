@@ -1,0 +1,10 @@
+namespace archive.core
+
+/// Marca que o pacote vazio ainda compila. Sai quando o núcleo for portado.
+pub fn ready() -> bool {
+    true
+}
+
+test "empty core compiles" {
+    assert ready()
+}
