@@ -1,0 +1,40 @@
+namespace archive.core
+
+pub fn navigable_slots(items: Vec<ExtractedSlot>) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    for item in items {
+        if !item.empty && !item.readonly { out.push(item.clone()) }
+    }
+    out
+}
+
+pub fn slot_key(item: ExtractedSlot) -> str {
+    let group = if item.group.is_empty() { "primary" } else { item.group.clone() }
+    "$group:${category_slug(item.category)}:${item.index}"
+}
+
+pub struct NeighborSlots {
+    pub prev: Option<ExtractedSlot>
+    pub next: Option<ExtractedSlot>
+}
+
+pub fn neighbor_slots(items: Vec<ExtractedSlot>, current: Option<ExtractedSlot>) -> NeighborSlots {
+    let filled = navigable_slots(items)
+    let .Some(cur) = current else { return NeighborSlots { prev: .None, next: .None } }
+    if filled.len() == 0u64 { return NeighborSlots { prev: .None, next: .None } }
+    let key = slot_key(cur)
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < filled.len() {
+        if slot_key(filled[i]) == key {
+            found = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(index) = found else { return NeighborSlots { prev: .None, next: .None } }
+    NeighborSlots {
+        prev: if index == 0u64 { .None } else { .Some(filled[index - 1u64].clone()) },
+        next: if index + 1u64 >= filled.len() { .None } else { .Some(filled[index + 1u64].clone()) },
+    }
+}

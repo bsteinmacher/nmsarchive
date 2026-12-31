@@ -1,0 +1,145 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum SaveContext {
+    Main
+    Expedition
+}
+
+pub struct PlayerSummary {
+    pub save_name: str
+    pub save_summary: str
+    pub platform: str
+    pub game_version: f64
+    pub game_mode: f64
+    pub game_mode_label: str
+    pub galaxy: f64
+    pub galaxy_label: str
+    pub play_time_sec: f64
+    pub units: f64
+    pub nanites: f64
+    pub specials: f64
+    pub ship_count: u64
+    pub ship_slots: u64
+}
+
+pub fn game_mode_label(mode: f64) -> str {
+    let n = mode.to_i64()
+    match n {
+        0i64 => "Unspecified",
+        1i64 => "Normal",
+        2i64 => "Creative",
+        3i64 => "Relaxed",
+        4i64 => "Survival",
+        5i64 => "Permadeath",
+        6i64 => "Seasonal",
+        _ => "modo $n",
+    }
+}
+
+priv fn context_field(context: SaveContext) -> str {
+    match context {
+        .Main => "BaseContext",
+        .Expedition => "ExpeditionContext",
+    }
+}
+
+pub fn context_record(json: std.json.Value, context: SaveContext) -> Option<std.json.Value> {
+    if as_record(json) is .None { return .None }
+    json_get(json, context_field(context))
+}
+
+pub fn get_player_state(json: std.json.Value, context: SaveContext) -> Option<std.json.Value> {
+    if as_record(json) is .None { return .None }
+    if context_record(json, context) is .Some(ctx) {
+        if json_get(ctx, "PlayerStateData") is .Some(player) {
+            if player.is_object() { return .Some(player) }
+        }
+    }
+    if context is .Main {
+        if json_get(json, "PlayerStateData") is .Some(player) {
+            if player.is_object() { return .Some(player) }
+        }
+    }
+    .None
+}
+
+pub fn has_expedition_context(json: std.json.Value) -> bool {
+    get_player_state(json, .Expedition).is_some()
+}
+
+pub fn initial_save_context(json: std.json.Value) -> SaveContext {
+    if !has_expedition_context(json) { return .Main }
+    if json_get(json, "ActiveContext") is .Some(active) {
+        if as_string(active) is .Some(text) {
+            if text != "Main" { return .Expedition }
+        }
+    }
+    .Main
+}
+
+pub fn missing_player_message(context: SaveContext) -> str {
+    match context {
+        .Expedition => "Esta expedição não tem dados de jogador.",
+        .Main => "Este save não tem dados de jogador.",
+    }
+}
+
+priv fn filled_ships(player: std.json.Value) -> u64 {
+    let ships = json_get(player, "ShipOwnership") ?? json_empty_list()
+    if !ships.is_array() { return 0u64 }
+    let n = 0u64
+    let i = 0u64
+    while i < ships.len() {
+        if json_at(ships, i) is .Some(slot) {
+            if json_get(slot, "Resource") is .Some(resource) {
+                if as_string(json_get(resource, "Filename") ?? json_null()) is .Some(filename) {
+                    if !filename.is_empty() { n += 1u64 }
+                }
+            }
+        }
+        i += 1u64
+    }
+    n
+}
+
+pub fn summarize_player(json: std.json.Value, context: SaveContext) -> PlayerSummary {
+    let root = if json.is_object() { json.clone() } else { json_empty_object() }
+    let common = json_get(root, "CommonStateData") ?? json_empty_object()
+    let selected = context_record(json, context) ?? json_empty_object()
+    let player = get_player_state(json, context) ?? json_empty_object()
+    let address = json_get(player, "UniverseAddress") ?? json_empty_object()
+    let ships = json_get(player, "ShipOwnership") ?? json_empty_list()
+    let galaxy = as_number(json_get(address, "RealityIndex") ?? json_null()) ?? 0.0
+    let game_mode = as_number(json_get(selected, "GameMode") ?? json_null()) ?? 0.0
+    let play = as_number(json_get(common, "TotalPlayTime") ?? json_null()) ?? as_number(json_get(player, "TimeAlive") ?? json_null()) ?? 0.0
+    PlayerSummary {
+        save_name: as_string(json_get(common, "SaveName") ?? json_null()) ?? "",
+        save_summary: as_string(json_get(player, "SaveSummary") ?? json_null()) ?? "",
+        platform: as_string(json_get(root, "Platform") ?? json_null()) ?? "",
+        game_version: as_number(json_get(root, "Version") ?? json_null()) ?? 0.0,
+        game_mode: game_mode,
+        game_mode_label: game_mode_label(game_mode),
+        galaxy: galaxy,
+        galaxy_label: format_galaxy(galaxy.to_i64()),
+        play_time_sec: play,
+        units: as_number(json_get(player, "Units") ?? json_null()) ?? 0.0,
+        nanites: as_number(json_get(player, "Nanites") ?? json_null()) ?? 0.0,
+        specials: as_number(json_get(player, "Specials") ?? json_null()) ?? 0.0,
+        ship_count: filled_ships(player),
+        ship_slots: if ships.is_array() { ships.len() } else { 0u64 },
+    }
+}
+
+pub fn format_play_time(seconds: f64) -> str {
+    let hours = seconds / 3600.0
+    if hours < 10.0 {
+        let tenths = (hours * 10.0).to_i64()
+        let whole = tenths / 10i64
+        let frac = tenths % 10i64
+        if frac < 0i64 { frac = 0i64 - frac }
+        return "$whole.$frac h"
+    }
+    let rounded = (hours + 0.5).to_i64()
+    "$rounded h"
+}

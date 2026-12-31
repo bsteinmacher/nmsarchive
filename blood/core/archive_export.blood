@@ -1,0 +1,9 @@
+namespace archive.core
+
+pub fn archived_to_nms_item(category: str, ship_type: str, extra: Map<str, str>, name: str, seed: str, payload: std.json.Value, game_version: f64, description: str, galaxy: Option<f64>, tags: Vec<str>, exported_at: str) -> Option<NmsItemFile> {
+    let .Some(envelope) = archive_envelope_category(category, ship_type, extra) else { return .None }
+    if !is_category(envelope) { return .None }
+    let built = try build_nms_item(envelope, name, seed, payload, game_version, description, tags, .None, galaxy, exported_at)
+    if built is .Ok(item) { return .Some(item) }
+    .None
+}

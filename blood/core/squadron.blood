@@ -1,0 +1,256 @@
+namespace archive.core
+
+pub const SQUADRON_LIMIT: u64 = 4u64
+
+priv fn resource_filename_sq(resource: std.json.Value) -> str {
+    as_string(json_get(resource, "Filename") ?? json_null()) ?? ""
+}
+
+pub fn pilot_rank_label(value: std.json.Value) -> str {
+    if as_number(value) is .Some(n) {
+        let i = n.to_i64()
+        match i {
+            0i64 => "Rookie",
+            1i64 => "Intermediate",
+            2i64 => "Veteran",
+            3i64 => "Ace",
+            _ => "$i",
+        }
+    } else {
+        nested_enum(value, "PilotRank")
+    }
+}
+
+pub fn squadron_ship_type(slot: std.json.Value) -> str {
+    let from_file = ship_type_from_filename(resource_filename_sq(json_get(slot, "ShipResource") ?? json_null()))
+    if !from_file.is_empty() { return from_file }
+    let ship_class = nested_enum(json_get(slot, "ShipType") ?? json_null(), "ShipClass")
+    match ship_class {
+        "Fighter" => "Fighter",
+        "Dropship" => "Hauler",
+        "Scientific" => "Explorer",
+        "Shuttle" => "Shuttle",
+        "Royal" => "Exotic",
+        "Alien" => "Living Ship",
+        "Sail" => "Solar",
+        "Robot" => "Interceptor",
+        "Corvette" => "Corvette",
+        _ => ship_class,
+    }
+}
+
+pub fn squadron_race(slot: std.json.Value) -> str {
+    let alien = nested_enum(json_get(slot, "PilotRace") ?? json_null(), "AlienRace")
+    if !alien.is_empty() && alien != "None" {
+        match alien {
+            "Warriors" => "Vy'keen",
+            "Explorers" => "Korvax",
+            "Traders" => "Gek",
+            "Robots" => "Autophage",
+            "Diplomats" => "Autophage",
+            _ => alien,
+        }
+    } else {
+        let filename = std.text.ascii_upper_str(resource_filename_sq(json_get(slot, "NPCResource") ?? json_null()))
+        if filename.contains("VYKEEN") { return "Vy'keen" }
+        if filename.contains("KORVAX") { return "Korvax" }
+        if filename.contains("GEK") { return "Gek" }
+        if filename.contains("ANOMALY") || filename.contains("TRAVELLER") || filename.contains("TRAVELER") { return "Traveller" }
+        ""
+    }
+}
+
+pub fn squadron_ship_seed(slot: std.json.Value) -> str {
+    let from_resource = normalize_seed(json_get(json_get(slot, "ShipResource") ?? json_null(), "Seed") ?? json_null())
+    if from_resource != "0x0" { return from_resource }
+    normalize_seed(json_get(slot, "ShipSeed") ?? json_null())
+}
+
+pub fn is_empty_squadron_slot(slot: std.json.Value) -> bool {
+    if !slot.is_object() { return true }
+    resource_filename_sq(json_get(slot, "ShipResource") ?? json_null()).is_empty() && squadron_ship_seed(slot) == "0x0" && squadron_ship_type(slot).is_empty()
+}
+
+pub fn unpack_squadron_payload(payload: std.json.Value) -> (std.json.Value, bool) {
+    if (as_string(json_get(payload, "kind") ?? json_null()) ?? "") == "squadron" {
+        let unlocked = true
+        if json_get(payload, "unlocked") is .Some(flag) {
+            if flag.as_bool() is .Some(v) { unlocked = v }
+        }
+        return (json_get(payload, "pilot") ?? json_empty_object(), unlocked)
+    }
+    (payload.clone(), true)
+}
+
+pub fn list_squadron_pilots(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(pilots) = player_array(player, "SquadronPilots") else { return out }
+    if pilots.len() == 0u64 { return out }
+    let flags = json_get(player, "SquadronUnlockedPilotSlots") ?? json_null()
+    let i = 0u64
+    while i < pilots.len() {
+        let slot = json_at(pilots, i) ?? json_empty_object()
+        let empty = is_empty_squadron_slot(slot)
+        let filename = resource_filename_sq(json_get(slot, "ShipResource") ?? json_null())
+        let rank = pilot_rank_label(json_get(slot, "PilotRank") ?? json_null())
+        let item_type = squadron_ship_type(slot)
+        let race = squadron_race(slot)
+        let unlocked = if flags.is_array() {
+            (json_at(flags, i) ?? json_null()).as_bool() ?? false
+        } else {
+            !empty
+        }
+        let extra = Map.new<str, str>()
+        if !empty && !rank.is_empty() { extra.insert("rank", rank.clone()) }
+        if !empty && !item_type.is_empty() { extra.insert("itemType", item_type.clone()) }
+        if !empty && !race.is_empty() { extra.insert("race", race) }
+        extra.insert("unlocked", if unlocked { "true" } else { "false" })
+        let packed = object_set(object_set(object_set(json_empty_object(), "kind", json_str("squadron")), "pilot", slot), "unlocked", json_bool(unlocked))
+        let n = i + 1u64
+        out.push(ExtractedSlot {
+            category: .Squadron,
+            index: i,
+            name: if empty { empty_slot_label(i) } else if !filename.is_empty() { name_from_filename(filename) } else { "Pilot $n" },
+            seed: if empty { "" } else { squadron_ship_seed(slot) },
+            extra: extra,
+            payload: packed,
+            empty: empty,
+            readonly: false,
+            class_name: if empty { "" } else { rank },
+            item_type: if empty { "" } else { item_type },
+            filename: if empty { "" } else { filename },
+            warning: "",
+            slot_label: "$n",
+            group: "",
+            ship_type: "",
+        })
+        i += 1u64
+    }
+    out
+}
+
+priv fn unlock_flags(player: std.json.Value) -> Option<Vec<bool>> {
+    let .Some(flags) = json_get(player, "SquadronUnlockedPilotSlots") else { return .None }
+    if !flags.is_array() { return .None }
+    let out = Vec.new<bool>()
+    let i = 0u64
+    while i < flags.len() {
+        out.push((json_at(flags, i) ?? json_null()).as_bool() ?? false)
+        i += 1u64
+    }
+    .Some(out)
+}
+
+priv fn set_unlocked(player: std.json.Value, index: u64, unlocked: bool, length: u64) -> std.json.Value {
+    let flags = unlock_flags(player) ?? Vec.new<bool>()
+    if flags.len() < length { flags.reserve(length - flags.len()) }
+    while flags.len() < length {
+        flags.push(false)
+    }
+    if index < flags.len() {
+        flags[index] = unlocked
+    }
+    let list = json_empty_list()
+    for flag in flags {
+        list = list_push(list, json_bool(flag))
+    }
+    object_set(player, "SquadronUnlockedPilotSlots", list)
+}
+
+priv fn zero_seed(value: std.json.Value) -> std.json.Value {
+    if value.is_array() { return std.json.Value.parse("[true,\"0x0\"]") ?? json_empty_list() }
+    if value.is_str() { return json_str("0x0") }
+    value.clone()
+}
+
+priv fn blank_pilot(slot: std.json.Value) -> std.json.Value {
+    let rec = slot.clone()
+    if json_get(rec, "ShipResource") is .Some(ship) {
+        if ship.is_object() {
+            rec = object_set(rec, "ShipResource", object_set(object_set(ship, "Filename", json_str("")), "Seed", std.json.Value.parse("[true,\"0x0\"]") ?? json_empty_list()))
+        }
+    }
+    if json_get(rec, "NPCResource") is .Some(npc) {
+        if npc.is_object() {
+            rec = object_set(rec, "NPCResource", object_set(object_set(npc, "Filename", json_str("")), "Seed", std.json.Value.parse("[true,\"0x0\"]") ?? json_empty_list()))
+        }
+    }
+    if json_has(rec, "TraitsSeed") { rec = object_set(rec, "TraitsSeed", zero_seed(json_get(rec, "TraitsSeed") ?? json_null())) }
+    if json_has(rec, "ShipSeed") { rec = object_set(rec, "ShipSeed", zero_seed(json_get(rec, "ShipSeed") ?? json_null())) }
+    if json_has(rec, "PilotSeed") { rec = object_set(rec, "PilotSeed", zero_seed(json_get(rec, "PilotSeed") ?? json_null())) }
+    if json_has(rec, "Unlocked") { rec = object_set(rec, "Unlocked", json_bool(false)) }
+    if json_has(rec, "PilotRank") {
+        let rank = json_get(rec, "PilotRank") ?? json_null()
+        rec = object_set(rec, "PilotRank", if rank.is_number() { json_i64(0i64) } else { object_set(json_empty_object(), "PilotRank", json_str("Rookie")) })
+    }
+    rec
+}
+
+pub fn insert_squadron(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, "SquadronPilots") else { return insert_err("Nenhum piloto neste save.") }
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < arr.len() {
+        if is_empty_squadron_slot(json_at(arr, i) ?? json_null()) {
+            found = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(index) = found else { return insert_err("Os 4 slots do esquadrão estão ocupados. Esvazie um antes de aplicar outro.") }
+    let unpacked = unpack_squadron_payload(payload)
+    let player1 = object_set(player0, "SquadronPilots", list_set(arr, index, unpacked.0))
+    player1 = set_unlocked(player1, index, unpacked.1, arr.len())
+    insert_ok(put_player_state(json, context, player1), index)
+}
+
+pub fn replace_squadron(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let unpacked = unpack_squadron_payload(payload)
+    let replaced = replace_at_index(mapped_json, "SquadronPilots", index, unpacked.0, context)
+    if replaced is .Err { .. } { return replaced }
+    if replaced is .Ok { json, .. } {
+        let cloned = clone_player(json, context)
+        if cloned is .Err { error } { return insert_err(error) }
+        let next = if cloned is .Ok { json: cloned_json, .. } { cloned_json } else { json.clone() }
+        let .Some(player0) = get_player_state(next, context) else { return replaced }
+        let .Some(arr) = player_array(player0, "SquadronPilots") else { return replaced }
+        return insert_ok(put_player_state(next, context, set_unlocked(player0, index, unpacked.1, arr.len())), index)
+    }
+    replaced
+}
+
+pub fn clear_squadron(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, "SquadronPilots") else { return insert_err("Nenhum piloto neste save.") }
+    if index >= arr.len() { return insert_err("Slot fora da lista.") }
+    let template = blank_pilot(json_at(arr, index) ?? json_empty_object())
+    let i = 0u64
+    while i < arr.len() {
+        if i != index {
+            if json_at(arr, i) is .Some(slot) {
+                if is_empty_squadron_slot(slot) {
+                    template = slot
+                    break
+                }
+            }
+        }
+        i += 1u64
+    }
+    let player1 = object_set(player0, "SquadronPilots", list_set(arr, index, template))
+    player1 = set_unlocked(player1, index, false, arr.len())
+    insert_ok(put_player_state(json, context, player1), index)
+}
+
+pub fn reorder_squadron(mapped_json: std.json.Value, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    let parallel = Vec.new<str>()
+    parallel.push("SquadronUnlockedPilotSlots")
+    reorder_player_array(mapped_json, "SquadronPilots", from, to, parallel, Vec.new<str>(), context)
+}

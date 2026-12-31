@@ -1,0 +1,94 @@
+namespace archive.core
+
+priv fn is_layout_payload(payload: std.json.Value) -> bool {
+    (json_get(payload, "Inventory") ?? json_null()).is_object() && (json_get(payload, "Inventory_TechOnly") ?? json_null()).is_object()
+}
+
+pub fn extract_exosuit_layout(json: std.json.Value, context: SaveContext) -> Option<std.json.Value> {
+    let .Some(player) = get_player_state(json, context) else { return .None }
+    if !(json_get(player, "Inventory") ?? json_null()).is_object() && !(json_get(player, "Inventory_TechOnly") ?? json_null()).is_object() {
+        return .None
+    }
+    let payload = json_empty_object()
+    payload = object_set(payload, "Inventory", extract_layout_grid(json_get(player, "Inventory") ?? json_null(), true))
+    payload = object_set(payload, "Inventory_TechOnly", extract_layout_grid(json_get(player, "Inventory_TechOnly") ?? json_null(), true))
+    payload = object_set(payload, "Inventory_Cargo", extract_layout_grid(json_get(player, "Inventory_Cargo") ?? json_null(), true))
+    .Some(payload)
+}
+
+pub fn list_exosuit(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(payload) = extract_exosuit_layout(json, context) else { return out }
+    let general = json_get(payload, "Inventory") ?? json_empty_object()
+    let tech = json_get(payload, "Inventory_TechOnly") ?? json_empty_object()
+    let cargo = json_get(payload, "Inventory_Cargo") ?? json_empty_object()
+    let valid = count_valid_slots(general) + count_valid_slots(tech) + count_valid_slots(cargo)
+    let tech_slots = json_get(tech, "Slots") ?? json_empty_list()
+    let tech_count = count_tech_slots(general) + (if tech_slots.is_array() { tech_slots.len() } else { 0u64 }) + count_tech_slots(cargo)
+    let supercharged = count_special_slots(general) + count_special_slots(tech) + count_special_slots(cargo)
+    let size_a = grid_size_label(general)
+    let size_b = grid_size_label(tech)
+    let size = if size_a.is_empty() { size_b.clone() } else if size_b.is_empty() { size_a.clone() } else { "$size_a / $size_b" }
+    let extra = Map.new<str, str>()
+    extra.insert("slots", "$valid")
+    extra.insert("tech", "$tech_count")
+    extra.insert("supercharged", "$supercharged")
+    extra.insert("size", size)
+    out.push(ExtractedSlot {
+        category: .Exosuit,
+        index: 0u64,
+        name: "Layout do exotraje",
+        seed: "0x0",
+        extra: extra,
+        payload: payload,
+        empty: false,
+        readonly: false,
+        class_name: "",
+        item_type: "layout",
+        filename: "",
+        warning: "",
+        slot_label: "Exotraje",
+        group: "",
+        ship_type: "",
+    })
+    out
+}
+
+pub fn insert_exosuit(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    if !is_layout_payload(payload) { return insert_err("Este item não pode ser aplicado.") }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let general = json_get(player0, "Inventory") ?? json_null()
+    let tech = json_get(player0, "Inventory_TechOnly") ?? json_null()
+    if !general.is_object() || !tech.is_object() {
+        return insert_err("Este save não tem o layout do traje.")
+    }
+    let player1 = object_set(player0, "Inventory", apply_layout_grid(general, json_get(payload, "Inventory") ?? json_null()))
+    player1 = object_set(player1, "Inventory_TechOnly", apply_layout_grid(tech, json_get(payload, "Inventory_TechOnly") ?? json_null()))
+    if json_get(player1, "Inventory_Cargo") is .Some(cargo) {
+        if cargo.is_object() {
+            player1 = object_set(player1, "Inventory_Cargo", apply_layout_grid(cargo, json_get(payload, "Inventory_Cargo") ?? json_null()))
+        }
+    }
+    insert_ok(put_player_state(json, context, player1), 0u64)
+}
+
+pub fn exosuit_has_substance_slots(payload: std.json.Value) -> bool {
+    if !is_layout_payload(payload) { return false }
+    let grids = Vec.new<std.json.Value>()
+    grids.push(json_get(payload, "Inventory") ?? json_null())
+    grids.push(json_get(payload, "Inventory_TechOnly") ?? json_null())
+    grids.push(json_get(payload, "Inventory_Cargo") ?? json_null())
+    for grid in grids {
+        let slots = json_get(grid, "Slots") ?? json_empty_list()
+        let i = 0u64
+        while i < slots.len() {
+            let t = inventory_type(json_at(slots, i) ?? json_null())
+            if t == "Substance" || t == "Product" { return true }
+            i += 1u64
+        }
+    }
+    false
+}

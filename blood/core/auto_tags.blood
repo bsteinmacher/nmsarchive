@@ -1,0 +1,273 @@
+namespace archive.core
+
+priv fn skip_extra(key: str) -> bool {
+    key == "filename" || key == "role" || key == "baseType" || key == "descriptors" || key == "class" || key == "kind" || key == "source" || key == "stat" || key == "rank" || key == "atk" || key == "agi" || key == "hp" || key == "species" || key == "shipType" || key == "unlocked"
+}
+
+priv fn class_slugs() -> Set<str> {
+    let out = Set.new<str>()
+    out.insert("sss")
+    out.insert("ss")
+    out.insert("s")
+    out.insert("a")
+    out.insert("b")
+    out.insert("c")
+    out
+}
+
+priv fn category_tag(category: str) -> str {
+    match category {
+        "ship" => "Ship",
+        "multitool" => "Multi-tool",
+        "freighter" => "Freighter",
+        "frigate" => "Frigate",
+        "squadron" => "Squadron",
+        _ => "",
+    }
+}
+
+priv fn uses_location_tags(category: str) -> bool {
+    category == "base"
+}
+
+priv fn uses_ordered_auto_tags(category: str) -> bool {
+    !category_tag(category).is_empty() || category == "companion"
+}
+
+priv fn push_unique(mut tags: Vec<str>, value: str) {
+    let trimmed = value.trim()
+    if trimmed.is_empty() { return }
+    let slug = slugify_tag(trimmed)
+    if slug.is_empty() { return }
+    for tag in tags {
+        if slugify_tag(tag) == slug { return }
+    }
+    tags.push(trimmed)
+}
+
+priv fn class_bare_slug(label: str) -> Option<str> {
+    let slug = slugify_tag(label)
+    if class_slugs().contains(slug) { return .Some(slug) }
+    if !slug.ends_with("-class") { return .None }
+    let bare = slug[..slug.len() - 6u64].clone()
+    if class_slugs().contains(bare) { return .Some(bare) }
+    .None
+}
+
+pub fn is_class_tag(label: str) -> bool {
+    class_bare_slug(label).is_some()
+}
+
+pub fn format_class_tag(class_name: str) -> str {
+    let raw = class_name.trim()
+    if raw.is_empty() { return "" }
+    if class_bare_slug(raw) is .Some(bare) {
+        return "${std.text.ascii_upper_str(bare)} Class"
+    }
+    let normalized = normalize_item_class(raw)
+    if !normalized.is_empty() && class_slugs().contains(slugify_tag(normalized)) {
+        return "$normalized Class"
+    }
+    raw
+}
+
+pub fn format_biome_tag(biome: str) -> str {
+    let raw = biome.trim()
+    if raw.is_empty() { return "" }
+    let lower = std.text.lower(raw)
+    let stem = if lower.ends_with(" biome") { raw[..raw.len() - 6u64].clone().trim() } else { raw }
+    if stem.is_empty() { return "" }
+    "$stem Biome"
+}
+
+priv fn biome_stem_slug(label: str) -> Option<str> {
+    let trimmed = label.trim()
+    if !std.text.lower(trimmed).ends_with(" biome") { return .None }
+    let stem = trimmed[..trimmed.len() - 6u64].clone().trim()
+    if stem.is_empty() { return .None }
+    .Some(slugify_tag(stem))
+}
+
+pub fn replace_class_tag(tags: Vec<str>, class_name: str) -> Vec<str> {
+    let formatted = format_class_tag(class_name)
+    let without = Vec.new<str>()
+    for tag in tags {
+        if !is_class_tag(tag) { without.push(tag.clone()) }
+    }
+    if formatted.is_empty() { return without }
+    let next = Vec.new<str>()
+    next.push(formatted.clone())
+    for tag in without {
+        if slugify_tag(tag) != slugify_tag(formatted) { next.push(tag.clone()) }
+    }
+    next
+}
+
+priv fn multitool_type_slugs() -> Set<str> {
+    let out = Set.new<str>()
+    for label in multitool_types() { out.insert(slugify_tag(label)) }
+    out.insert(slugify_tag("Staff"))
+    out.insert(slugify_tag("Atlas Staff"))
+    out.insert(slugify_tag("Atlas"))
+    out.insert(slugify_tag("Royal"))
+    out.insert(slugify_tag("Fishing"))
+    out
+}
+
+pub fn is_multitool_type_tag(label: str) -> bool {
+    let slug = slugify_tag(label)
+    if slug == slugify_tag("Multi-tool") { return false }
+    multitool_type_slugs().contains(slug)
+}
+
+pub fn replace_multitool_type_tag(tags: Vec<str>, typ: str) -> Vec<str> {
+    let without = Vec.new<str>()
+    for tag in tags {
+        if !is_multitool_type_tag(tag) { without.push(tag.clone()) }
+    }
+    let trimmed = typ.trim()
+    let type_label = if !trimmed.is_empty() && slugify_tag(trimmed) != slugify_tag("Multi-tool") { trimmed } else { "" }
+    let classes = Vec.new<str>()
+    let rest = Vec.new<str>()
+    let category = false
+    for tag in without {
+        if is_class_tag(tag) {
+            classes.push(tag.clone())
+            continue
+        }
+        if slugify_tag(tag) == slugify_tag("Multi-tool") {
+            category = true
+            continue
+        }
+        rest.push(tag.clone())
+    }
+    let next = Vec.new<str>()
+    for label in classes { push_unique(mut next, label) }
+    if !type_label.is_empty() { push_unique(mut next, type_label) }
+    if category { push_unique(mut next, "Multi-tool") }
+    for label in rest { push_unique(mut next, label) }
+    next
+}
+
+priv fn companion_class_tag(class_name: str, extra: Map<str, str>) -> str {
+    let rank = companion_rank_from_metadata(class_name, extra)
+    let derived = companion_class_from_rank(rank)
+    format_class_tag(if !derived.is_empty() { derived } else { class_name.clone() })
+}
+
+priv fn push_companion_tags(mut tags: Vec<str>, species: str, element: str, biome: str, level: str, class_name: str, extra: Map<str, str>) {
+    push_unique(mut tags, companion_class_tag(class_name, extra))
+    push_unique(mut tags, element)
+    push_unique(mut tags, species)
+    push_unique(mut tags, if level.is_empty() { "" } else { "Level $level" })
+    push_unique(mut tags, format_biome_tag(biome))
+}
+
+priv fn push_vehicle_tags(mut tags: Vec<str>, category: str, class_name: str, typ: str) {
+    push_unique(mut tags, format_class_tag(class_name))
+    if category == "multitool" {
+        push_unique(mut tags, archive_multitool_type(typ))
+        push_unique(mut tags, "Multi-tool")
+        return
+    }
+    push_unique(mut tags, typ)
+    push_unique(mut tags, category_tag(category))
+}
+
+pub fn auto_tags_from_slot(item: ExtractedSlot) -> Vec<str> {
+    let tags = Vec.new<str>()
+    if item.empty || item.readonly { return tags }
+    let category = category_slug(item.category)
+    if category == "companion" {
+        let species = companion_species_tag(json_get(item.payload, "CreatureID") ?? json_str(item.item_type))
+        push_companion_tags(mut tags, species, item.extra.lookup("element") ?? "", item.extra.lookup("biome") ?? "", item.extra.lookup("level") ?? "", item.class_name, item.extra)
+    } else if uses_ordered_auto_tags(category) {
+        push_vehicle_tags(mut tags, category, item.class_name, item.item_type)
+    } else {
+        push_unique(mut tags, item.item_type)
+        push_unique(mut tags, item.class_name)
+    }
+    if uses_location_tags(category) {
+        push_unique(mut tags, item.extra.lookup("galaxy") ?? "")
+        push_unique(mut tags, item.extra.lookup("planet") ?? "")
+        push_unique(mut tags, item.extra.lookup("planetType") ?? "")
+    }
+    if item.extra.lookup("objects") is .Some(objects) {
+        if !objects.is_empty() { push_unique(mut tags, "$objects objects") }
+    }
+    for key in item.extra.keys_view() {
+        if skip_extra(key) || key == "itemType" || key == "objects" { continue }
+        if key == "element" || key == "biome" || key == "level" { continue }
+        if key == "galaxy" || key == "planet" || key == "planetType" { continue }
+        push_unique(mut tags, item.extra.lookup(key) ?? "")
+    }
+    tags
+}
+
+pub fn auto_tags_from_archived(item: ArchivedItemSummary) -> Vec<str> {
+    let tags = Vec.new<str>()
+    if item.category == "companion" {
+        push_companion_tags(mut tags, companion_species_tag(json_str(item.ship_type)), item.extra.lookup("element") ?? "", item.extra.lookup("biome") ?? "", item.extra.lookup("level") ?? "", item.class_name, item.extra)
+    } else if uses_ordered_auto_tags(item.category) {
+        push_vehicle_tags(mut tags, item.category, item.class_name, item.ship_type)
+    } else {
+        push_unique(mut tags, item.ship_type)
+        push_unique(mut tags, item.class_name)
+    }
+    if uses_location_tags(item.category) {
+        if item.galaxy is .Some(galaxy) { push_unique(mut tags, format_galaxy(galaxy)) }
+        push_unique(mut tags, item.extra.lookup("planet") ?? "")
+        push_unique(mut tags, item.extra.lookup("planetType") ?? "")
+    }
+    if item.extra.lookup("objects") is .Some(objects) {
+        if !objects.is_empty() { push_unique(mut tags, "$objects objects") }
+    }
+    tags
+}
+
+priv fn is_level_tag(slug: str) -> bool {
+    if !slug.starts_with("level-") { return false }
+    let rest = slug[6u64..].clone()
+    if rest.is_empty() { return false }
+    for c in rest.chars() {
+        let u: u32 = c
+        if u < 48u32 || u > 57u32 { return false }
+    }
+    true
+}
+
+pub fn align_auto_tags(existing: Vec<str>, auto: Vec<str>) -> Vec<str> {
+    let auto_slugs = Set.new<str>()
+    for label in auto { auto_slugs.insert(slugify_tag(label)) }
+    let has_class = false
+    let has_level = false
+    for label in auto {
+        if is_class_tag(label) { has_class = true }
+        if is_level_tag(slugify_tag(label)) { has_level = true }
+    }
+    let biome_stems = Set.new<str>()
+    for label in auto {
+        if biome_stem_slug(label) is .Some(stem) { biome_stems.insert(stem) }
+    }
+    let manual = Vec.new<str>()
+    for label in existing {
+        let slug = slugify_tag(label)
+        if auto_slugs.contains(slug) { continue }
+        if has_class && is_class_tag(label) { continue }
+        if has_level && is_level_tag(slug) { continue }
+        if biome_stems.contains(slug) { continue }
+        manual.push(label.clone())
+    }
+    let next = Vec.new<str>()
+    for label in auto { push_unique(mut next, label) }
+    for label in manual { push_unique(mut next, label) }
+    next
+}
+
+pub fn merge_auto_tags(existing: Vec<str>, auto: Vec<str>) -> Vec<str> {
+    align_auto_tags(existing, auto)
+}
+
+pub fn slot_card_tags(item: ExtractedSlot) -> Vec<str> {
+    auto_tags_from_slot(item)
+}

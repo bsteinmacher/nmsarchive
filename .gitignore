@@ -19,6 +19,9 @@ dist/
 tests/fixtures/*.hg
 tests/fixtures/*save*.json
 
+# Saídas de save real do port Blood
+blood/tests/golden/*.local.json
+
 # OS / IDE
 .DS_Store
 *.swp

@@ -1,0 +1,125 @@
+namespace archive.core
+
+pub fn type_group_order() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("multitool")
+    out.push("companion")
+    out.push("ship")
+    out.push("freighter")
+    out.push("frigate")
+    out.push("squadron")
+    out.push("base")
+    out.push("wonder")
+    out.push("exosuit")
+    out
+}
+
+pub fn type_group_for_category(category: str) -> Option<str> {
+    if category == "deepspace" || category == "spacestation" { return .Some("base") }
+    for id in type_group_order() {
+        if id == category { return .Some(id.clone()) }
+    }
+    if is_category(category) { return .Some(category.clone()) }
+    .None
+}
+
+priv fn group_label(id: str) -> str {
+    match id {
+        "multitool" => "Multi Tools",
+        "companion" => "Companions",
+        "ship" => "Ships",
+        "freighter" => "Freighters",
+        "frigate" => "Frigates",
+        "squadron" => "Squadron",
+        "base" => "Bases",
+        "wonder" => "Wonders",
+        "exosuit" => "Exosuit",
+        _ => id.clone(),
+    }
+}
+
+priv fn sort_strings(items: Vec<str>) -> Vec<str> {
+    let out = items.clone()
+    out.sort()
+    out
+}
+
+pub fn group_archive_types(items: Vec<(str, str)>) -> Vec<ArchiveTypeGroup> {
+    let buckets = Map.new<str, Set<str>>()
+    for item in items {
+        if item.1.is_empty() { continue }
+        let .Some(group) = type_group_for_category(item.0) else { continue }
+        let set = buckets.lookup(group) ?? Set.new<str>()
+        set.insert(item.1.clone())
+        buckets.insert(group, set)
+    }
+    let out = Vec.new<ArchiveTypeGroup>()
+    for id in type_group_order() {
+        let .Some(set) = buckets.lookup(id) else { continue }
+        let types = Vec.new<str>()
+        for value in set.items_view() { types.push(value.clone()) }
+        types = sort_strings(types)
+        if types.len() == 0u64 { continue }
+        out.push(ArchiveTypeGroup { id: id.clone(), label: group_label(id), types: types })
+    }
+    out
+}
+
+pub fn type_group_label(category: str) -> str {
+    if type_group_for_category(category) is .Some(group) { return group_label(group) }
+    category_label(category)
+}
+
+pub fn empty_filter_options() -> ArchiveFilterOptions {
+    ArchiveFilterOptions {
+        classes: Vec.new<str>(),
+        types: Vec.new<str>(),
+        type_groups: Vec.new<ArchiveTypeGroup>(),
+        galaxies: Vec.new<i64>(),
+        tags: Vec.new<ArchivedItemTag>(),
+    }
+}
+
+pub fn merge_archive_filter_options(parts: Vec<ArchiveFilterOptions>) -> ArchiveFilterOptions {
+    let items = Vec.new<(str, str)>()
+    let tags = Map.new<str, str>()
+    let classes = Set.new<str>()
+    let galaxies = Set.new<i64>()
+    for part in parts {
+        for group in part.type_groups {
+            for typ in group.types {
+                items.push((group.id.clone(), typ.clone()))
+            }
+        }
+        for tag in part.tags {
+            if tags.lookup(tag.slug).is_none() { tags.insert(tag.slug.clone(), tag.label.clone()) }
+        }
+        for value in part.classes { classes.insert(value.clone()) }
+        for galaxy in part.galaxies { galaxies.insert(galaxy) }
+    }
+    let type_set = Set.new<str>()
+    for item in items { type_set.insert(item.1.clone()) }
+    let types = Vec.new<str>()
+    for value in type_set.items_view() { types.push(value.clone()) }
+    types.sort()
+    let class_list = Vec.new<str>()
+    for value in classes.items_view() { class_list.push(value.clone()) }
+    class_list.sort()
+    let galaxy_list = Vec.new<i64>()
+    for value in galaxies.items_view() { galaxy_list.push(value) }
+    galaxy_list.sort()
+    let tag_list = Vec.new<ArchivedItemTag>()
+    let slugs = Vec.new<str>()
+    for slug in tags.keys_view() { slugs.push(slug.clone()) }
+    slugs.sort()
+    for slug in slugs {
+        tag_list.push(ArchivedItemTag { slug: slug.clone(), label: tags.lookup(slug) ?? slug.clone() })
+    }
+    ArchiveFilterOptions {
+        classes: class_list,
+        types: types,
+        type_groups: group_archive_types(items),
+        galaxies: galaxy_list,
+        tags: tag_list,
+    }
+}

@@ -1,0 +1,230 @@
+namespace archive.core
+
+priv fn filled_ship() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"Name\":\"Golden Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABCDEF\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}}")?
+}
+
+priv fn filled_named(name: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"Name\":\"$name\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x10\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}}")?
+}
+
+priv fn twelve_slots(filled_count: u64) -> std.json.Value fails { std.json.Bad } {
+    let list = json_empty_list()
+    let i = 0u64
+    while i < 12u64 {
+        if i < filled_count {
+            list = list_push(list, filled_named("Nave $i")?)
+        } else {
+            list = list_push(list, empty_ship_ownership())
+        }
+        i += 1u64
+    }
+    list
+}
+
+priv fn empty_ccd_list(n: u64) -> std.json.Value {
+    let list = json_empty_list()
+    let i = 0u64
+    while i < n {
+        list = list_push(list, empty_ship_customisation())
+        i += 1u64
+    }
+    list
+}
+
+priv fn vulture_customisation() -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"SelectedPreset\":\"^\",\"CustomData\":{\"DescriptorGroups\":[\"^DROPS_COCKS13\",\"^DROPS_ENGIS13\",\"^DROPS_WINGS13\"],\"FCx\":\"^\",\"Colours\":[{\"Palette\":{\"Palette\":\"Paint\"}}],\"TextureOptions\":[{\"TextureOptionGroupName\":\"^SHIP_FIGHT\",\"TextureOptionName\":\"^STEALTH\"}],\"BoneScales\":[],\"Scale\":1.0}}")?
+}
+
+priv fn save_player_visual(player: std.json.Value) -> std.json.Value {
+    object_set(object_set(json_empty_object(), "Version", json_i64(6783i64)), "BaseContext", object_set(object_set(json_empty_object(), "GameMode", json_i64(5i64)), "PlayerStateData", player))
+}
+
+priv fn descriptor_groups_at(json: std.json.Value, ship_index: u64) -> std.json.Value {
+    let player = get_player_state(json, .Main) ?? json_null()
+    let ccd = json_get(player, "CharacterCustomisationData") ?? json_empty_list()
+    let .Some(ccd_index) = ship_customisation_index(ship_index) else { return json_empty_list() }
+    json_get(json_get(json_at(ccd, ccd_index) ?? json_null(), "CustomData") ?? json_null(), "DescriptorGroups") ?? json_empty_list()
+}
+
+priv fn ship_ownership_at(json: std.json.Value, index: u64) -> std.json.Value {
+    json_at(json_get(get_player_state(json, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), index) ?? json_null()
+}
+
+priv fn named_ship(name: str, filename: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse("{\"Name\":\"$name\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/$filename\",\"Seed\":[true,\"0x1\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}}")?
+}
+
+priv fn hull_user_data(json: std.json.Value) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    let bases = json_get(get_player_state(json, .Main) ?? json_null(), "PersistentPlayerBases") ?? json_empty_list()
+    let i = 0u64
+    while i < bases.len() {
+        if json_at(bases, i) is .Some(slot) {
+            if base_persistent_type(slot) == "PlayerShipBase" {
+                out.push(as_number(json_get(slot, "UserData") ?? json_null()) ?? -1.0)
+            }
+        }
+        i += 1u64
+    }
+    out
+}
+
+test "packed ship listing reads seed in both formats" {
+    let customisation = std.json.Value.parse("{\"SelectedPreset\":\"^\",\"CustomData\":{\"DescriptorGroups\":[\"^DROPS_COCKS13\"],\"Colours\":[{\"Palette\":\"Paint\"}],\"TextureOptions\":[],\"BoneScales\":[],\"Scale\":1}}")?
+    let hull = std.json.Value.parse("{\"Name\":\"Casco\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":0,\"Objects\":[{\"UserData\":42,\"ObjectID\":\"^CV_COLOUR\"}]}")?
+    let ccd = empty_ccd_list(4u64)
+    ccd = list_set(ccd, 3u64, customisation)
+    let bases = list_push(list_push(json_empty_list(), hull), std.json.Value.parse("{\"Name\":\"Planeta\",\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"UserData\":0}")?)
+    let player = object_set(object_set(object_set(json_empty_object(), "ShipOwnership", list_push(list_push(json_empty_list(), filled_ship()?), empty_ship_ownership())), "CharacterCustomisationData", ccd), "PersistentPlayerBases", bases)
+    let json = save_player_visual(player)
+    let ships = list_ships(json, .Main)
+    assert is_packed_ship_payload(ships[0u64].payload)
+    assert (as_string(json_get(ships[0u64].payload, "kind") ?? json_null()) ?? "") == "ship"
+    assert (as_string(json_get(json_get(ships[0u64].payload, "ownership") ?? json_null(), "Name") ?? json_null()) ?? "") == "Golden Vector"
+    let groups = json_get(json_get(json_get(ships[0u64].payload, "customisation") ?? json_null(), "CustomData") ?? json_null(), "DescriptorGroups") ?? json_empty_list()
+    assert (as_string(json_at(groups, 0u64) ?? json_null()) ?? "") == "^DROPS_COCKS13"
+    assert (as_number(json_get(json_get(ships[0u64].payload, "hull") ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 0.0
+    assert (as_number(json_get(json_at(json_get(json_get(ships[0u64].payload, "hull") ?? json_null(), "Objects") ?? json_null(), 0u64) ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 42.0
+    assert json_eq(ships[1u64].payload, empty_ship_ownership())
+    assert ship_seed_from_payload(ships[0u64].payload) == "0xabcdef"
+    assert ship_seed_from_payload(filled_ship()?) == "0xabcdef"
+    assert ships[0u64].name == "Golden Vector"
+    assert ships[0u64].seed == "0xabcdef"
+}
+
+test "insert packed ship writes CCD and remaps hull" {
+    let packed = object_set(object_set(object_set(json_empty_object(), "kind", json_str("ship")), "ownership", filled_named("Vulture")?), "customisation", vulture_customisation()?)
+    packed = object_set(packed, "hull", std.json.Value.parse("{\"Name\":\"Casco\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":2,\"Objects\":[{\"UserData\":99,\"ObjectID\":\"^CV_COLOUR\"}]}")?)
+    let dest5 = insert_ship(save_player_visual(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", twelve_slots(5u64)?), "CharacterCustomisationData", empty_ccd_list(26u64)), "PersistentPlayerBases", json_empty_list())), packed, .Main)
+    assert dest5 is .Ok { index: 5u64, .. }
+    if dest5 is .Ok { json, .. } {
+        assert json_eq(descriptor_groups_at(json, 5u64), std.json.Value.parse("[\"^DROPS_COCKS13\",\"^DROPS_ENGIS13\",\"^DROPS_WINGS13\"]")?)
+        assert json_get(ship_ownership_at(json, 5u64), "kind").is_none()
+        assert json_get(ship_ownership_at(json, 5u64), "ownership").is_none()
+        assert (as_string(json_get(json_get(ship_ownership_at(json, 5u64), "Resource") ?? json_null(), "Filename") ?? json_null()) ?? "").contains("FIGHTER_PROC")
+        let hull = json_at(json_get(get_player_state(json, .Main) ?? json_null(), "PersistentPlayerBases") ?? json_null(), 0u64) ?? json_null()
+        assert (as_number(json_get(hull, "UserData") ?? json_null()) ?? -1.0) == 5.0
+        assert (as_number(json_get(json_at(json_get(hull, "Objects") ?? json_null(), 0u64) ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 99.0
+    }
+    let dest6 = insert_ship(save_player_visual(object_set(object_set(json_empty_object(), "ShipOwnership", twelve_slots(6u64)?), "CharacterCustomisationData", empty_ccd_list(26u64))), packed, .Main)
+    assert dest6 is .Ok { index: 6u64, .. }
+    if dest6 is .Ok { json, .. } {
+        assert json_eq(descriptor_groups_at(json, 6u64), std.json.Value.parse("[\"^DROPS_COCKS13\",\"^DROPS_ENGIS13\",\"^DROPS_WINGS13\"]")?)
+    }
+}
+
+test "legacy ship payload clears leftover visual and hull" {
+    let leftover = list_set(empty_ccd_list(26u64), 4u64, vulture_customisation()?)
+    let json = save_player_visual(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", twelve_slots(1u64)?), "CharacterCustomisationData", leftover), "PersistentPlayerBases", list_push(json_empty_list(), std.json.Value.parse("{\"Name\":\"Casco alheio\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":1,\"Objects\":[{\"UserData\":7}]}")?)))
+    let ok = insert_ship(json, std.json.Value.parse("{\"Name\":\"Imported\",\"Resource\":{\"Filename\":\"MODELS/X.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}}")?, .Main)
+    assert ok is .Ok { index: 1u64, .. }
+    if ok is .Ok { json: next, .. } {
+        assert json_get(ship_ownership_at(next, 1u64), "kind").is_none()
+        assert descriptor_groups_at(next, 1u64).len() == 0u64
+        assert hull_user_data(next).len() == 0u64
+    }
+}
+
+test "replace packed ship keeps wrapper out of ownership" {
+    let json = save_player_visual(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", twelve_slots(3u64)?), "CharacterCustomisationData", empty_ccd_list(26u64)), "PersistentPlayerBases", list_push(json_empty_list(), std.json.Value.parse("{\"Name\":\"Velho\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":1}")?)))
+    let packed = object_set(object_set(object_set(json_empty_object(), "kind", json_str("ship")), "ownership", filled_named("Nova")?), "customisation", vulture_customisation()?)
+    packed = object_set(packed, "hull", std.json.Value.parse("{\"Name\":\"Novo casco\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":8,\"Objects\":[{\"UserData\":3}]}")?)
+    let ok = replace_ship(json, 1u64, packed, .Main)
+    assert ok is .Ok { index: 1u64, .. }
+    if ok is .Ok { json: next, .. } {
+        assert json_get(ship_ownership_at(next, 1u64), "kind").is_none()
+        assert (as_string(json_get(ship_ownership_at(next, 1u64), "Name") ?? json_null()) ?? "") == "Nova"
+        assert json_eq(descriptor_groups_at(next, 1u64), std.json.Value.parse("[\"^DROPS_COCKS13\",\"^DROPS_ENGIS13\",\"^DROPS_WINGS13\"]")?)
+        let hulls = hull_user_data(next)
+        assert hulls.len() == 1u64
+        assert hulls[0u64] == 1.0
+    }
+}
+
+test "clearShip empties slot CCD and hull without shrinking" {
+    let leftover = list_set(empty_ccd_list(26u64), 3u64, vulture_customisation()?)
+    let bases = list_push(list_push(json_empty_list(), std.json.Value.parse("{\"Name\":\"Casco\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":0,\"Objects\":[{\"UserData\":9}]}")?), std.json.Value.parse("{\"Name\":\"Planeta\",\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"UserData\":0}")?)
+    let colours = json_empty_list()
+    let i = 0u64
+    while i < 12u64 {
+        colours = list_push(colours, json_bool(false))
+        i += 1u64
+    }
+    let player = object_set(object_set(object_set(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", twelve_slots(3u64)?), "CharacterCustomisationData", leftover), "PersistentPlayerBases", bases), "PrimaryShip", json_i64(0i64)), "CorvetteEditAssociatedShipIndex", json_i64(0i64)), "ShipUsesLegacyColours", colours)
+    let ok = clear_ship(save_player_visual(player), 0u64, .Main)
+    assert ok is .Ok { .. }
+    if ok is .Ok { json, .. } {
+        let listed = list_ships(json, .Main)
+        assert listed.len() == 12u64
+        assert listed[0u64].empty
+        assert !listed[1u64].empty
+        assert descriptor_groups_at(json, 0u64).len() == 0u64
+        assert hull_user_data(json).len() == 0u64
+        let after = get_player_state(json, .Main) ?? json_null()
+        assert (as_number(json_get(after, "PrimaryShip") ?? json_null()) ?? -1.0) == 1.0
+        assert (as_number(json_get(after, "CorvetteEditAssociatedShipIndex") ?? json_null()) ?? -1.0) == 1.0
+        let found_planet = false
+        let bases_after = json_get(after, "PersistentPlayerBases") ?? json_empty_list()
+        let j = 0u64
+        while j < bases_after.len() {
+            if json_at(bases_after, j) is .Some(slot) {
+                if base_persistent_type(slot) == "HomePlanetBase" { found_planet = true }
+            }
+            j += 1u64
+        }
+        assert found_planet
+    }
+}
+
+test "reorder ships moves hull and ship customisation" {
+    let ships = list_push(list_push(list_push(json_empty_list(), named_ship("Alpha", "FIGHTERS/FIGHTER_PROC.SCENE.MBIN")?), empty_ship_ownership()), named_ship("Beta", "DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN")?)
+    let bases = std.json.Value.parse("[{\"Name\":\"Corvette A\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":0,\"Objects\":[{\"ObjectID\":\"^A\"}]},{\"Name\":\"Corvette B\",\"BaseType\":{\"PersistentBaseTypes\":\"PlayerShipBase\"},\"UserData\":2,\"Objects\":[{\"ObjectID\":\"^B\"}]},{\"Name\":\"Freighter\",\"BaseType\":{\"PersistentBaseTypes\":\"FreighterBase\"},\"UserData\":0,\"Objects\":[{\"ObjectID\":\"^F\"}]}]")?
+    let json = save_player_visual(object_set(object_set(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", ships), "ShipUsesLegacyColours", std.json.Value.parse("[true,false,false]") ?? json_empty_list()), "PrimaryShip", json_i64(0i64)), "CorvetteEditAssociatedShipIndex", json_i64(2i64)), "PersistentPlayerBases", bases))
+    let result = reorder_ship_ownership(json, 0u64, 2u64, .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next } {
+        let after = json_get(get_player_state(next, .Main) ?? json_null(), "PersistentPlayerBases") ?? json_empty_list()
+        assert (as_number(json_get(json_at(after, 0u64) ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 2.0
+        assert (as_number(json_get(json_at(after, 1u64) ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 0.0
+        assert (as_number(json_get(json_at(after, 2u64) ?? json_null(), "UserData") ?? json_null()) ?? -1.0) == 0.0
+        assert (json_get(json_at(after, 0u64) ?? json_null(), "Objects") ?? json_empty_list()).len() == 1u64
+        assert base_persistent_type(json_at(after, 0u64) ?? json_null()) == "PlayerShipBase"
+    }
+
+    let ccd = json_empty_list()
+    let k = 0u64
+    while k < 26u64 {
+        ccd = list_push(ccd, object_set(json_empty_object(), "id", json_u64(k)))
+        k += 1u64
+    }
+    ccd = list_set(ccd, 5u64, std.json.Value.parse("{\"id\":5,\"parts\":\"vulture\"}")?)
+    ccd = list_set(ccd, 8u64, std.json.Value.parse("{\"id\":8,\"parts\":\"empty\"}")?)
+    let twelve = json_empty_list()
+    twelve = list_push(twelve, named_ship("Alpha", "FIGHTERS/FIGHTER_PROC.SCENE.MBIN")?)
+    twelve = list_push(twelve, empty_ship_ownership())
+    twelve = list_push(twelve, named_ship("Vulture", "DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN")?)
+    let n = 3u64
+    while n < 12u64 {
+        twelve = list_push(twelve, empty_ship_ownership())
+        n += 1u64
+    }
+    let colours12 = json_empty_list()
+    n = 0u64
+    while n < 12u64 {
+        colours12 = list_push(colours12, json_bool(false))
+        n += 1u64
+    }
+    let visual = save_player_visual(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", twelve), "ShipUsesLegacyColours", colours12), "CharacterCustomisationData", ccd))
+    let swapped = reorder_ship_ownership(visual, 2u64, 5u64, .Main)
+    assert swapped is .Ok { .. }
+    if swapped is .Ok { json: next } {
+        let after = json_get(get_player_state(next, .Main) ?? json_null(), "CharacterCustomisationData") ?? json_empty_list()
+        assert after.len() == 26u64
+        assert json_eq(json_at(after, 5u64) ?? json_null(), std.json.Value.parse("{\"id\":8,\"parts\":\"empty\"}")?)
+        assert json_eq(json_at(after, 8u64) ?? json_null(), std.json.Value.parse("{\"id\":5,\"parts\":\"vulture\"}")?)
+        assert json_eq(json_at(after, 0u64) ?? json_null(), std.json.Value.parse("{\"id\":0}")?)
+        assert json_eq(json_at(after, 9u64) ?? json_null(), std.json.Value.parse("{\"id\":9}")?)
+        assert list_ships(next, .Main)[5u64].name == "Vulture"
+    }
+}

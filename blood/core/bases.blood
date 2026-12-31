@@ -1,0 +1,272 @@
+namespace archive.core
+
+pub const FREIGHTER_BASE_TYPE: str = "FreighterBase"
+pub const DEEP_SPACE_BASE_TYPE: str = "PlayerSpaceBase"
+pub const SPACE_STATION_BASE_TYPE: str = "PlayerSpaceStationBase"
+pub const SPACE_STATION_BASE_LIMIT: u64 = 20u64
+
+pub fn base_persistent_type(slot: std.json.Value) -> str {
+    nested_enum(json_get(slot, "BaseType") ?? json_null(), "PersistentBaseTypes")
+}
+
+pub fn is_empty_base_slot(slot: std.json.Value) -> bool {
+    let name = (as_string(json_get(slot, "Name") ?? json_null()) ?? "").trim()
+    let objects = json_get(slot, "Objects") ?? json_empty_list()
+    name.is_empty() && (!objects.is_array() || objects.len() == 0u64)
+}
+
+pub fn base_seed_from_payload(payload: std.json.Value) -> str {
+    if as_number(json_get(payload, "GalacticAddress") ?? json_null()) is .Some(address) {
+        if address != 0.0 {
+            return normalize_seed(json_f64(address))
+        }
+    }
+    if as_number(json_get(payload, "UserData") ?? json_null()) is .Some(user) {
+        return normalize_seed(json_f64(user))
+    }
+    "0x0"
+}
+
+fn base_type_label(type_key: str) -> str {
+    match type_key {
+        "HomePlanetBase" => "Planet",
+        "PlayerShipBase" => "Ship",
+        "FreighterBase" => "Freighter",
+        "PlayerSpaceBase" => "Deep Space",
+        "PlayerSpaceStationBase" => "Space Station",
+        _ => type_key.clone(),
+    }
+}
+
+fn slot_category(type_key: str) -> Category {
+    if type_key == DEEP_SPACE_BASE_TYPE { return .Deepspace }
+    if type_key == SPACE_STATION_BASE_TYPE { return .Spacestation }
+    .Base
+}
+
+pub fn list_persistent_bases(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(bases) = player_array(player, "PersistentPlayerBases") else { return out }
+    let totals = Map.new<str, u64>()
+    let i = 0u64
+    while i < bases.len() {
+        if json_at(bases, i) is .Some(slot) {
+            let type_key = base_persistent_type(slot)
+            if !type_key.is_empty() {
+                totals.insert(type_key.clone(), (totals.lookup(type_key) ?? 0u64) + 1u64)
+            }
+        }
+        i += 1u64
+    }
+    let seen = Map.new<str, u64>()
+    i = 0u64
+    while i < bases.len() {
+        let slot = json_at(bases, i) ?? json_empty_object()
+        let objects = json_get(slot, "Objects") ?? json_empty_list()
+        let type_key = base_persistent_type(slot)
+        let item_type = base_type_label(type_key)
+        let empty = is_empty_base_slot(slot)
+        let raw_name = (as_string(json_get(slot, "Name") ?? json_null()) ?? "").trim()
+        let name = if empty {
+            empty_slot_label(i)
+        } else if !raw_name.is_empty() && raw_name != "Default" {
+            raw_name
+        } else if type_key == DEEP_SPACE_BASE_TYPE {
+            "Deep Space"
+        } else if type_key == SPACE_STATION_BASE_TYPE {
+            "Space Station"
+        } else if !item_type.is_empty() {
+            "Base $item_type"
+        } else {
+            let n = i + 1u64
+            "Base $n"
+        }
+        let warning = ""
+        if objects.is_array() && objects.len() >= 50u64 {
+            let n = objects.len()
+            warning = "O .nmsitem desta base é grande ($n objetos)."
+        }
+        if !type_key.is_empty() {
+            seen.insert(type_key.clone(), (seen.lookup(type_key) ?? 0u64) + 1u64)
+        }
+        let slot_label = ""
+        if type_key == FREIGHTER_BASE_TYPE {
+            let total = totals.lookup(type_key) ?? 0u64
+            let n = seen.lookup(type_key) ?? 0u64
+            slot_label = if total == 1u64 { "Interior" } else { "Interior $n" }
+        } else if type_key == DEEP_SPACE_BASE_TYPE || type_key == SPACE_STATION_BASE_TYPE {
+            let n = seen.lookup(type_key) ?? 0u64
+            slot_label = "$n"
+        }
+        let extra = Map.new<str, str>()
+        if !type_key.is_empty() { extra.insert("baseType", type_key.clone()) }
+        if !empty {
+            extra.insert("itemType", item_type.clone())
+            extra.insert("objects", "${objects.len()}")
+            let address = json_get(slot, "GalacticAddress") ?? json_get(slot, "UniverseAddress") ?? json_empty_object()
+            if as_number(json_get(address, "RealityIndex") ?? json_null()) is .Some(reality) {
+                extra.insert("galaxy", format_galaxy(reality.to_i64()))
+            }
+            let planet = (as_string(json_get(slot, "PlanetName") ?? json_null()) ?? "").trim()
+            if planet.is_empty() {
+                planet = (as_string(json_get(json_get(slot, "Owner") ?? json_null(), "Username") ?? json_null()) ?? "").trim()
+            }
+            if !planet.is_empty() { extra.insert("planet", planet) }
+            let biome = biome_label(json_get(slot, "Biome") ?? json_null())
+            let planet_class = nested_enum(json_get(slot, "PlanetType") ?? json_null(), "PlanetClass")
+            if planet_class.is_empty() {
+                planet_class = nested_enum(json_get(slot, "PlanetClass") ?? json_null(), "PlanetClass")
+            }
+            let planet_type = if !biome.is_empty() { biome } else { planet_class }
+            if !planet_type.is_empty() { extra.insert("planetType", planet_type) }
+        }
+        out.push(ExtractedSlot {
+            category: slot_category(type_key),
+            index: i,
+            name: name,
+            seed: if empty { "" } else { base_seed_from_payload(slot) },
+            extra: extra,
+            payload: slot,
+            empty: empty,
+            readonly: false,
+            class_name: "",
+            item_type: if empty { "" } else { item_type },
+            filename: "",
+            warning: warning,
+            slot_label: slot_label,
+            group: "",
+            ship_type: "",
+        })
+        i += 1u64
+    }
+    out
+}
+
+pub fn list_bases(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    for item in list_persistent_bases(json, context) {
+        let t = item.extra.lookup("baseType") ?? ""
+        if t != DEEP_SPACE_BASE_TYPE && t != SPACE_STATION_BASE_TYPE {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+pub fn list_freighter_bases(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    filter_base_type(json, context, FREIGHTER_BASE_TYPE)
+}
+
+pub fn list_deep_space_bases(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    filter_base_type(json, context, DEEP_SPACE_BASE_TYPE)
+}
+
+pub fn list_space_station_bases(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    filter_base_type(json, context, SPACE_STATION_BASE_TYPE)
+}
+
+priv fn filter_base_type(json: std.json.Value, context: SaveContext, type_key: str) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    for item in list_persistent_bases(json, context) {
+        if (item.extra.lookup("baseType") ?? "") == type_key {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+pub fn resolve_insert_category(category: Category, payload: std.json.Value) -> Category {
+    let t = base_persistent_type(payload)
+    if t == DEEP_SPACE_BASE_TYPE { return .Deepspace }
+    if t == SPACE_STATION_BASE_TYPE { return .Spacestation }
+    category
+}
+
+pub fn is_freighter_base_slot(item: ExtractedSlot) -> bool {
+    (item.extra.lookup("baseType") ?? "") == FREIGHTER_BASE_TYPE
+}
+
+pub fn is_deep_space_base_slot(item: ExtractedSlot) -> bool {
+    (item.extra.lookup("baseType") ?? "") == DEEP_SPACE_BASE_TYPE
+}
+
+pub fn is_space_station_base_slot(item: ExtractedSlot) -> bool {
+    (item.extra.lookup("baseType") ?? "") == SPACE_STATION_BASE_TYPE
+}
+
+pub fn is_hidden_from_bases_menu(item: ExtractedSlot) -> bool {
+    is_freighter_base_slot(item) || is_deep_space_base_slot(item) || is_space_station_base_slot(item)
+}
+
+priv fn is_planet_like_empty(slot: std.json.Value) -> bool {
+    if !is_empty_base_slot(slot) { return false }
+    let type_key = base_persistent_type(slot)
+    type_key != FREIGHTER_BASE_TYPE && type_key != DEEP_SPACE_BASE_TYPE && type_key != SPACE_STATION_BASE_TYPE
+}
+
+priv fn insert_base_of_type(mapped_json: std.json.Value, payload: std.json.Value, type_key: str, limit: Option<u64>, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, "PersistentPlayerBases") else { return insert_err("Nenhuma base neste save.") }
+    if base_persistent_type(payload) != type_key {
+        return insert_err("Este item não é uma base ${base_type_label(type_key)}.")
+    }
+    let filled = 0u64
+    let i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if base_persistent_type(slot) == type_key && !is_empty_base_slot(slot) { filled += 1u64 }
+        }
+        i += 1u64
+    }
+    if limit is .Some(max) {
+        if filled >= max {
+            return insert_err("Este save já tem $max estações espaciais.")
+        }
+    }
+    i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if base_persistent_type(slot) == type_key && is_empty_base_slot(slot) {
+                return insert_ok(put_player_state(json, context, object_set(player0, "PersistentPlayerBases", list_set(arr, i, payload))), i)
+            }
+        }
+        i += 1u64
+    }
+    let next = list_push(arr, payload)
+    insert_ok(put_player_state(json, context, object_set(player0, "PersistentPlayerBases", next)), next.len() - 1u64)
+}
+
+pub fn insert_base(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    insert_at_first_empty(mapped_json, "PersistentPlayerBases", payload, { slot => is_planet_like_empty(slot) }, "Não há slot vazio de base.", context)
+}
+
+pub fn insert_deep_space_base(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    insert_base_of_type(mapped_json, payload, DEEP_SPACE_BASE_TYPE, .None, context)
+}
+
+pub fn insert_space_station_base(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    insert_base_of_type(mapped_json, payload, SPACE_STATION_BASE_TYPE, .Some(SPACE_STATION_BASE_LIMIT), context)
+}
+
+pub fn replace_base(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    replace_at_index(mapped_json, "PersistentPlayerBases", index, payload, context)
+}
+
+pub fn clear_persistent_base(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, "PersistentPlayerBases") else { return insert_err("Nenhuma base neste save.") }
+    if index >= arr.len() { return insert_err("Slot fora da lista.") }
+    let rec = json_at(arr, index) ?? json_empty_object()
+    let empty = object_set(object_set(json_empty_object(), "Name", json_str("")), "Objects", json_empty_list())
+    if json_get(rec, "BaseType") is .Some(base_type) {
+        empty = object_set(empty, "BaseType", base_type)
+    }
+    insert_ok(put_player_state(json, context, object_set(player0, "PersistentPlayerBases", list_set(arr, index, empty))), index)
+}

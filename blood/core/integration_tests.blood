@@ -1,0 +1,339 @@
+namespace archive.core
+
+priv fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+priv fn load_mapping() -> MappingFile needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, MappingError } {
+    let bytes = read_bytes("data/mapping.json")?
+    parse_mapping_file(std.json.Value.parse(std.text.from_utf8_lossy(bytes))?)?
+}
+
+test "save2.hg parse write and category lists" {
+    provide { std.sys.SystemFs } {
+    let save_path = "../.others/save2.hg"
+    let mapping_try = try read_bytes(save_path)
+    if mapping_try.is_err() { return }
+    let bytes = read_bytes(save_path)?
+    assert detect(bytes) is .Lz4
+    let decoded = decode_hg_detailed(bytes)?
+    assert decoded.block_count == 14u64
+    assert decoded.bytes[0u64] == 123u8
+    assert decoded.bytes[decoded.bytes.len() - 1u64] == 0u8
+    let stripped = strip_trailing_nul(decoded.bytes)
+    assert count_high_bytes(stripped) > 0u64
+    let mapping = load_mapping()?
+    let parsed = parse_hg(bytes, mapping)?
+    assert parsed.summary.game_version == 6785.0
+    assert parsed.summary.platform == "Win|Final"
+    assert parsed.summary.game_mode == 5.0
+    assert parsed.unknown_keys.len() == 0u64
+    assert parsed.ships.len() == 12u64
+    assert list_filled_ships(parsed.json, .Main).len() == 8u64
+    assert parsed.summary.ship_count == 8u64
+    assert parsed.summary.ship_slots == 12u64
+    assert parsed.ships[9u64].empty
+    assert parsed.ships[9u64].name == "Slot 10 vazio"
+    assert parsed.ships[11u64].empty
+    assert parsed.summary.galaxy == 255.0
+    assert parsed.summary.galaxy_label == "256 · Odyalutai"
+    let high_before = collect_high_byte_strings(parse_json_latin1(decoded.bytes)?)
+    assert high_before.len() > 0u64
+    let high_after = collect_high_byte_strings(parse_json_latin1(stringify_json_latin1(parse_json_latin1(decoded.bytes)?)?)?)
+    assert high_after.len() == high_before.len()
+    let rewritten = write_hg(parsed.json, mapping)?
+    let round = parse_hg(rewritten, mapping)?
+    assert round.summary.game_version == parsed.summary.game_version
+    assert round.ships.len() == parsed.ships.len()
+    let i = 0u64
+    while i < parsed.ships.len() {
+        assert round.ships[i].seed == parsed.ships[i].seed
+        assert round.ships[i].filename == parsed.ships[i].filename
+        i += 1u64
+    }
+    let json_again = decode_hg(encode_hg(stripped)?)?
+    assert json_again.len() == stripped.len()
+    let k = 0u64
+    while k < stripped.len() {
+        assert json_again[k] == stripped[k]
+        k += 1u64
+    }
+
+    let tools = list_multitools(parsed.json, .Main)
+    assert tools.len() == 6u64
+    let filled_tools = 0u64
+    let staff = false
+    for tool in tools {
+        if !tool.empty { filled_tools += 1u64 }
+        if tool.item_type == "Voltaic Staff" { staff = true }
+    }
+    assert filled_tools == 4u64
+    assert tools[4u64].empty
+    assert tools[5u64].empty
+    assert staff
+
+    let pets = list_companions(parsed.json, .Main)
+    assert pets.len() == 30u64
+    let filled_pets = 0u64
+    let ice = false
+    for pet in pets {
+        if !pet.empty { filled_pets += 1u64 }
+        assert pet.seed.starts_with("0x")
+        if (pet.extra.lookup("biome") ?? "") == "Frozen" && (pet.extra.lookup("element") ?? "") == "Ice" { ice = true }
+    }
+    assert filled_pets == 30u64
+    assert (pets[0u64].extra.lookup("biome") ?? "") == "Lush"
+    assert (pets[0u64].extra.lookup("element") ?? "") == "Mechanical"
+    assert (pets[0u64].extra.lookup("level") ?? "") == "0"
+    assert pets[0u64].extra.lookup("classes").is_none()
+    assert ice
+
+    let suit = list_exosuit(parsed.json, .Main)
+    assert suit.len() == 1u64
+    assert std.num.parse_u64(suit[0u64].extra.lookup("tech") ?? "0")? > 0u64
+    assert (suit[0u64].extra.lookup("supercharged") ?? "") == "3"
+    let layout = extract_exosuit_layout(parsed.json, .Main)
+    assert layout.is_some()
+    if layout is .Some(body) {
+        assert !exosuit_has_substance_slots(body)
+    }
+
+    let freighters = list_freighters(parsed.json, .Main)
+    assert !freighters[0u64].empty
+    assert freighters[0u64].item_type == "Pirate"
+    let empty_freighters = 0u64
+    for item in freighters {
+        if item.empty { empty_freighters += 1u64 }
+    }
+    assert empty_freighters == 8u64
+    assert list_frigates(parsed.json, .Main).len() == 17u64
+
+    let squadron = list_squadron_pilots(parsed.json, .Main)
+    assert squadron.len() == 4u64
+    assert (squadron[0u64].extra.lookup("race") ?? "") == "Vy'keen"
+    assert (squadron[1u64].extra.lookup("race") ?? "") == "Korvax"
+    assert (squadron[2u64].extra.lookup("race") ?? "") == "Vy'keen"
+    assert (squadron[3u64].extra.lookup("race") ?? "") == "Gek"
+    for pilot in squadron {
+        assert !pilot.empty
+        assert pilot.item_type == "Exotic"
+        assert pilot.class_name == "Ace"
+        assert (pilot.extra.lookup("unlocked") ?? "") == "true"
+    }
+
+    let bases = list_bases(parsed.json, .Main)
+    assert bases.len() == 69u64
+    for item in bases {
+        assert (item.extra.lookup("baseType") ?? "") != "PlayerSpaceBase"
+        assert (item.extra.lookup("baseType") ?? "") != "PlayerSpaceStationBase"
+    }
+    let interior = list_freighter_bases(parsed.json, .Main)
+    assert interior.len() == 1u64
+    assert interior[0u64].slot_label == "Interior"
+    assert std.num.parse_u64(interior[0u64].extra.lookup("objects") ?? "0")? > 50u64
+    let deep = list_deep_space_bases(parsed.json, .Main)
+    assert deep.len() == 2u64
+    assert deep[0u64].index == 68u64
+    assert deep[1u64].index == 70u64
+    assert deep[0u64].category is .Deepspace
+    let stations = list_space_station_bases(parsed.json, .Main)
+    assert stations.len() == 1u64
+    assert stations[0u64].index == 69u64
+    assert stations[0u64].category is .Spacestation
+    assert std.num.parse_u64(stations[0u64].extra.lookup("objects") ?? "0")? > 50u64
+
+    let wonders = list_wonders(parsed.json, .Main)
+    let personal = 0u64
+    let personal_filled = 0u64
+    let auto = 0u64
+    for wonder in wonders {
+        if wonder.group == "automatic" {
+            auto += 1u64
+            assert wonder.readonly
+        } else {
+            personal += 1u64
+            if !wonder.empty { personal_filled += 1u64 }
+        }
+    }
+    assert personal == 12u64
+    assert personal_filled == 12u64
+    assert auto == 15u64 + 8u64 + 8u64 + 11u64 + 13u64 + 11u64
+
+    let before_player = get_player_state(parsed.json, .Main) ?? json_null()
+    let active_before = as_number(json_get(before_player, "ActiveMultioolIndex") ?? json_null())
+    let reordered = reorder_category(parsed.json, .Multitool, 2u64, 4u64, .Main)
+    assert reordered is .Ok { .. }
+    if reordered is .Ok { json } {
+        let after_tools = list_multitools(json, .Main)
+        assert after_tools.len() == 6u64
+        assert after_tools[4u64].seed == tools[2u64].seed
+        assert after_tools[2u64].seed == tools[4u64].seed
+        let player = get_player_state(json, .Main) ?? json_null()
+        let expected = if active_before is .Some(v) {
+            if v == 2.0 { 4.0 } else { if v == 4.0 { 2.0 } else { v } }
+        } else {
+            0.0
+        }
+        assert (as_number(json_get(player, "ActiveMultioolIndex") ?? json_null()) ?? -1.0) == expected
+    }
+    }
+}
+
+test "save2.hg reorder ships keeps length and hull userdata" {
+    provide { std.sys.SystemFs } {
+    let save_path = "../.others/save2.hg"
+    let present = try read_bytes(save_path)
+    if present.is_err() { return }
+    let mapping = load_mapping()?
+    let parsed = parse_hg(read_bytes(save_path)?, mapping)?
+    let before = get_player_state(parsed.json, .Main) ?? json_null()
+    let ships_before = list_ships(parsed.json, .Main)
+    let from = (as_number(json_get(before, "PrimaryShip") ?? json_null()) ?? -1.0).to_u64()
+    let to: Option<u64> = .None
+    let i = 0u64
+    while i < ships_before.len() {
+        if ships_before[i].empty && i != from {
+            to = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(dest) = to else { return }
+    assert !ships_before[from].empty
+    let moved = ships_before[from].clone()
+    let result = reorder_ship_ownership(parsed.json, from, dest, .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json } {
+        let ships = list_ships(json, .Main)
+        assert ships.len() == 12u64
+        assert ships[dest].seed == moved.seed
+        assert !ships[dest].empty
+        assert ships[from].empty
+        assert ships[from].name == "Slot ${from + 1u64} vazio"
+        assert list_filled_ships(json, .Main).len() == 8u64
+        let after = get_player_state(json, .Main) ?? json_null()
+        assert (as_number(json_get(after, "PrimaryShip") ?? json_null()) ?? -1.0).to_u64() == dest
+        assert (json_get(after, "ShipOwnership") ?? json_empty_list()).len() == 12u64
+        assert (json_get(after, "ShipUsesLegacyColours") ?? json_empty_list()).len() == 12u64
+    }
+
+    let bases_before = json_get(before, "PersistentPlayerBases") ?? json_empty_list()
+    let hull: Option<std.json.Value> = .None
+    let freighter: Option<std.json.Value> = .None
+    i = 0u64
+    while i < bases_before.len() {
+        if json_at(bases_before, i) is .Some(slot) {
+            if base_persistent_type(slot) == "PlayerShipBase" && hull.is_none() { hull = .Some(slot.clone()) }
+            if base_persistent_type(slot) == "FreighterBase" && freighter.is_none() { freighter = .Some(slot.clone()) }
+        }
+        i += 1u64
+    }
+    let .Some(hull_slot) = hull else { return }
+    let hull_from = (as_number(json_get(hull_slot, "UserData") ?? json_null()) ?? -1.0).to_u64()
+    let hull_to: Option<u64> = .None
+    i = 0u64
+    while i < ships_before.len() {
+        if ships_before[i].empty && i != hull_from {
+            hull_to = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(hull_dest) = hull_to else { return }
+    let freighter_user = if freighter is .Some(f) { json_get(f, "UserData") ?? json_null() } else { json_null() }
+    let moved_hull = reorder_ship_ownership(parsed.json, hull_from, hull_dest, .Main)
+    assert moved_hull is .Ok { .. }
+    if moved_hull is .Ok { json } {
+        let after = get_player_state(json, .Main) ?? json_null()
+        let bases_after = json_get(after, "PersistentPlayerBases") ?? json_empty_list()
+        let found_hull = false
+        let found_freighter = false
+        i = 0u64
+        while i < bases_after.len() {
+            if json_at(bases_after, i) is .Some(slot) {
+                if base_persistent_type(slot) == "PlayerShipBase" && (as_string(json_get(slot, "Name") ?? json_null()) ?? "") == (as_string(json_get(hull_slot, "Name") ?? json_null()) ?? "") && (json_get(slot, "Objects") ?? json_empty_list()).len() == (json_get(hull_slot, "Objects") ?? json_empty_list()).len() {
+                    assert (as_number(json_get(slot, "UserData") ?? json_null()) ?? -1.0).to_u64() == hull_dest
+                    found_hull = true
+                }
+                if base_persistent_type(slot) == "FreighterBase" {
+                    assert json_eq(json_get(slot, "UserData") ?? json_null(), freighter_user)
+                    found_freighter = true
+                }
+            }
+            i += 1u64
+        }
+        assert found_hull
+        if freighter.is_some() { assert found_freighter }
+    }
+    }
+}
+
+test "save.hg iron vulture packs visual payload" {
+    provide { std.sys.SystemFs } {
+    let save_path = "../.others/save.hg"
+    let present = try read_bytes(save_path)
+    if present.is_err() { return }
+    let mapping = load_mapping()?
+    let parsed = parse_hg(read_bytes(save_path)?, mapping)?
+    let found: Option<ExtractedSlot> = .None
+    for ship in list_ships(parsed.json, .Main) {
+        if ship.seed == "0x1170c1a4e21d17f8" { found = .Some(ship.clone()) }
+    }
+    assert found.is_some()
+    if found is .Some(vulture) {
+        assert is_packed_ship_payload(vulture.payload)
+        assert json_get(json_get(vulture.payload, "ownership") ?? json_null(), "kind").is_none()
+        let groups = json_get(json_get(json_get(vulture.payload, "customisation") ?? json_null(), "CustomData") ?? json_null(), "DescriptorGroups") ?? json_empty_list()
+        let has_cock = false
+        let has_engi = false
+        let has_wing = false
+        let g = 0u64
+        while g < groups.len() {
+            let name = as_string(json_at(groups, g) ?? json_null()) ?? ""
+            if name == "^DROPS_COCKS13" { has_cock = true }
+            if name == "^DROPS_ENGIS13" { has_engi = true }
+            if name == "^DROPS_WINGS13" { has_wing = true }
+            g += 1u64
+        }
+        assert has_cock && has_engi && has_wing
+        let textures = json_get(json_get(json_get(vulture.payload, "customisation") ?? json_null(), "CustomData") ?? json_null(), "TextureOptions") ?? json_empty_list()
+        let stealth = false
+        g = 0u64
+        while g < textures.len() {
+            if (as_string(json_get(json_at(textures, g) ?? json_null(), "TextureOptionName") ?? json_null()) ?? "") == "^STEALTH" { stealth = true }
+            g += 1u64
+        }
+        assert stealth
+        let inserted = insert_ship(parsed.json, vulture.payload, .Main)
+        assert inserted is .Ok { .. }
+        if inserted is .Ok { json, index } {
+            let .Some(ccd_index) = ship_customisation_index(index) else { return }
+            let ccd = json_get(get_player_state(json, .Main) ?? json_null(), "CharacterCustomisationData") ?? json_empty_list()
+            let applied = json_at(ccd, ccd_index) ?? json_null()
+            let applied_groups = json_get(json_get(applied, "CustomData") ?? json_null(), "DescriptorGroups") ?? json_empty_list()
+            has_cock = false
+            has_engi = false
+            has_wing = false
+            g = 0u64
+            while g < applied_groups.len() {
+                let name = as_string(json_at(applied_groups, g) ?? json_null()) ?? ""
+                if name == "^DROPS_COCKS13" { has_cock = true }
+                if name == "^DROPS_ENGIS13" { has_engi = true }
+                if name == "^DROPS_WINGS13" { has_wing = true }
+                g += 1u64
+            }
+            assert has_cock && has_engi && has_wing
+            let applied_textures = json_get(json_get(applied, "CustomData") ?? json_null(), "TextureOptions") ?? json_empty_list()
+            stealth = false
+            g = 0u64
+            while g < applied_textures.len() {
+                if (as_string(json_get(json_at(applied_textures, g) ?? json_null(), "TextureOptionName") ?? json_null()) ?? "") == "^STEALTH" { stealth = true }
+                g += 1u64
+            }
+            assert stealth
+            let ownership = json_at(json_get(get_player_state(json, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), index) ?? json_null()
+            assert json_get(ownership, "kind").is_none()
+        }
+    }
+    }
+}

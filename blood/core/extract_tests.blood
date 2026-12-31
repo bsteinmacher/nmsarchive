@@ -1,0 +1,604 @@
+namespace archive.core
+
+priv fn save_player(player: std.json.Value) -> std.json.Value {
+    object_set(object_set(json_empty_object(), "Version", json_i64(1i64)), "BaseContext", object_set(json_empty_object(), "PlayerStateData", player))
+}
+
+priv fn parse_save(player_json: str) -> std.json.Value fails { std.json.Bad } {
+    save_player(std.json.Value.parse(player_json)?)
+}
+
+test "ship type filenames" {
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTERSPECIALSWITCH.SCENE.MBIN") == "Fighter"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN") == "Fighter"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN") == "Hauler"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/SHUTTLE/SHUTTLE_PROC.SCENE.MBIN") == "Shuttle"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/SCIENTIFIC/SCIENTIFIC_PROC.SCENE.MBIN") == "Explorer"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/S-CLASS/BIOPARTS/BIOSHIP_PROC.SCENE.MBIN") == "Living Ship"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/SENTINELSHIP/SENTINELSHIP_PROC.SCENE.MBIN") == "Interceptor"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/FIGHTERS/WRACER.SCENE.MBIN") == "Solar"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/SAILSHIP/SAILSHIP_PROC.SCENE.MBIN") == "Solar"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/FIGHTERS/GOLDENVECTOR.SCENE.MBIN") == "Exotic"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/S-CLASS/BIGGS.SCENE.MBIN") == "Exotic"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN") == "Exotic"
+    assert ship_type_from_filename("MODELS/COMMON/SPACECRAFT/CORVETTE/CORVETTE.SCENE.MBIN") == "Corvette"
+    let unknown = ship_type_from_filename("MODELS/COMMON/SPACECRAFT/WEIRD/UNKNOWN_PROC.SCENE.MBIN")
+    assert unknown == "UNKNOWN_PROC"
+    assert !unknown.contains("MODELS")
+    assert ship_type_from_filename("").is_empty()
+}
+
+test "multitool and freighter types" {
+    assert multitool_type_from_filename("MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOLATLAS.SCENE.MBIN") == "Voltaic Staff"
+    assert multitool_type_from_filename("MODELS/COMMON/WEAPONS/MULTITOOL/ATLASMULTITOOL.SCENE.MBIN") == "Atlas"
+    assert multitool_type_from_filename("MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOL.SCENE.MBIN") == "Voltaic Staff"
+    assert multitool_type_from_filename("MODELS/COMMON/WEAPONS/MULTITOOL/ROYALMULTITOOL.SCENE.MBIN") == "Exotic / Royal"
+    assert multitool_type_from_filename("MODELS/COMMON/WEAPONS/MULTITOOL/MULTITOOL.SCENE.MBIN") == "Multi-tool"
+    assert normalize_multitool_type("Staff") == "Voltaic Staff"
+    assert normalize_multitool_type("Atlas Staff") == "Voltaic Staff"
+    assert normalize_multitool_type("Royal") == "Exotic / Royal"
+    assert normalize_multitool_type("Multi-tool").is_empty()
+    assert archive_multitool_type("Multi-tool").is_empty()
+    assert archive_multitool_type("Fishing") == "Fishing"
+    assert archive_multitool_type("Pistol") == "Pistol"
+    assert freighter_type_from_filename("MODELS/COMMON/SPACECRAFT/INDUSTRIAL/PIRATEFREIGHTER.SCENE.MBIN") == "Pirate"
+    assert frigate_class_label("DeepSpace") == "Leviathan"
+    assert frigate_class_label("DeepSpaceCommon") == "Organic"
+}
+
+test "list ships including empty slots" {
+    let json = parse_save("{\"ShipOwnership\":[{\"Name\":\"Golden Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABCDEF\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}},{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}]}")?
+    let ships = list_ships(json, .Main)
+    assert ships.len() == 2u64
+    assert ships[0u64].name == "Golden Vector"
+    assert ships[0u64].seed == "0xabcdef"
+    assert ships[0u64].class_name == "S"
+    assert ships[0u64].ship_type == "Fighter"
+    assert !ships[0u64].empty
+    assert ships[1u64].empty
+    assert ships[1u64].name == "Slot 2 vazio"
+    assert list_filled_ships(json, .Main).len() == 1u64
+}
+
+test "insert ship into first empty slot" {
+    let json = parse_save("{\"ShipOwnership\":[{\"Name\":\"Golden Vector\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xABCDEF\"]}},{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}]}")?
+    let payload = std.json.Value.parse("{\"Name\":\"Imported\",\"Resource\":{\"Filename\":\"MODELS/X.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}}")?
+    let ok = insert_ship(json, payload, .Main)
+    assert ok is .Ok { index: 1u64, .. }
+    if ok is .Ok { json: next, .. } {
+        assert list_filled_ships(next, .Main).len() == 2u64
+        assert list_ships(next, .Main).len() == 2u64
+    }
+    let full = parse_save("{\"ShipOwnership\":[{\"Name\":\"A\",\"Resource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}},{\"Name\":\"B\",\"Resource\":{\"Filename\":\"B.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]}}]}")?
+    let refused = insert_ship(full, payload, .Main)
+    assert refused is .Err { .. }
+    if refused is .Err { error } {
+        assert error.contains("slot vazio")
+    }
+}
+
+test "multitools list insert and full array" {
+    let json = parse_save("{\"Multitools\":[{\"Name\":\"Atlas Sceptre\",\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOLATLAS.SCENE.MBIN\",\"Seed\":[true,\"0x0\"]},\"Seed\":[true,\"0xABCDEF\"],\"Store\":{\"Class\":{\"InventoryClass\":\"S\"}}},{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]},\"Seed\":[false,\"0x0\"],\"Store\":{\"Class\":{\"InventoryClass\":\"C\"}}}]}")?
+    let items = list_multitools(json, .Main)
+    assert items.len() == 2u64
+    assert items[0u64].name == "Atlas Sceptre"
+    assert items[0u64].class_name == "S"
+    assert items[0u64].item_type == "Voltaic Staff"
+    assert items[0u64].seed == "0xabcdef"
+    assert items[1u64].empty
+    assert items[1u64].name == "Slot 2 vazio"
+    let filled = std.json.Value.parse("{\"Name\":\"Atlas Sceptre\",\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOLATLAS.SCENE.MBIN\",\"Seed\":[true,\"0x0\"]},\"Seed\":[true,\"0xABCDEF\"],\"Store\":{\"Class\":{\"InventoryClass\":\"S\"}}}")?
+    let inserted = insert_multitool(json, filled, .Main)
+    assert inserted is .Ok { index: 1u64, .. }
+    let packed = parse_save("{\"Multitools\":[{\"Name\":\"Atlas Sceptre\",\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOLATLAS.SCENE.MBIN\",\"Seed\":[true,\"0x0\"]},\"Seed\":[true,\"0xABCDEF\"],\"Store\":{\"Class\":{\"InventoryClass\":\"S\"}}},{\"Name\":\"Atlas Sceptre\",\"Resource\":{\"Filename\":\"MODELS/COMMON/WEAPONS/MULTITOOL/STAFFMULTITOOLATLAS.SCENE.MBIN\",\"Seed\":[true,\"0x0\"]},\"Seed\":[true,\"0xABCDEF\"],\"Store\":{\"Class\":{\"InventoryClass\":\"S\"}}}]}")?
+    assert insert_multitool(packed, filled, .Main) is .Err { .. }
+}
+
+test "companions list and genetic seed uniqueness" {
+    let json = parse_save("{\"Pets\":[{\"CreatureID\":\"^HOVER_PET\",\"CustomName\":\"Nimbus\",\"CreatureSeed\":[true,\"0xDF\"],\"CustomSpeciesName\":\"^UI_HOVERPET_SPECIES\",\"Biome\":{\"Biome\":\"Lush\"},\"Descriptors\":[\"^366051701\"]},{\"CreatureID\":\"\",\"CustomName\":\"\",\"CreatureSeed\":[false,\"0x0\"],\"Biome\":{\"Biome\":\"Lush\"}}]}")?
+    let items = list_companions(json, .Main)
+    assert items[0u64].name == "Nimbus"
+    assert items[0u64].item_type == "HOVER_PET"
+    assert (items[0u64].extra.lookup("biome") ?? "") == "Lush"
+    assert (items[0u64].extra.lookup("element") ?? "") == "Tropical"
+    assert items[1u64].empty
+    let hover = std.json.Value.parse("{\"CreatureID\":\"^HOVER_PET\",\"CustomName\":\"Nimbus\",\"CreatureSeed\":[true,\"0xdf23350a15d95e55\"],\"SpeciesSeed\":644245094,\"GenusSeed\":1044536046387204,\"Biome\":{\"Biome\":\"Lush\"}}")?
+    let scuttler = std.json.Value.parse("{\"CreatureID\":\"^SCUTTLER_PET\",\"CustomName\":\"\",\"CustomSpeciesName\":\"^UI_MINIFIEND_SPECIES\",\"CreatureSeed\":[true,\"0xdf23350a15d95e55\"],\"SpeciesSeed\":116650247,\"GenusSeed\":120,\"Biome\":{\"Biome\":\"Lush\"}}")?
+    let fiend = std.json.Value.parse("{\"CreatureID\":\"^FIEND\",\"CustomName\":\"\",\"CustomSpeciesName\":\"^UI_FIEND_NAME\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":1,\"GenusSeed\":1,\"Biome\":{\"Biome\":\"Lush\"}}")?
+    let quad = std.json.Value.parse("{\"CreatureID\":\"^QUAD_PET\",\"CustomName\":\"\",\"CustomSpeciesName\":\"^UI_PETQUAD_SPECIES\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":519,\"GenusSeed\":593,\"ColourBaseSeed\":158,\"Biome\":{\"Biome\":\"Lush\"}}")?
+    let jelly = std.json.Value.parse("{\"CreatureID\":\"^LAND_JELLYFISH\",\"CustomName\":\"\",\"CustomSpeciesName\":\"\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":263,\"GenusSeed\":72,\"Biome\":{\"Biome\":\"Lush\"}}")?
+    let pets = json_empty_list()
+    pets = list_push(pets, hover)
+    pets = list_push(pets, scuttler)
+    pets = list_push(pets, fiend)
+    pets = list_push(pets, quad)
+    pets = list_push(pets, jelly)
+    let listed = list_companions(save_player(object_set(json_empty_object(), "Pets", pets)), .Main)
+    let seeds = Set.new<str>()
+    for item in listed {
+        assert !item.seed.is_empty()
+        assert item.seed != "0x0"
+        seeds.insert(item.seed.clone())
+    }
+    assert seeds.len() == 5u64
+}
+
+test "reorder companions remaps battle team" {
+    let json = parse_save("{\"Pets\":[{\"CreatureID\":\"^HOVER_PET\",\"CustomName\":\"Nimbus\",\"CreatureSeed\":[true,\"0xDF\"]},{\"CreatureID\":\"\",\"CustomName\":\"\",\"CreatureSeed\":[false,\"0x0\"]}],\"UnlockedPetSlots\":[true,true],\"PetAccessoryCustomisation\":[{\"Data\":0},{\"Data\":1}],\"PetBattleTeam\":{\"TeamMembers\":[{\"PetIndex\":0},{\"PetIndex\":-1}]}}")?
+    let result = reorder_companions(json, 0u64, 1u64, .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next } {
+        let listed = list_companions(next, .Main)
+        assert listed[0u64].empty
+        assert listed[1u64].name == "Nimbus"
+        let player = get_player_state(next, .Main) ?? json_null()
+        assert json_eq(json_get(player, "PetAccessoryCustomisation") ?? json_null(), std.json.Value.parse("[{\"Data\":1},{\"Data\":0}]")?)
+        assert (as_number(json_get(json_at(json_get(json_get(player, "PetBattleTeam") ?? json_null(), "TeamMembers") ?? json_null(), 0u64) ?? json_null(), "PetIndex") ?? json_null()) ?? 0.0) == 1.0
+    }
+}
+
+test "exosuit archives layout without substances" {
+    let json = parse_save("{\"Inventory\":{\"Width\":10,\"Height\":12,\"ValidSlotIndices\":[{\"X\":0,\"Y\":0}],\"SpecialSlots\":[],\"Slots\":[{\"Type\":{\"InventoryType\":\"Substance\"},\"Id\":\"^FUEL1\",\"Index\":{\"X\":0,\"Y\":0}},{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"^JET1\",\"Index\":{\"X\":1,\"Y\":0}}]},\"Inventory_TechOnly\":{\"Width\":10,\"Height\":6,\"ValidSlotIndices\":[{\"X\":0,\"Y\":0}],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":4,\"Y\":0}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"^HYPER\",\"Index\":{\"X\":0,\"Y\":0}}]},\"Inventory_Cargo\":{\"Width\":7,\"Height\":5,\"ValidSlotIndices\":[],\"SpecialSlots\":[],\"Slots\":[]}}")?
+    let listed = list_exosuit(json, .Main)
+    assert listed.len() == 1u64
+    assert (listed[0u64].extra.lookup("tech") ?? "") == "2"
+    assert (listed[0u64].extra.lookup("supercharged") ?? "") == "1"
+    assert !exosuit_has_substance_slots(listed[0u64].payload)
+    let payload = listed[0u64].payload.clone()
+    payload = object_set(payload, "Inventory", object_set(json_get(payload, "Inventory") ?? json_null(), "Width", json_i64(8i64)))
+    let dest = parse_save("{\"Inventory\":{\"Width\":4,\"Height\":4,\"Slots\":[{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"^STORM_CRYSTAL\",\"Index\":{\"X\":0,\"Y\":0}}]},\"Inventory_TechOnly\":{\"Width\":2,\"Height\":2,\"Slots\":[]},\"Inventory_Cargo\":{\"Width\":1,\"Height\":1,\"Slots\":[]}}")?
+    let applied = insert_exosuit(dest, payload, .Main)
+    assert applied is .Ok { .. }
+    if applied is .Ok { json: next, .. } {
+        let inv = json_get(get_player_state(next, .Main) ?? json_null(), "Inventory") ?? json_null()
+        assert (as_number(json_get(inv, "Width") ?? json_null()) ?? 0.0) == 8.0
+        let slots = json_get(inv, "Slots") ?? json_empty_list()
+        let found = false
+        let i = 0u64
+        while i < slots.len() {
+            if (as_string(json_get(json_at(slots, i) ?? json_null(), "Id") ?? json_null()) ?? "") == "^STORM_CRYSTAL" { found = true }
+            i += 1u64
+        }
+        assert found
+    }
+}
+
+test "freighters frigates bases and wonders" {
+    let json = parse_save("{\"CurrentFreighter\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/INDUSTRIAL/PIRATEFREIGHTER.SCENE.MBIN\",\"Seed\":[true,\"0xAB\"]},\"FreighterInventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Name\":\"\"},\"PlayerFreighterName\":\"Omen\",\"FreighterFleet\":[{\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}]}")?
+    let freighters = list_freighters(json, .Main)
+    assert freighters[0u64].name == "Omen"
+    assert freighters[0u64].item_type == "Pirate"
+    assert freighters[0u64].class_name == "S"
+    assert freighters[0u64].slot_label == "Atual"
+    assert freighters[1u64].empty
+    let current = parse_save("{\"CurrentFreighter\":{\"Filename\":\"A\",\"Seed\":[true,\"0x1\"]},\"FreighterInventory\":{},\"FreighterInventory_TechOnly\":{},\"FreighterInventory_Cargo\":{},\"FreighterFleet\":[]}")?
+    let payload = std.json.Value.parse("{\"kind\":\"current\",\"Resource\":{\"Filename\":\"B\",\"Seed\":[true,\"0x2\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"A\"}},\"Inventory_TechOnly\":{},\"Inventory_Cargo\":{},\"PlayerFreighterName\":\"Nova\"}")?
+    let applied = insert_freighter(current, payload, .Main)
+    assert applied is .Ok { .. }
+    if applied is .Ok { json: next, .. } {
+        assert list_freighters(next, .Main)[0u64].name == "Nova"
+    }
+
+    let frigates_json = parse_save("{\"FleetFrigates\":[{\"CustomName\":\"Kunit\",\"ResourceSeed\":[true,\"0x11\"],\"FrigateClass\":{\"FrigateClass\":\"Exploration\"},\"InventoryClass\":{\"InventoryClass\":\"S\"},\"TraitIDs\":[\"a\",\"b\",\"c\"]}]}")?
+    let frigates = list_frigates(frigates_json, .Main)
+    assert frigates[0u64].name == "Kunit"
+    assert frigates[0u64].item_type == "Exploration"
+    assert frigates[0u64].class_name == "S"
+    assert (frigates[0u64].extra.lookup("traits") ?? "") == "3"
+
+    let display = parse_save("{\"FleetFrigates\":[{\"CustomName\":\"Alpha\",\"ResourceSeed\":[true,\"0x1\"],\"FrigateClass\":{\"FrigateClass\":\"Support\"},\"InventoryClass\":{\"InventoryClass\":\"B\"}},{\"CustomName\":\"Zulu\",\"ResourceSeed\":[true,\"0x2\"],\"FrigateClass\":{\"FrigateClass\":\"Support\"},\"InventoryClass\":{\"InventoryClass\":\"S\"}},{\"CustomName\":\"Kunit\",\"ResourceSeed\":[true,\"0x3\"],\"FrigateClass\":{\"FrigateClass\":\"Exploration\"},\"InventoryClass\":{\"InventoryClass\":\"S\"}},{\"CustomName\":\"MS Shield\",\"ResourceSeed\":[true,\"0x4\"],\"FrigateClass\":{\"FrigateClass\":\"Support\"},\"InventoryClass\":{\"InventoryClass\":\"S\"}},{\"CustomName\":\"The Leviathan\",\"ResourceSeed\":[true,\"0x5\"],\"FrigateClass\":{\"FrigateClass\":\"DeepSpace\"},\"InventoryClass\":{\"InventoryClass\":\"S\"}},{\"CustomName\":\"Tolvansky\",\"ResourceSeed\":[true,\"0x6\"],\"FrigateClass\":{\"FrigateClass\":\"DeepSpaceCommon\"},\"InventoryClass\":{\"InventoryClass\":\"S\"}}]}")?
+    let listed = list_frigates(display, .Main)
+    assert listed[0u64].name == "Alpha"
+    assert listed[5u64].name == "Tolvansky"
+    let groups = group_frigates_for_display(listed)
+    assert groups.len() == 4u64
+    assert groups[0u64].title == "Exploration"
+    assert groups[1u64].title == "Support"
+    assert groups[2u64].title == "Leviathan"
+    assert groups[3u64].title == "Organic"
+    assert groups[1u64].items[0u64].name == "MS Shield"
+    assert groups[1u64].items[1u64].name == "Zulu"
+    assert groups[1u64].items[2u64].name == "Alpha"
+
+    let kunit = std.json.Value.parse("{\"CustomName\":\"Kunit\",\"ResourceSeed\":[true,\"0x11\"],\"FrigateClass\":{\"FrigateClass\":\"Exploration\"}}")?
+    let extra = std.json.Value.parse("{\"CustomName\":\"Nova\",\"ResourceSeed\":[true,\"0x99\"],\"FrigateClass\":{\"FrigateClass\":\"Combat\"}}")?
+    let packed = save_player(object_set(json_empty_object(), "FleetFrigates", list_push(json_empty_list(), kunit)))
+    let added = insert_frigate(packed, extra, .Main)
+    assert added is .Ok { index: 1u64, .. }
+    if added is .Ok { json: next, .. } {
+        assert list_frigates(next, .Main).len() == 2u64
+        let removed = clear_frigate(next, 0u64, .Main)
+        assert removed is .Ok { .. }
+        if removed is .Ok { json: after, .. } {
+            let left = list_frigates(after, .Main)
+            assert left.len() == 1u64
+            assert left[0u64].name == "Nova"
+        }
+    }
+    let full_list = json_empty_list()
+    let i = 0u64
+    while i < FLEET_FRIGATE_LIMIT {
+        full_list = list_push(full_list, std.json.Value.parse("{\"CustomName\":\"F\",\"ResourceSeed\":[true,\"0x1\"],\"FrigateClass\":{\"FrigateClass\":\"Combat\"}}")?)
+        i += 1u64
+    }
+    let refused = insert_frigate(save_player(object_set(json_empty_object(), "FleetFrigates", full_list)), extra, .Main)
+    assert refused is .Err { .. }
+    if refused is .Err { error } { assert error.contains("30 fragatas") }
+
+    let bases_json = parse_save("{\"PersistentPlayerBases\":[{\"Name\":\"Casa\",\"GalacticAddress\":99,\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"Objects\":[{\"ObjectID\":\"x\"}]}]}")?
+    let objects = json_empty_list()
+    i = 0u64
+    while i < 70u64 {
+        objects = list_push(objects, std.json.Value.parse("{\"ObjectID\":\"x\"}")?)
+        i += 1u64
+    }
+    let big = object_set(json_at(json_get(get_player_state(bases_json, .Main) ?? json_null(), "PersistentPlayerBases") ?? json_null(), 0u64) ?? json_empty_object(), "Objects", objects)
+    let big_json = save_player(object_set(json_empty_object(), "PersistentPlayerBases", list_push(json_empty_list(), big)))
+    let bases = list_bases(big_json, .Main)
+    assert bases[0u64].item_type == "Planet"
+    assert bases[0u64].warning.contains("grande")
+    assert (bases[0u64].extra.lookup("objects") ?? "") == "70"
+
+    let mixed = parse_save("{\"PersistentPlayerBases\":[{\"Name\":\"Casa\",\"GalacticAddress\":1,\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"Objects\":[]},{\"Name\":\"\",\"GalacticAddress\":2,\"BaseType\":{\"PersistentBaseTypes\":\"FreighterBase\"},\"Objects\":[{\"ObjectID\":\"a\"},{\"ObjectID\":\"b\"}]},{\"Name\":\"Outra\",\"GalacticAddress\":3,\"BaseType\":{\"PersistentBaseTypes\":\"FreighterBase\"},\"Objects\":[{\"ObjectID\":\"c\"}]}]}")?
+    assert list_bases(mixed, .Main).len() == 3u64
+    let interior = list_freighter_bases(mixed, .Main)
+    assert interior.len() == 2u64
+    assert interior[0u64].slot_label == "Interior 1"
+    assert interior[1u64].slot_label == "Interior 2"
+    assert interior[0u64].name == "Base Freighter"
+
+    let split = parse_save("{\"PersistentPlayerBases\":[{\"Name\":\"Casa\",\"GalacticAddress\":1,\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"Objects\":[]},{\"Name\":\"\",\"GalacticAddress\":0,\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"Objects\":[]},{\"Name\":\"Orbital\",\"GalacticAddress\":10,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"},\"Objects\":[{\"ObjectID\":\"a\"}]},{\"Name\":\"Estação\",\"GalacticAddress\":20,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"},\"Objects\":[{\"ObjectID\":\"x\"}]},{\"Name\":\"Outra orbital\",\"GalacticAddress\":11,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"},\"Objects\":[{\"ObjectID\":\"b\"}]}]}")?
+    assert list_bases(split, .Main).len() == 2u64
+    let deep = list_deep_space_bases(split, .Main)
+    assert deep.len() == 2u64
+    assert deep[0u64].index == 2u64
+    assert deep[1u64].index == 4u64
+    assert deep[0u64].slot_label == "1"
+    assert deep[1u64].slot_label == "2"
+    assert deep[0u64].category is .Deepspace
+    let stations = list_space_station_bases(split, .Main)
+    assert stations.len() == 1u64
+    assert stations[0u64].index == 3u64
+    assert stations[0u64].category is .Spacestation
+
+    let empty_planet = parse_save("{\"PersistentPlayerBases\":[{\"Name\":\"\",\"GalacticAddress\":0,\"BaseType\":{\"PersistentBaseTypes\":\"HomePlanetBase\"},\"Objects\":[]}]}")?
+    let orbital = std.json.Value.parse("{\"Name\":\"Orbital\",\"GalacticAddress\":77,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceBase\"},\"Objects\":[{\"ObjectID\":\"a\"}]}")?
+    let as_base = insert_item(empty_planet, .Base, orbital, .None, .Main)
+    assert as_base is .Ok { index: 1u64, .. }
+    if as_base is .Ok { json: next, .. } {
+        assert list_deep_space_bases(next, .Main).len() == 1u64
+        assert list_bases(next, .Main)[0u64].empty
+    }
+
+    let station_list = json_empty_list()
+    i = 0u64
+    while i < SPACE_STATION_BASE_LIMIT {
+        station_list = list_push(station_list, std.json.Value.parse("{\"Name\":\"S\",\"GalacticAddress\":1,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"},\"Objects\":[{\"ObjectID\":\"x\"}]}")?)
+        i += 1u64
+    }
+    let cap = insert_item(save_player(object_set(json_empty_object(), "PersistentPlayerBases", station_list)), .Spacestation, std.json.Value.parse("{\"Name\":\"nova\",\"GalacticAddress\":99,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"},\"Objects\":[{\"ObjectID\":\"y\"}]}")?, .None, .Main)
+    assert cap is .Err { .. }
+    if cap is .Err { error } { assert error.contains("20") }
+
+    let reuse = parse_save("{\"PersistentPlayerBases\":[{\"Name\":\"\",\"GalacticAddress\":0,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"},\"Objects\":[]}]}")?
+    let first = insert_item(reuse, .Spacestation, std.json.Value.parse("{\"Name\":\"primeira\",\"GalacticAddress\":5,\"BaseType\":{\"PersistentBaseTypes\":\"PlayerSpaceStationBase\"},\"Objects\":[{\"ObjectID\":\"a\"}]}")?, .None, .Main)
+    assert first is .Ok { index: 0u64, .. }
+
+    let wonders = parse_save("{\"WonderCustomRecords\":[{\"GenerationID\":[\"0x1\",\"0xAA\"],\"WonderStatValue\":0},{\"GenerationID\":[false,\"0x0\"],\"WonderStatValue\":0}],\"WonderCustomRecordsExtraData\":[{\"CustomName\":\"pessoa\",\"ActualType\":{\"WonderType\":\"Creature\"}},{\"CustomName\":\"\",\"ActualType\":{\"WonderType\":\"Flora\"}}],\"WonderCreatureRecords\":[{\"GenerationID\":[true,\"0xBB\"],\"WonderStatValue\":12}]}")?
+    let wonder_items = list_wonders(wonders, .Main)
+    assert wonder_items[0u64].name == "pessoa"
+    assert wonder_items[1u64].empty
+    assert wonder_items[2u64].readonly
+    assert wonder_items[2u64].group == "automatic"
+    let inserted_w = insert_wonder(wonders, std.json.Value.parse("{\"record\":{\"GenerationID\":[true,\"0xCC\"]},\"extra\":{\"CustomName\":\"nova\",\"ActualType\":{\"WonderType\":\"Flora\"}}}")?, .Main)
+    assert inserted_w is .Ok { index: 1u64, .. }
+}
+
+test "insertItem replaces matching companion seed" {
+    let json = parse_save("{\"Pets\":[{\"CreatureID\":\"^HOVER_PET\",\"CustomName\":\"Nimbus\",\"CreatureSeed\":[true,\"0xDF\"]}]}")?
+    let next_pet = std.json.Value.parse("{\"CreatureID\":\"^HOVER_PET\",\"CustomName\":\"Nimbus 2\",\"CreatureSeed\":[true,\"0xDF\"]}")?
+    let result = insert_item(json, .Companion, next_pet, .Some("0xdf"), .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next, .. } {
+        assert list_companions(next, .Main)[0u64].name == "Nimbus 2"
+    }
+    let two = parse_save("{\"Pets\":[{\"CreatureID\":\"^FIEND\",\"CustomName\":\"fiend\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":1,\"GenusSeed\":1},{\"CreatureID\":\"^QUAD_PET\",\"CustomName\":\"quad\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":519,\"GenusSeed\":593}]}")?
+    let quad2 = std.json.Value.parse("{\"CreatureID\":\"^QUAD_PET\",\"CustomName\":\"quad 2\",\"CreatureSeed\":[false,\"0x0\"],\"SpeciesSeed\":519,\"GenusSeed\":593}")?
+    let replaced = insert_item(two, .Companion, quad2, .Some("0x0"), .Main)
+    assert replaced is .Ok { .. }
+    if replaced is .Ok { json: next, .. } {
+        let listed = list_companions(next, .Main)
+        assert listed[0u64].name == "fiend"
+        assert listed[1u64].name == "quad 2"
+    }
+}
+
+test "squadron list insert replace clear reorder" {
+    assert list_squadron_pilots(parse_save("{}")?, .Main).len() == 0u64
+    let json = parse_save("{\"SquadronUnlockedPilotSlots\":[false,true,false,true],\"SquadronPilots\":[{\"PilotRank\":3,\"NPCResource\":{\"Filename\":\"MODELS/COMMON/PLAYER/PLAYERCHARACTER/NPCVYKEEN.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"ShipResource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xabc\"]},\"TraitsSeed\":\"0x222\"},{\"PilotRank\":3,\"NPCResource\":{\"Filename\":\"MODELS/COMMON/PLAYER/PLAYERCHARACTER/NPCVYKEEN.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"ShipResource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xdef\"]},\"TraitsSeed\":\"0x222\"},{\"PilotRank\":0,\"NPCResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"TraitsSeed\":\"0x0\"},{\"PilotRank\":0,\"NPCResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"TraitsSeed\":\"0x0\"}]}")?
+    let items = list_squadron_pilots(json, .Main)
+    assert items.len() == 4u64
+    assert items[0u64].name == "S-CLASS_PROC"
+    assert items[0u64].class_name == "Ace"
+    assert items[0u64].item_type == "Exotic"
+    assert items[0u64].seed == "0xabc"
+    assert (items[0u64].extra.lookup("race") ?? "") == "Vy'keen"
+    assert (items[0u64].extra.lookup("unlocked") ?? "") == "false"
+    assert (items[1u64].extra.lookup("unlocked") ?? "") == "true"
+    assert items[2u64].empty
+    assert items[2u64].name == "Slot 3 vazio"
+    let nested = parse_save("{\"SquadronPilots\":[{\"PilotRank\":{\"PilotRank\":\"Veteran\"},\"PilotRace\":{\"AlienRace\":\"Explorers\"},\"ShipType\":{\"ShipClass\":\"Dropship\"},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]}}]}")?
+    let nested_items = list_squadron_pilots(nested, .Main)
+    assert nested_items[0u64].class_name == "Veteran"
+    assert nested_items[0u64].item_type == "Hauler"
+    assert (nested_items[0u64].extra.lookup("race") ?? "") == "Korvax"
+    assert !nested_items[0u64].empty
+
+    let base = parse_save("{\"SquadronUnlockedPilotSlots\":[true,false,false,false],\"SquadronPilots\":[{\"PilotRank\":3,\"NPCResource\":{\"Filename\":\"MODELS/COMMON/PLAYER/PLAYERCHARACTER/NPCVYKEEN.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"ShipResource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN\",\"Seed\":[true,\"0xabc\"]},\"TraitsSeed\":\"0x222\"},{\"PilotRank\":0,\"NPCResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"TraitsSeed\":\"0x0\"},{\"PilotRank\":0,\"NPCResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"TraitsSeed\":\"0x0\"},{\"PilotRank\":0,\"NPCResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"ShipResource\":{\"Filename\":\"\",\"Seed\":[true,\"0x0\"]},\"TraitsSeed\":\"0x0\"}]}")?
+    let inserted = insert_squadron(base, std.json.Value.parse("{\"kind\":\"squadron\",\"unlocked\":true,\"pilot\":{\"PilotRank\":3,\"NPCResource\":{\"Filename\":\"MODELS/COMMON/PLAYER/PLAYERCHARACTER/NPCVYKEEN.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"ShipResource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x999\"]},\"TraitsSeed\":\"0x222\"}}")?, .Main)
+    assert inserted is .Ok { index: 1u64, .. }
+    if inserted is .Ok { json: next, .. } {
+        assert list_squadron_pilots(next, .Main)[1u64].seed == "0x999"
+        assert json_eq(json_get(get_player_state(next, .Main) ?? json_null(), "SquadronUnlockedPilotSlots") ?? json_null(), std.json.Value.parse("[true,true,false,false]")?)
+    }
+    let full = parse_save("{\"SquadronUnlockedPilotSlots\":[true,true,true,true],\"SquadronPilots\":[{\"PilotRank\":3,\"ShipResource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}},{\"PilotRank\":3,\"ShipResource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x2\"]}},{\"PilotRank\":3,\"ShipResource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x3\"]}},{\"PilotRank\":3,\"ShipResource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x4\"]}}]}")?
+    assert insert_squadron(full, std.json.Value.parse("{\"PilotRank\":3,\"ShipResource\":{\"Filename\":\"A.SCENE.MBIN\",\"Seed\":[true,\"0x5\"]}}")?, .Main) is .Err { .. }
+    let replaced = replace_squadron(base, 0u64, std.json.Value.parse("{\"kind\":\"squadron\",\"unlocked\":false,\"pilot\":{\"PilotRank\":3,\"NPCResource\":{\"Filename\":\"MODELS/COMMON/PLAYER/PLAYERCHARACTER/NPCVYKEEN.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"ShipResource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/S-CLASS/S-CLASS_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x777\"]},\"TraitsSeed\":\"0x222\"}}")?, .Main)
+    assert replaced is .Ok { .. }
+    if replaced is .Ok { json: next, .. } {
+        assert list_squadron_pilots(next, .Main)[0u64].seed == "0x777"
+        assert json_eq(json_get(get_player_state(next, .Main) ?? json_null(), "SquadronUnlockedPilotSlots") ?? json_null(), std.json.Value.parse("[false,false,false,false]")?)
+    }
+    let cleared = clear_squadron(base, 0u64, .Main)
+    assert cleared is .Ok { .. }
+    if cleared is .Ok { json: next, .. } {
+        assert list_squadron_pilots(next, .Main)[0u64].empty
+    }
+    let reordered = reorder_squadron(base, 0u64, 1u64, .Main)
+    assert reordered is .Ok { .. }
+    if reordered is .Ok { json: next } {
+        let listed = list_squadron_pilots(next, .Main)
+        assert listed[0u64].empty
+        assert listed[1u64].seed == "0xabc"
+        assert json_eq(json_get(get_player_state(next, .Main) ?? json_null(), "SquadronUnlockedPilotSlots") ?? json_null(), std.json.Value.parse("[false,true,false,false]")?)
+    }
+}
+
+test "reorder ships currencies and customisation index" {
+    let slots = std.json.Value.parse("[\"A\",\"\",\"C\"]")?
+    assert json_eq(reorder_slots(slots, 0u64, 1u64)?, std.json.Value.parse("[\"\",\"A\",\"C\"]")?)
+    let bad = try reorder_slots(std.json.Value.parse("[\"a\"]")?, 0u64, 1u64)
+    assert bad.is_err()
+    assert remap_slot_index(0u64, 0u64, 2u64) == 2u64
+    assert remap_slot_index(2u64, 0u64, 2u64) == 0u64
+    assert remap_slot_index(1u64, 0u64, 2u64) == 1u64
+    assert ship_customisation_index(0u64) is .Some(3u64)
+    assert ship_customisation_index(2u64) is .Some(5u64)
+    assert ship_customisation_index(5u64) is .Some(8u64)
+    assert ship_customisation_index(6u64) is .Some(17u64)
+    assert ship_customisation_index(11u64) is .Some(22u64)
+    assert ship_customisation_index(12u64).is_none()
+
+    let json = parse_save("{\"ShipOwnership\":[{\"Name\":\"Alpha\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}},{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}},{\"Name\":\"Beta\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"}}}],\"ShipUsesLegacyColours\":[true,false,false],\"PrimaryShip\":0,\"CorvetteEditAssociatedShipIndex\":2,\"Units\":10,\"Nanites\":20,\"Specials\":30}")?
+    let result = reorder_ship_ownership(json, 0u64, 1u64, .Main)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next } {
+        let ships = list_ships(next, .Main)
+        assert ships.len() == 3u64
+        assert ships[0u64].empty
+        assert ships[1u64].name == "Alpha"
+        assert ships[2u64].name == "Beta"
+        let player = get_player_state(next, .Main) ?? json_null()
+        assert json_eq(json_get(player, "ShipUsesLegacyColours") ?? json_null(), std.json.Value.parse("[false,true,false]")?)
+        assert (as_number(json_get(player, "PrimaryShip") ?? json_null()) ?? 0.0) == 1.0
+        assert (as_number(json_get(player, "CorvetteEditAssociatedShipIndex") ?? json_null()) ?? 0.0) == 2.0
+    }
+    let coins = set_player_currencies(json, PlayerCurrencies { units: .Some(99.0), nanites: .Some(88.0), specials: .Some(77.0) }, .Main)
+    assert coins is .Ok { .. }
+    if coins is .Ok { json: next } {
+        let summary = summarize_player(next, .Main)
+        assert summary.units == 99.0
+        assert summary.nanites == 88.0
+        assert summary.specials == 77.0
+    }
+    let only_units = set_player_currencies(json, PlayerCurrencies { units: .Some(3000000000.0), nanites: .None, specials: .None }, .Main)
+    assert only_units is .Ok { .. }
+    if only_units is .Ok { json: next } {
+        let summary = summarize_player(next, .Main)
+        assert summary.units == 3000000000.0
+        assert summary.nanites == 20.0
+        assert summary.specials == 30.0
+    }
+    assert !units_outside_range(UNITS_MAX)
+    assert units_outside_range(UNITS_MAX + 1.0)
+    assert units_outside_range(-1.0)
+}
+
+test "companion battle stats and ranks" {
+    assert companion_element("Frozen", "Passive") == "Ice"
+    assert companion_element("Lush", "Passive") == "Tropical"
+    assert companion_element("Toxic", "Passive") == "Toxic"
+    assert companion_element("Scorched", "Prey") == "Fire"
+    assert companion_element("Barren", "Cat") == "Desert"
+    assert companion_element("Weird", "Passive") == "Anomalous"
+    assert companion_element("Lush", "MiniRobo") == "Mechanical"
+    assert companion_element("Frozen", "Walker") == "Mechanical"
+    assert companion_level(std.json.Value.parse("[2,10,0]")?) == "12"
+    assert companion_level(std.json.Value.parse("[10,10,10]")?) == "30"
+    assert companion_level(std.json.Value.parse("[0,0,0]")?) == "0"
+    assert companion_level(std.json.Value.parse("[]")?).is_empty()
+    let stats = companion_battle_stats(std.json.Value.parse("{\"Biome\":{\"Biome\":\"Frozen\"},\"CreatureType\":{\"CreatureType\":\"Passive\"},\"PetBattlerTreatsEaten\":[1,4,7],\"PetBattlerCoreStatClassOverrides\":[{\"InventoryClass\":\"C\"},{\"InventoryClass\":\"C\"},{\"InventoryClass\":\"C\"}]}")?)
+    assert stats.biome == "Frozen"
+    assert stats.element == "Ice"
+    assert stats.level == "12"
+    let extra = Map.new<str, str>()
+    extra.insert("biome", "Lush")
+    let from_extra = companion_battle_from_archived(extra, json_null())
+    assert from_extra.biome == "Lush"
+    assert from_extra.element.is_empty()
+    let from_payload = companion_battle_from_archived(Map.new<str, str>(), std.json.Value.parse("{\"Biome\":{\"Biome\":\"Frozen\"},\"CreatureType\":{\"CreatureType\":\"Passive\"},\"PetBattlerTreatsEaten\":[1]}")?)
+    assert from_payload.biome == "Frozen"
+    assert from_payload.element == "Ice"
+    assert from_payload.level == "1"
+    let stale = Map.new<str, str>()
+    stale.insert("biome", "Lush")
+    stale.insert("element", "Tóxico")
+    stale.insert("level", "10")
+    let preferred = companion_battle_from_archived(stale, std.json.Value.parse("{\"Biome\":{\"Biome\":\"Lush\"},\"CreatureType\":{\"CreatureType\":\"Passive\"},\"PetBattlerTreatsEaten\":[10,10,10]}")?)
+    assert preferred.element == "Tropical"
+    assert preferred.level == "30"
+    assert format_companion_rank(CompanionRank { atk: "S", agi: "A", hp: "S" }) == "S/A/S"
+    let parsed = parse_companion_rank("s / a / s")
+    assert parsed.atk == "S"
+    assert parsed.agi == "A"
+    assert parsed.hp == "S"
+    assert format_companion_rank(CompanionRank { atk: "S", agi: "", hp: "S" }).is_empty()
+    let ignored = companion_rank_from_metadata("C", {
+        let m = Map.new<str, str>()
+        m.insert("classes", "C / C / C")
+        m.insert("atk", "C")
+        m
+    })
+    assert ignored.atk.is_empty()
+    let rank_extra = Map.new<str, str>()
+    rank_extra.insert("rank", "S/S/S")
+    let from_rank = companion_rank_from_metadata("", rank_extra)
+    assert from_rank.atk == "S"
+    assert companion_class_from_rank(CompanionRank { atk: "S", agi: "S", hp: "S" }) == "SSS"
+    assert companion_class_from_rank(CompanionRank { atk: "S", agi: "S", hp: "A" }) == "SS"
+    assert companion_class_from_rank(CompanionRank { atk: "S", agi: "A", hp: "B" }) == "S"
+    assert companion_class_from_rank(CompanionRank { atk: "A", agi: "B", hp: "C" }) == "C"
+    assert companion_class_from_rank(CompanionRank { atk: "A", agi: "B", hp: "A" }) == "B"
+    assert companion_class_from_rank(CompanionRank { atk: "A", agi: "A", hp: "A" }) == "A"
+    assert companion_class_from_rank(CompanionRank { atk: "S", agi: "", hp: "S" }).is_empty()
+    assert normalize_item_class("S/S/S") == "SSS"
+    assert normalize_item_class("S/A/S") == "SS"
+    assert normalize_item_class("SSS") == "SSS"
+    assert normalize_item_class("s") == "S"
+}
+
+test "expedition context stays separate from main" {
+    let json = std.json.Value.parse("{\"Version\":6785,\"Platform\":\"Win|Final\",\"ActiveContext\":\"Expedition\",\"CommonStateData\":{\"SaveName\":\"Traveller\",\"TotalPlayTime\":100},\"BaseContext\":{\"GameMode\":5,\"PlayerStateData\":{\"Units\":10,\"Nanites\":1,\"Specials\":2,\"SaveSummary\":\"main system\",\"UniverseAddress\":{\"RealityIndex\":0},\"ShipOwnership\":[{\"Name\":\"Main Ship\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}},{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}]}},\"ExpeditionContext\":{\"GameMode\":6,\"PlayerStateData\":{\"Units\":99,\"Nanites\":3,\"Specials\":4,\"SaveSummary\":\"expedition system\",\"UniverseAddress\":{\"RealityIndex\":2},\"ShipOwnership\":[{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}},{\"Name\":\"Expo Ship\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}}]}}}")?
+    assert has_expedition_context(json)
+    assert initial_save_context(json) is .Expedition
+    let season = object_set(json, "ActiveContext", json_str("Season"))
+    assert initial_save_context(season) is .Expedition
+    let main = object_set(json, "ActiveContext", json_str("Main"))
+    assert initial_save_context(main) is .Main
+    let summary = summarize_player(json, .Main)
+    assert summary.units == 10.0
+    assert summary.game_mode == 5.0
+    assert summary.game_mode_label == "Permadeath"
+    assert summary.save_summary == "main system"
+    assert summary.galaxy == 0.0
+    assert summary.ship_count == 1u64
+    let expo = summarize_player(json, .Expedition)
+    assert expo.units == 99.0
+    assert expo.game_mode == 6.0
+    assert expo.game_mode_label == "Seasonal"
+    assert expo.galaxy == 2.0
+    assert list_ships(json, .Main)[0u64].name == "Main Ship"
+    assert list_ships(json, .Expedition)[1u64].name == "Expo Ship"
+    let inserted = insert_ship(main, std.json.Value.parse("{\"Name\":\"Reward Ship\",\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x1\"]}}")?, .Expedition)
+    assert inserted is .Ok { .. }
+    if inserted is .Ok { json: next, .. } {
+        assert (as_string(json_get(json_at(json_get(get_player_state(next, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), 0u64) ?? json_null(), "Name") ?? json_null()) ?? "") == "Main Ship"
+        assert (as_string(json_get(json_at(json_get(get_player_state(next, .Expedition) ?? json_null(), "ShipOwnership") ?? json_null(), 0u64) ?? json_null(), "Name") ?? json_null()) ?? "") == "Reward Ship"
+        let coins = set_player_currencies(next, PlayerCurrencies { units: .Some(50.0), nanites: .None, specials: .None }, .Expedition)
+        assert coins is .Ok { .. }
+        if coins is .Ok { json: after, .. } {
+            assert (as_number(json_get(get_player_state(after, .Main) ?? json_null(), "Units") ?? json_null()) ?? 0.0) == 10.0
+            assert (as_number(json_get(get_player_state(after, .Expedition) ?? json_null(), "Units") ?? json_null()) ?? 0.0) == 50.0
+        }
+    }
+}
+
+test "apply ship model keeps cargo and tech" {
+    let dest = std.json.Value.parse("{\"Name\":\"Minha nave\",\"Location\":2,\"Position\":[1,2,3,4],\"Direction\":[0,1,0,0],\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/DROPSHIPS/DROPSHIP_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x111\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"C\"},\"Width\":5,\"Height\":3,\"ValidSlotIndices\":[0,1],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":0,\"Y\":0}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"DEST_TECH\",\"Index\":{\"X\":0,\"Y\":0}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"DEST_CARGO\",\"Index\":{\"X\":1,\"Y\":0},\"Amount\":4}],\"Name\":\"grid-dest\"},\"InventoryLayout\":{\"Slots\":8,\"Seed\":[true,\"0xAAA\"],\"Level\":1}}")?
+    let source = std.json.Value.parse("{\"Name\":\"Fighter arquivada\",\"Location\":9,\"Resource\":{\"Filename\":\"MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN\",\"Seed\":[true,\"0x222\"]},\"Inventory\":{\"Class\":{\"InventoryClass\":\"S\"},\"Width\":8,\"Height\":6,\"ValidSlotIndices\":[0,1,2,3],\"SpecialSlots\":[{\"Type\":{\"InventorySpecialSlotType\":\"TechBonus\"},\"Index\":{\"X\":3,\"Y\":2}}],\"Slots\":[{\"Type\":{\"InventoryType\":\"Technology\"},\"Id\":\"SRC_TECH\",\"Index\":{\"X\":2,\"Y\":1}},{\"Type\":{\"InventoryType\":\"Product\"},\"Id\":\"SRC_CARGO\",\"Index\":{\"X\":4,\"Y\":1},\"Amount\":4}],\"BaseStatValues\":[{\"BaseStatID\":\"Ship_Damage\",\"Value\":1}],\"Name\":\"grid-src\"},\"InventoryLayout\":{\"Slots\":30,\"Seed\":[true,\"0xBBB\"],\"Level\":3}}")?
+    let json = save_player(object_set(object_set(object_set(json_empty_object(), "ShipOwnership", list_push(json_empty_list(), dest)), "ShipUsesLegacyColours", std.json.Value.parse("[true,true]")?), "CharacterCustomisationData", std.json.Value.parse("[{},{},{},{\"CustomData\":{\"Colours\":[\"old\"]}}]")?))
+    let packed = object_set(object_set(object_set(json_empty_object(), "kind", json_str("ship")), "ownership", source), "customisation", std.json.Value.parse("{\"CustomData\":{\"Colours\":[\"red\"]}}")?)
+    let result = apply_ship(json, 0u64, packed, .Model, .Main, .None)
+    assert result is .Ok { .. }
+    if result is .Ok { json: next, .. } {
+        let ship = json_at(json_get(get_player_state(next, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), 0u64) ?? json_null()
+        assert (as_string(json_get(json_get(ship, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? "") == "MODELS/COMMON/SPACECRAFT/FIGHTERS/FIGHTER_PROC.SCENE.MBIN"
+        assert (as_string(json_get(json_get(json_get(ship, "Inventory") ?? json_null(), "Class") ?? json_null(), "InventoryClass") ?? json_null()) ?? "") == "S"
+        assert (as_string(json_get(ship, "Name") ?? json_null()) ?? "") == "Minha nave"
+        assert (as_number(json_get(ship, "Location") ?? json_null()) ?? 0.0) == 2.0
+        let slots = json_get(json_get(ship, "Inventory") ?? json_null(), "Slots") ?? json_empty_list()
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "DEST_TECH"
+        assert (as_string(json_get(json_at(slots, 1u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "DEST_CARGO"
+        assert (as_number(json_get(json_get(ship, "Inventory") ?? json_null(), "Width") ?? json_null()) ?? 0.0) == 5.0
+        let ccd = json_at(json_get(get_player_state(next, .Main) ?? json_null(), "CharacterCustomisationData") ?? json_null(), 3u64) ?? json_null()
+        assert json_eq(json_get(json_get(ccd, "CustomData") ?? json_null(), "Colours") ?? json_null(), std.json.Value.parse("[\"red\"]")?)
+        assert (json_at(json_get(get_player_state(next, .Main) ?? json_null(), "ShipUsesLegacyColours") ?? json_null(), 0u64) ?? json_null()).as_bool() == .Some(false)
+    }
+    let tech = apply_ship(json, 0u64, source, .Tech, .Main, .None)
+    assert tech is .Ok { .. }
+    if tech is .Ok { json: next, .. } {
+        let ship = json_at(json_get(get_player_state(next, .Main) ?? json_null(), "ShipOwnership") ?? json_null(), 0u64) ?? json_null()
+        let inv = json_get(ship, "Inventory") ?? json_null()
+        assert (as_number(json_get(inv, "Width") ?? json_null()) ?? 0.0) == 8.0
+        let slots = json_get(inv, "Slots") ?? json_empty_list()
+        assert slots.len() == 1u64
+        assert (as_string(json_get(json_at(slots, 0u64) ?? json_null(), "Id") ?? json_null()) ?? "") == "SRC_TECH"
+        assert (as_string(json_get(inv, "Name") ?? json_null()) ?? "") == "grid-dest"
+        assert (as_string(json_get(ship, "Name") ?? json_null()) ?? "") == "Minha nave"
+    }
+}
+
+test "nms categories hrefs and save paths" {
+    assert categories().len() == 11u64
+    assert categories()[0u64] == "exosuit"
+    assert categories()[1u64] == "multitool"
+    assert categories()[2u64] == "companion"
+    assert categories()[3u64] == "ship"
+    assert categories()[4u64] == "freighter"
+    assert categories()[5u64] == "frigate"
+    assert categories()[6u64] == "squadron"
+    assert categories()[7u64] == "base"
+    assert categories()[8u64] == "deepspace"
+    assert categories()[9u64] == "spacestation"
+    assert categories()[10u64] == "wonder"
+    for slug in categories() {
+        assert save_href(slug) == if slug == "deepspace" || slug == "spacestation" { "/base" } else { "/$slug" }
+        assert !category_label(slug).is_empty()
+    }
+    assert is_category("ship")
+    assert is_category("wonder")
+    assert is_category("deepspace")
+    assert is_category("spacestation")
+    assert is_category("squadron")
+    assert !is_category("WeaponOwnership")
+    assert !is_category("inventory")
+    assert !is_category("")
+    assert reorderable_categories().len() == 4u64
+    assert reorderable_categories()[0u64] == "ship"
+    assert reorderable_categories()[1u64] == "multitool"
+    assert reorderable_categories()[2u64] == "companion"
+    assert reorderable_categories()[3u64] == "squadron"
+    assert archive_href(.None) == "/"
+    assert archive_href(.Some("ship")) == "/archive/ship"
+    assert archive_href(.Some("frigate")) == "/archive/frigate"
+    assert archive_href(.Some("squadron")) == "/archive/squadron"
+    assert archive_href(.Some("deepspace")) == "/archive/base"
+    assert archive_href(.Some("spacestation")) == "/archive/base"
+    assert save_href("frigate") == "/frigate"
+    assert save_href("squadron") == "/squadron"
+    assert save_href("deepspace") == "/base"
+    assert is_save_path("/save")
+    assert is_save_path("/frigate")
+    assert is_save_path("/companion")
+    assert !is_save_path("/")
+    assert !is_save_path("/archive/companion")
+    assert !is_save_path("/settings")
+    assert sidebar_categories().len() == 9u64
+    assert sidebar_categories()[0u64] == "exosuit"
+    assert sidebar_categories()[8u64] == "wonder"
+    assert category_label("ship") == "Ships"
+    let types = multitool_types()
+    assert types.len() == 8u64
+    assert types[0u64] == "Pistol"
+    assert types[7u64] == "Voltaic Staff"
+}

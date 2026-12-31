@@ -1,0 +1,60 @@
+namespace archive.core
+
+pub struct ArchivedItemTag {
+    pub slug: str
+    pub label: str
+}
+
+pub struct ArchivedItemSummary {
+    pub id: str
+    pub category: str
+    pub name: str
+    pub seed: str
+    pub description: str
+    pub notes: str
+    pub galaxy: Option<i64>
+    pub coordinates: Option<str>
+    pub game_version: Option<f64>
+    pub class_name: str
+    pub ship_type: str
+    pub filename: str
+    pub extra: Map<str, str>
+    pub identity_seed: Option<str>
+    pub tags: Vec<ArchivedItemTag>
+    pub screenshot_path: Option<str>
+}
+
+pub struct ArchiveTypeGroup {
+    pub id: str
+    pub label: str
+    pub types: Vec<str>
+}
+
+pub struct ArchiveFilterOptions {
+    pub classes: Vec<str>
+    pub types: Vec<str>
+    pub type_groups: Vec<ArchiveTypeGroup>
+    pub galaxies: Vec<i64>
+    pub tags: Vec<ArchivedItemTag>
+}
+
+pub fn empty_archived_summary() -> ArchivedItemSummary {
+    ArchivedItemSummary {
+        id: "",
+        category: "",
+        name: "",
+        seed: "",
+        description: "",
+        notes: "",
+        galaxy: .None,
+        coordinates: .None,
+        game_version: .None,
+        class_name: "",
+        ship_type: "",
+        filename: "",
+        extra: Map.new<str, str>(),
+        identity_seed: .None,
+        tags: Vec.new<ArchivedItemTag>(),
+        screenshot_path: .None,
+    }
+}

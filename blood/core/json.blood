@@ -1,0 +1,63 @@
+namespace archive.core
+
+pub fn bytes_to_latin1(bytes: [u8]) -> str {
+    latin1_to_utf8(bytes)
+}
+
+pub fn latin1_to_bytes(text: str) -> Vec<u8> fails { SaveError } {
+    utf8_json_to_latin1(text)?
+}
+
+pub fn stringify_latin1_safe(value: std.json.Value) -> str fails { SaveError } {
+    let encoded = value.encode()
+    let latin1 = utf8_json_to_latin1(encoded)?
+    latin1_to_utf8(latin1)
+}
+
+pub fn parse_json_latin1(bytes: [u8]) -> std.json.Value fails { SaveError } {
+    let body = strip_trailing_nul(bytes)
+    let text = latin1_to_utf8(body)
+    std.json.Value.parse(text) catch { _ => fail .Json }
+}
+
+pub fn stringify_json_latin1(value: std.json.Value) -> Vec<u8> fails { SaveError } {
+    utf8_json_to_latin1(value.encode())?
+}
+
+pub fn bytes_to_utf8_lossy(bytes: [u8]) -> str {
+    std.text.from_utf8_lossy(strip_trailing_nul(bytes))
+}
+
+pub fn collect_high_byte_strings(value: std.json.Value) -> Vec<str> {
+    let acc = Vec.new<str>()
+    collect_high_into(value, mut acc)
+    acc
+}
+
+priv fn collect_high_into(value: std.json.Value, mut acc: Vec<str>) {
+    if as_string(value) is .Some(text) {
+        for c in text.chars() {
+            let u: u32 = c
+            if u >= 128u32 {
+                acc.push(text.clone())
+                return
+            }
+        }
+        return
+    }
+    if value is .List { items } {
+        let i = 0u64
+        while i < std.buf.len(items) {
+            collect_high_into(std.buf.get(items, i).clone(), mut acc)
+            i += 1u64
+        }
+        return
+    }
+    if value is .Object { values, .. } {
+        let i = 0u64
+        while i < std.buf.len(values) {
+            collect_high_into(std.buf.get(values, i).clone(), mut acc)
+            i += 1u64
+        }
+    }
+}

@@ -1,0 +1,95 @@
+namespace archive.core
+
+pub struct ArchiveUrlState {
+    pub class_name: Option<str>
+    pub item_type: Option<str>
+    pub tags: Vec<str>
+    pub galaxy_display: Option<i64>
+    pub q: Option<str>
+    pub view: str
+}
+
+priv fn query_first(query: str, key: str) -> Option<str> {
+    let body = if query.starts_with("?") { query[1u64..].clone() } else { query.clone() }
+    for part in body.split("&") {
+        let pair = part.split("=")
+        if pair.len() == 0u64 { continue }
+        if pair[0u64] != key { continue }
+        let value = if pair.len() > 1u64 { pair[1u64].clone().trim() } else { "" }
+        if value.is_empty() { return .None }
+        return .Some(value)
+    }
+    .None
+}
+
+pub fn parse_archive_search(query: str) -> ArchiveUrlState {
+    let class_raw = query_first(query, "class")
+    let class_name: Option<str> = if class_raw is .Some(raw) {
+        let upper = std.text.ascii_upper_str(raw)
+        if upper.len() <= 16u64 { .Some(upper) } else { .None }
+    } else {
+        .None
+    }
+    let tags = Vec.new<str>()
+    if query_first(query, "tags") is .Some(raw) {
+        for part in raw.split(",") {
+            let tag = part.trim()
+            if !tag.is_empty() { tags.push(tag) }
+        }
+    }
+    let galaxy_display: Option<i64> = .None
+    if query_first(query, "galaxy") is .Some(raw) {
+        let parsed: Option<i64> = try std.num.parse_i64(raw)
+        if parsed is .Some(n) {
+            let galaxy_ok = try parse_galaxy_display(n)
+            if galaxy_ok.is_ok() { galaxy_display = .Some(n) }
+        }
+    }
+    let view = if (query_first(query, "view") ?? "") == "table" { "table" } else { "grid" }
+    ArchiveUrlState {
+        class_name: class_name,
+        item_type: query_first(query, "type"),
+        tags: tags,
+        galaxy_display: galaxy_display,
+        q: query_first(query, "q"),
+        view: view,
+    }
+}
+
+pub fn serialize_archive_search(state: ArchiveUrlState) -> str {
+    let parts = Vec.new<str>()
+    if state.class_name is .Some(class_name) { parts.push("class=$class_name") }
+    if state.item_type is .Some(item_type) { parts.push("type=$item_type") }
+    if state.tags.len() > 0u64 {
+        let joined = std.text.join(state.tags, ",")
+        parts.push("tags=$joined")
+    }
+    if state.galaxy_display is .Some(galaxy) { parts.push("galaxy=$galaxy") }
+    if state.q is .Some(q) { parts.push("q=$q") }
+    if state.view == "table" { parts.push("view=table") }
+    std.text.join(parts, "&")
+}
+
+pub fn archive_search_href(pathname: str, state: ArchiveUrlState) -> str {
+    let qs = serialize_archive_search(state)
+    if qs.is_empty() { pathname.clone() } else { "$pathname?$qs" }
+}
+
+pub fn class_filter_options(category: Option<str>) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let companion = category.is_none() || (category ?? "") == "companion"
+    if companion {
+        out.push(("SSS", "Class SSS"))
+        out.push(("SS", "Class SS"))
+        out.push(("S", "Class S"))
+        out.push(("A", "Class A"))
+        out.push(("B", "Class B"))
+        out.push(("C", "Class C"))
+        return out
+    }
+    out.push(("S", "Class S"))
+    out.push(("A", "Class A"))
+    out.push(("B", "Class B"))
+    out.push(("C", "Class C"))
+    out
+}

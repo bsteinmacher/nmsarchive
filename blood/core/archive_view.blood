@@ -1,0 +1,13 @@
+namespace archive.core
+
+pub const ARCHIVE_VIEW_COOKIE: str = "nmsarchive-view"
+
+pub fn parse_archive_view_cookie(value: Option<str>) -> Option<str> {
+    let .Some(raw) = value else { return .None }
+    if raw == "table" || raw == "grid" { return .Some(raw.clone()) }
+    .None
+}
+
+pub fn archive_view_cookie_assignment(view: str) -> str {
+    "$ARCHIVE_VIEW_COOKIE=$view; Path=/; Max-Age=31536000; SameSite=Lax"
+}

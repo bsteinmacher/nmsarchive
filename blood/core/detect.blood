@@ -1,0 +1,14 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum SaveFormat {
+    Json
+    Lz4
+    Unknown
+}
+
+pub fn detect(buf: [u8]) -> SaveFormat {
+    if buf.len() >= 1u64 && buf[0] == 123u8 { return .Json }
+    if buf.len() >= 4u64 && std.bytes.load_u32_le(buf, 0u64) == HG_MAGIC { return .Lz4 }
+    .Unknown
+}

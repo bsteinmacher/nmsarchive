@@ -1,0 +1,158 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum SaveKind {
+    Manual
+    Auto
+}
+
+pub struct SaveFileIdentity {
+    pub name: str
+    pub slot: u64
+    pub kind: SaveKind
+    pub index: u64
+}
+
+pub struct SaveFileEntry {
+    pub name: str
+    pub slot: u64
+    pub kind: SaveKind
+    pub index: u64
+    pub last_modified: u64
+}
+
+pub struct SaveSlot {
+    pub slot: u64
+    pub files: Vec<SaveFileEntry>
+}
+
+pub fn identify_save_file(name: str) -> Option<SaveFileIdentity> {
+    let lower = std.text.ascii_lower_str(name)
+    if !lower.starts_with("save") || !lower.ends_with(".hg") { return .None }
+    let mid = lower[4u64..lower.len() - 3u64].clone()
+    let index = if mid.is_empty() {
+        1u64
+    } else {
+        for c in mid.chars() {
+            let u: u32 = c
+            if u < 48u32 || u > 57u32 { return .None }
+        }
+        std.num.parse_u64(mid) ?? return .None
+    }
+    if index < 1u64 { return .None }
+    .Some(SaveFileIdentity {
+        name: name.clone(),
+        slot: (index + 1u64) / 2u64,
+        kind: if index % 2u64 == 1u64 { .Manual } else { .Auto },
+        index: index,
+    })
+}
+
+pub fn group_save_slots(files: Vec<(str, u64)>) -> Vec<SaveSlot> {
+    let by_slot = Map.new<u64, Vec<SaveFileEntry>>()
+    for file in files {
+        let .Some(identity) = identify_save_file(file.0) else { continue }
+        let list = by_slot.lookup(identity.slot) ?? Vec.new<SaveFileEntry>()
+        list.push(SaveFileEntry {
+            name: identity.name,
+            slot: identity.slot,
+            kind: identity.kind,
+            index: identity.index,
+            last_modified: file.1,
+        })
+        by_slot.insert(identity.slot, list)
+    }
+    let slots = Vec.new<u64>()
+    for slot in by_slot.keys_view() { slots.push(slot) }
+    slots.sort()
+    let out = Vec.new<SaveSlot>()
+    for slot in slots {
+        let list = by_slot.lookup(slot) ?? Vec.new<SaveFileEntry>()
+        let n = list.len()
+        let i = 0u64
+        while i < n {
+            let j = 0u64
+            while j + 1u64 < n - i {
+                if list[j].index > list[j + 1u64].index {
+                    let tmp = list[j].clone()
+                    list[j] = list[j + 1u64].clone()
+                    list[j + 1u64] = tmp
+                }
+                j += 1u64
+            }
+            i += 1u64
+        }
+        out.push(SaveSlot { slot: slot, files: list })
+    }
+    out
+}
+
+pub fn newest_save(files: Vec<SaveFileEntry>) -> Option<SaveFileEntry> {
+    let best: Option<SaveFileEntry> = .None
+    for file in files {
+        if best is .None {
+            best = .Some(file.clone())
+            continue
+        }
+        if best is .Some(cur) {
+            if file.last_modified > cur.last_modified || (file.last_modified == cur.last_modified && file.index > cur.index) {
+                best = .Some(file.clone())
+            }
+        }
+    }
+    best
+}
+
+pub fn newest_overall(slots: Vec<SaveSlot>) -> Option<SaveFileEntry> {
+    let files = Vec.new<SaveFileEntry>()
+    for slot in slots {
+        for file in slot.files { files.push(file.clone()) }
+    }
+    newest_save(files)
+}
+
+pub fn preferred_save_file_name(session_ready: bool, open_file_name: Option<str>, slots: Vec<SaveSlot>) -> Option<str> {
+    if session_ready {
+        if open_file_name is .Some(name) {
+            for slot in slots {
+                for file in slot.files {
+                    if file.name == name { return .Some(name.clone()) }
+                }
+            }
+        }
+    }
+    if newest_overall(slots) is .Some(file) { return .Some(file.name) }
+    .None
+}
+
+pub fn storage_from_folder_name(name: str) -> str {
+    let lower = std.text.ascii_lower_str(name)
+    if lower.starts_with("st_") {
+        let rest = lower[3u64..].clone()
+        let digits = !rest.is_empty()
+        for c in rest.chars() {
+            let u: u32 = c
+            if u < 48u32 || u > 57u32 { digits = false }
+        }
+        if digits { return "Steam" }
+    }
+    if lower == "defaultuser" { return "GOG" }
+    "Pasta"
+}
+
+pub fn save_kind_label(kind: SaveKind) -> str {
+    if kind is .Auto { "Automático" } else { "Do jogador" }
+}
+
+priv fn pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+pub fn format_backup_stamp(year: u64, month: u64, day: u64, hour: u64, minute: u64, second: u64) -> str {
+    "${year}-${pad2(month)}-${pad2(day)}-${pad2(hour)}-${pad2(minute)}-${pad2(second)}"
+}
+
+pub fn backup_file_name(save_name: str, year: u64, month: u64, day: u64, hour: u64, minute: u64, second: u64) -> str {
+    let stem = if std.text.ascii_lower_str(save_name).ends_with(".hg") { save_name[..save_name.len() - 3u64].clone() } else { save_name.clone() }
+    "$stem-${format_backup_stamp(year, month, day, hour, minute, second)}.hg"
+}

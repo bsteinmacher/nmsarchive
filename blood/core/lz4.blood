@@ -1,0 +1,64 @@
+namespace archive.core
+
+@derive(Copy)
+pub struct HgBlockInfo {
+    pub compressed_size: u64
+    pub uncompressed_size: u64
+    pub payload_offset: u64
+}
+
+pub struct DecodeHgResult {
+    pub bytes: Vec<u8>
+    pub block_count: u64
+    pub blocks: Vec<HgBlockInfo>
+}
+
+pub fn compress_block(src: [u8]) -> Vec<u8> fails { SaveError } {
+    lz4.compress_block(src) catch { _ => fail .Lz4 }
+}
+
+pub fn decompress_block(src: [u8], max_out: u64) -> Vec<u8> fails { SaveError } {
+    lz4.decompress_block(src, max_out) catch { _ => fail .Lz4 }
+}
+
+pub fn read_hg_blocks(buf: [u8]) -> Vec<HgBlockInfo> fails { SaveError } {
+    let blocks = Vec.new<HgBlockInfo>()
+    let offset = 0u64
+    while offset + HG_HEADER <= buf.len() {
+        let magic = std.bytes.load_u32_le(buf, offset)
+        if magic != HG_MAGIC {
+            if all_zero(buf[offset..]) { break }
+            fail .BadBlock
+        }
+        let compressed = std.bytes.load_u32_le(buf, offset + 4u64).to_u64()
+        let uncompressed = std.bytes.load_u32_le(buf, offset + 8u64).to_u64()
+        let reserved = std.bytes.load_u32_le(buf, offset + 12u64)
+        if reserved != 0u32 { fail .Reserved }
+        if uncompressed > HG_MAX_CHUNK { fail .ChunkTooLarge }
+        if offset + HG_HEADER + compressed > buf.len() { fail .Truncated }
+        blocks.push(HgBlockInfo {
+            compressed_size: compressed,
+            uncompressed_size: uncompressed,
+            payload_offset: offset + HG_HEADER,
+        })
+        offset += HG_HEADER + compressed
+    }
+    if blocks.len() == 0u64 { fail .Empty }
+    blocks
+}
+
+pub fn decode_hg_detailed(buf: [u8]) -> DecodeHgResult fails { SaveError } {
+    let blocks = read_hg_blocks(buf)?
+    let out = std.bytes.Bytes.new()
+    for block in blocks {
+        let payload = buf[block.payload_offset..block.payload_offset + block.compressed_size]
+        let plain = decompress_block(payload, block.uncompressed_size)?
+        if plain.len() != block.uncompressed_size { fail .Lz4 }
+        out.push_bytes(plain)
+    }
+    DecodeHgResult {
+        bytes: out.into_vec(),
+        block_count: blocks.len(),
+        blocks: blocks.clone(),
+    }
+}

@@ -1,0 +1,369 @@
+namespace archive.core
+
+priv fn resource_filename(resource: std.json.Value) -> str {
+    as_string(json_get(resource, "Filename") ?? json_null()) ?? ""
+}
+
+pub fn is_empty_freighter_resource(resource: std.json.Value) -> bool {
+    resource_filename(resource).is_empty()
+}
+
+pub fn current_freighter_payload(player: std.json.Value) -> std.json.Value {
+    let payload = json_empty_object()
+    payload = object_set(payload, "kind", json_str("current"))
+    payload = object_set(payload, "Resource", json_get(player, "CurrentFreighter") ?? json_null())
+    payload = object_set(payload, "Inventory", json_get(player, "FreighterInventory") ?? json_null())
+    payload = object_set(payload, "Inventory_TechOnly", json_get(player, "FreighterInventory_TechOnly") ?? json_null())
+    payload = object_set(payload, "Inventory_Cargo", json_get(player, "FreighterInventory_Cargo") ?? json_null())
+    payload = object_set(payload, "PlayerFreighterName", json_get(player, "PlayerFreighterName") ?? json_null())
+    payload = object_set(payload, "FreighterLayout", json_get(player, "FreighterLayout") ?? json_null())
+    payload = object_set(payload, "FreighterCargoLayout", json_get(player, "FreighterCargoLayout") ?? json_null())
+    payload = object_set(payload, "CurrentFreighterHomeSystemSeed", json_get(player, "CurrentFreighterHomeSystemSeed") ?? json_null())
+    payload = object_set(payload, "FreighterUniverseAddress", json_get(player, "FreighterUniverseAddress") ?? json_null())
+    payload
+}
+
+priv fn is_current_payload(payload: std.json.Value) -> bool {
+    (as_string(json_get(payload, "kind") ?? json_null()) ?? "") == "current" && json_has(payload, "Resource")
+}
+
+priv fn is_fleet_payload(payload: std.json.Value) -> bool {
+    payload.is_object() && (json_has(payload, "HomeSystemSeed") || (as_string(json_get(payload, "kind") ?? json_null()) ?? "") == "fleet")
+}
+
+priv fn fleet_body(payload: std.json.Value) -> std.json.Value {
+    object_remove(payload, "kind")
+}
+
+priv fn with_grid_name(grid: std.json.Value, source_grid: std.json.Value) -> std.json.Value {
+    if !source_grid.is_object() || !grid.is_object() { return grid.clone() }
+    if json_get(source_grid, "Name") is .Some(name) {
+        return object_set(grid, "Name", name)
+    }
+    grid.clone()
+}
+
+priv fn copy_fleet_grid_names(dest: std.json.Value, source: std.json.Value) -> std.json.Value {
+    let next = dest.clone()
+    let keys = Vec.new<str>()
+    keys.push("Inventory")
+    keys.push("Inventory_TechOnly")
+    keys.push("Inventory_Cargo")
+    for key in keys {
+        if json_has(next, key) {
+            next = object_set(next, key, with_grid_name(json_get(next, key) ?? json_null(), json_get(source, key) ?? json_null()))
+        }
+    }
+    next
+}
+
+pub fn list_freighters(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let has_current = json_has(player, "CurrentFreighter")
+    let fleet = json_get(player, "FreighterFleet") ?? json_empty_list()
+    if !has_current && !fleet.is_array() { return out }
+    let current_resource = json_get(player, "CurrentFreighter") ?? json_null()
+    let current_empty = is_empty_freighter_resource(current_resource)
+    let filename = resource_filename(current_resource)
+    let item_type = freighter_type_from_filename(filename)
+    let class_name = inventory_class(json_get(player, "FreighterInventory") ?? json_null())
+    let seed = normalize_seed(json_get(current_resource, "Seed") ?? json_null())
+    let name = (as_string(json_get(player, "PlayerFreighterName") ?? json_null()) ?? "").trim()
+    if name.is_empty() {
+        name = (as_string(json_get(json_get(player, "FreighterInventory") ?? json_null(), "Name") ?? json_null()) ?? "").trim()
+    }
+    if name.is_empty() {
+        name = if filename.is_empty() { "Cargueira atual vazia" } else { name_from_filename(filename) }
+    }
+    let extra = Map.new<str, str>()
+    if !current_empty {
+        extra.insert("class", class_name.clone())
+        extra.insert("itemType", item_type.clone())
+        extra.insert("filename", filename.clone())
+        extra.insert("role", "current")
+    }
+    out.push(ExtractedSlot {
+        category: .Freighter,
+        index: 0u64,
+        name: if current_empty { "Cargueira atual vazia" } else { name },
+        seed: if current_empty { "" } else { seed },
+        extra: extra,
+        payload: current_freighter_payload(player),
+        empty: current_empty,
+        readonly: false,
+        class_name: if current_empty { "" } else { class_name },
+        item_type: if current_empty { "" } else { item_type },
+        filename: filename,
+        warning: "",
+        slot_label: "Atual",
+        group: "",
+        ship_type: "",
+    })
+    if fleet.is_array() {
+        let i = 0u64
+        while i < fleet.len() {
+            let slot = json_at(fleet, i) ?? json_empty_object()
+            let resource = json_get(slot, "Resource") ?? json_null()
+            let empty = is_empty_freighter_resource(resource)
+            let fnm = resource_filename(resource)
+            let typ = freighter_type_from_filename(fnm)
+            let cls = inventory_class(json_get(slot, "Inventory") ?? json_null())
+            let fleet_seed = normalize_seed(json_get(resource, "Seed") ?? json_null())
+            let fleet_name = (as_string(json_get(json_get(slot, "Inventory") ?? json_null(), "Name") ?? json_null()) ?? "").trim()
+            if fleet_name.is_empty() {
+                fleet_name = if fnm.is_empty() { "Slot vazio" } else { name_from_filename(fnm) }
+            }
+            let extra_f = Map.new<str, str>()
+            extra_f.insert("role", "fleet")
+            if !empty {
+                extra_f.insert("class", cls.clone())
+                extra_f.insert("itemType", typ.clone())
+                extra_f.insert("filename", fnm.clone())
+            }
+            let n = i + 1u64
+            out.push(ExtractedSlot {
+                category: .Freighter,
+                index: n,
+                name: if empty { "Slot vazio" } else { fleet_name },
+                seed: if empty { "" } else { fleet_seed },
+                extra: extra_f,
+                payload: slot,
+                empty: empty,
+                readonly: false,
+                class_name: if empty { "" } else { cls },
+                item_type: if empty { "" } else { typ },
+                filename: fnm,
+                warning: "",
+                slot_label: "Frota $n",
+                group: "",
+                ship_type: "",
+            })
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn freighter_seed_from_payload(payload: std.json.Value) -> str {
+    normalize_seed(json_get(json_get(payload, "Resource") ?? json_null(), "Seed") ?? json_null())
+}
+
+priv fn apply_current(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let player1 = object_set(player0, "CurrentFreighter", json_get(payload, "Resource") ?? json_null())
+    player1 = object_set(player1, "FreighterInventory", strip_grid_cargo(json_get(payload, "Inventory") ?? json_null()))
+    player1 = object_set(player1, "FreighterInventory_TechOnly", strip_grid_cargo(json_get(payload, "Inventory_TechOnly") ?? json_null()))
+    player1 = object_set(player1, "FreighterInventory_Cargo", strip_grid_cargo(json_get(payload, "Inventory_Cargo") ?? json_null()))
+    if json_has(payload, "PlayerFreighterName") {
+        player1 = object_set(player1, "PlayerFreighterName", json_get(payload, "PlayerFreighterName") ?? json_null())
+    }
+    if json_has(payload, "FreighterLayout") {
+        player1 = object_set(player1, "FreighterLayout", json_get(payload, "FreighterLayout") ?? json_null())
+    }
+    if json_has(payload, "FreighterCargoLayout") {
+        player1 = object_set(player1, "FreighterCargoLayout", json_get(payload, "FreighterCargoLayout") ?? json_null())
+    }
+    if json_has(payload, "CurrentFreighterHomeSystemSeed") {
+        player1 = object_set(player1, "CurrentFreighterHomeSystemSeed", json_get(payload, "CurrentFreighterHomeSystemSeed") ?? json_null())
+    }
+    if json_has(payload, "FreighterUniverseAddress") {
+        player1 = object_set(player1, "FreighterUniverseAddress", json_get(payload, "FreighterUniverseAddress") ?? json_null())
+    }
+    insert_ok(put_player_state(json, context, player1), 0u64)
+}
+
+priv fn apply_current_parts(mapped_json: std.json.Value, payload: std.json.Value, parts: ApplyParts, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let player1 = player0.clone()
+    if parts.model {
+        player1 = object_set(player1, "CurrentFreighter", json_get(payload, "Resource") ?? json_null())
+    }
+    if parts.name && json_has(payload, "PlayerFreighterName") {
+        player1 = object_set(player1, "PlayerFreighterName", json_get(payload, "PlayerFreighterName") ?? json_null())
+    }
+    if parts.origin {
+        if json_has(payload, "CurrentFreighterHomeSystemSeed") {
+            player1 = object_set(player1, "CurrentFreighterHomeSystemSeed", json_get(payload, "CurrentFreighterHomeSystemSeed") ?? json_null())
+        }
+        if json_has(payload, "FreighterUniverseAddress") {
+            player1 = object_set(player1, "FreighterUniverseAddress", json_get(payload, "FreighterUniverseAddress") ?? json_null())
+        }
+    }
+    if parts.slots {
+        if json_has(payload, "FreighterLayout") {
+            player1 = object_set(player1, "FreighterLayout", json_get(payload, "FreighterLayout") ?? json_null())
+        }
+        if json_has(payload, "FreighterCargoLayout") {
+            player1 = object_set(player1, "FreighterCargoLayout", json_get(payload, "FreighterCargoLayout") ?? json_null())
+        }
+    }
+    let grids = Vec.new<(str, str)>()
+    grids.push(("FreighterInventory", "Inventory"))
+    grids.push(("FreighterInventory_TechOnly", "Inventory_TechOnly"))
+    grids.push(("FreighterInventory_Cargo", "Inventory_Cargo"))
+    for pair in grids {
+        let source = json_get(payload, pair.1) ?? json_null()
+        let dest = json_get(player1, pair.0) ?? json_null()
+        if source.is_null() && dest.is_null() { continue }
+        player1 = object_set(player1, pair.0, merge_grid_parts(dest, source, parts))
+    }
+    insert_ok(put_player_state(json, context, player1), 0u64)
+}
+
+priv fn apply_current_merged(mapped_json: std.json.Value, payload: std.json.Value, depth: ApplyDepth, context: SaveContext, parts: Option<ApplyParts>) -> InsertResult {
+    if depth is .Model && parts is .Some(p) {
+        return apply_current_parts(mapped_json, payload, p, context)
+    }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let player1 = object_set(player0, "CurrentFreighter", json_get(payload, "Resource") ?? json_null())
+    if depth is .Tech {
+        if json_has(payload, "FreighterLayout") {
+            player1 = object_set(player1, "FreighterLayout", json_get(payload, "FreighterLayout") ?? json_null())
+        }
+        if json_has(payload, "FreighterCargoLayout") {
+            player1 = object_set(player1, "FreighterCargoLayout", json_get(payload, "FreighterCargoLayout") ?? json_null())
+        }
+    } else {
+        if json_has(payload, "PlayerFreighterName") {
+            player1 = object_set(player1, "PlayerFreighterName", json_get(payload, "PlayerFreighterName") ?? json_null())
+        }
+        if json_has(payload, "CurrentFreighterHomeSystemSeed") {
+            player1 = object_set(player1, "CurrentFreighterHomeSystemSeed", json_get(payload, "CurrentFreighterHomeSystemSeed") ?? json_null())
+        }
+        if json_has(payload, "FreighterUniverseAddress") {
+            player1 = object_set(player1, "FreighterUniverseAddress", json_get(payload, "FreighterUniverseAddress") ?? json_null())
+        }
+    }
+    let grids = Vec.new<(str, str)>()
+    grids.push(("FreighterInventory", "Inventory"))
+    grids.push(("FreighterInventory_TechOnly", "Inventory_TechOnly"))
+    grids.push(("FreighterInventory_Cargo", "Inventory_Cargo"))
+    for pair in grids {
+        let source = json_get(payload, pair.1) ?? json_null()
+        let dest = json_get(player1, pair.0) ?? json_null()
+        if source.is_null() && dest.is_null() { continue }
+        let merged = merge_grid(dest, source, depth)
+        player1 = object_set(player1, pair.0, if depth is .Model { with_grid_name(merged, source) } else { merged })
+    }
+    insert_ok(put_player_state(json, context, player1), 0u64)
+}
+
+pub fn apply_freighter(mapped_json: std.json.Value, index: u64, payload: std.json.Value, depth: ApplyDepth, context: SaveContext, parts: Option<ApplyParts>) -> InsertResult {
+    if index == 0u64 || is_current_payload(payload) {
+        if !is_current_payload(payload) || index != 0u64 {
+            return insert_err(if is_current_payload(payload) {
+                "Esta cargueira é a atual e só entra no slot Atual."
+            } else {
+                "Esta cargueira é da frota e não entra no slot Atual."
+            })
+        }
+        return apply_current_merged(mapped_json, payload, depth, context, parts)
+    }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(fleet) = player_array(player0, "FreighterFleet") else { return insert_err("Nenhuma cargueira neste save.") }
+    if index == 0u64 || index > fleet.len() { return insert_err("Slot fora da lista.") }
+    let fleet_index = index - 1u64
+    if !payload.is_object() { return insert_err("Este item não pode ser aplicado.") }
+    let source = fleet_body(payload)
+    let dest = json_at(fleet, fleet_index) ?? json_empty_object()
+    let empty = is_empty_freighter_resource(json_get(dest, "Resource") ?? json_null())
+    let merged = dest.clone()
+    if empty {
+        merged = strip_spec_grids(source, freighter_merge())
+    } else if depth is .Model && parts is .Some(p) {
+        let origin = Vec.new<str>()
+        origin.push("HomeSystemSeed")
+        merged = merge_apply_parts(dest, source, freighter_merge(), p, origin)
+    } else {
+        merged = merge_apply(dest, source, depth, freighter_merge())
+    }
+    if !empty && depth is .Model && parts.is_none() {
+        merged = copy_fleet_grid_names(merged, source)
+    }
+    insert_ok(put_player_state(json, context, object_set(player0, "FreighterFleet", list_set(fleet, fleet_index, merged))), index)
+}
+
+pub fn insert_freighter(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    if is_current_payload(payload) {
+        return apply_current(mapped_json, payload, context)
+    }
+    if !is_fleet_payload(payload) {
+        return insert_err("Este item não pode ser aplicado.")
+    }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(fleet) = player_array(player0, "FreighterFleet") else { return insert_err("Nenhuma cargueira neste save.") }
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < fleet.len() {
+        if json_at(fleet, i) is .Some(slot) {
+            if is_empty_freighter_resource(json_get(slot, "Resource") ?? json_null()) {
+                found = .Some(i)
+                break
+            }
+        }
+        i += 1u64
+    }
+    let .Some(fleet_index) = found else { return insert_err("Não há slot vazio na frota de cargueiras.") }
+    let source = fleet_body(payload)
+    insert_ok(put_player_state(json, context, object_set(player0, "FreighterFleet", list_set(fleet, fleet_index, strip_spec_grids(source, freighter_merge())))), fleet_index + 1u64)
+}
+
+pub fn replace_freighter(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    if index == 0u64 || is_current_payload(payload) {
+        if !is_current_payload(payload) {
+            return insert_err("Esta cargueira é da frota e não entra no slot Atual.")
+        }
+        return apply_current(mapped_json, payload, context)
+    }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(fleet) = player_array(player0, "FreighterFleet") else { return insert_err("Nenhuma cargueira neste save.") }
+    if index == 0u64 || index > fleet.len() { return insert_err("Slot fora da lista.") }
+    if !payload.is_object() { return insert_err("Este item não pode ser aplicado.") }
+    insert_ok(put_player_state(json, context, object_set(player0, "FreighterFleet", list_set(fleet, index - 1u64, fleet_body(payload)))), index)
+}
+
+pub fn clear_freighter(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    if index == 0u64 {
+        return insert_err("A cargueira atual não pode ser esvaziada por aqui.")
+    }
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(fleet) = player_array(player0, "FreighterFleet") else { return insert_err("Nenhuma cargueira neste save.") }
+    if index == 0u64 || index > fleet.len() { return insert_err("Slot fora da lista.") }
+    let fleet_index = index - 1u64
+    let template = std.json.Value.parse("{\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]}}") ?? json_empty_object()
+    let i = 0u64
+    while i < fleet.len() {
+        if i != fleet_index {
+            if json_at(fleet, i) is .Some(slot) {
+                if is_empty_freighter_resource(json_get(slot, "Resource") ?? json_null()) {
+                    template = slot
+                    break
+                }
+            }
+        }
+        i += 1u64
+    }
+    insert_ok(put_player_state(json, context, object_set(player0, "FreighterFleet", list_set(fleet, fleet_index, template))), index)
+}

@@ -1,0 +1,56 @@
+namespace archive.core
+
+@derive(Eq, Show)
+pub enum ApplyPreview {
+    Exosuit
+    Slot { slot: str }
+    Replace { name: str, slot: str }
+    Append
+    Blocked { reason: str }
+}
+
+priv fn slot_name(slot: ExtractedSlot) -> str {
+    if !slot.slot_label.is_empty() { return slot.slot_label.clone() }
+    let n = slot.index + 1u64
+    "$n"
+}
+
+priv fn usable_slots(category: Category, slots: Vec<ExtractedSlot>) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    for slot in slots {
+        if slot.readonly || slot.group == "automatic" { continue }
+        if category is .Freighter && slot.index != 0u64 { continue }
+        out.push(slot.clone())
+    }
+    out
+}
+
+pub fn preview_direct_apply(category: Category, slots: Vec<ExtractedSlot>, seed: str) -> ApplyPreview {
+    if category is .Exosuit { return .Exosuit }
+    let usable = usable_slots(category, slots)
+    let filled = Vec.new<ExtractedSlot>()
+    for slot in usable {
+        if !slot.empty { filled.push(slot.clone()) }
+    }
+    if category is .Frigate && filled.len() >= FLEET_FRIGATE_LIMIT {
+        return .Blocked { reason: "frigateLimit" }
+    }
+    if category is .Spacestation && filled.len() >= SPACE_STATION_BASE_LIMIT {
+        return .Blocked { reason: "stationLimit" }
+    }
+    for slot in usable {
+        if slot.empty { return .Slot { slot: slot_name(slot) } }
+    }
+    let needle = std.text.ascii_lower_str(seed.trim())
+    if !needle.is_empty() && needle != "0x0" {
+        for slot in filled {
+            if std.text.ascii_lower_str(slot.seed) == needle {
+                return .Replace { name: slot.name.clone(), slot: slot_name(slot) }
+            }
+        }
+    }
+    if category is .Frigate || category is .Deepspace || category is .Spacestation {
+        return .Append
+    }
+    .Blocked { reason: "noEmpty" }
+}

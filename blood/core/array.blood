@@ -1,0 +1,149 @@
+namespace archive.core
+
+pub fn missing_array_message(array_key: str) -> str {
+    match array_key {
+        "ShipOwnership" => "Nenhuma nave neste save.",
+        "Multitools" => "Nenhuma multi-ferramenta neste save.",
+        "Pets" => "Nenhum companheiro neste save.",
+        "FleetFrigates" => "Nenhuma fragata neste save.",
+        "SquadronPilots" => "Nenhum piloto neste save.",
+        "PersistentPlayerBases" => "Nenhuma base neste save.",
+        "FreighterFleet" => "Nenhuma cargueira neste save.",
+        "WonderCustomRecords" => "Nenhuma maravilha neste save.",
+        _ => "Este save não tem essa lista.",
+    }
+}
+
+pub fn put_player_state(json: std.json.Value, context: SaveContext, player: std.json.Value) -> std.json.Value {
+    if context is .Main {
+        if json_get(json, "BaseContext") is .Some(ctx) {
+            if json_has(ctx, "PlayerStateData") || ctx.is_object() {
+                return object_set(json, "BaseContext", object_set(ctx, "PlayerStateData", player))
+            }
+        }
+        if json_has(json, "PlayerStateData") {
+            return object_set(json, "PlayerStateData", player)
+        }
+        let ctx = json_get(json, "BaseContext") ?? json_empty_object()
+        return object_set(json, "BaseContext", object_set(ctx, "PlayerStateData", player))
+    }
+    let ctx = json_get(json, "ExpeditionContext") ?? json_empty_object()
+    object_set(json, "ExpeditionContext", object_set(ctx, "PlayerStateData", player))
+}
+
+pub fn clone_player(mapped_json: std.json.Value, context: SaveContext) -> InsertResult {
+    let json = mapped_json.clone()
+    if get_player_state(json, context) is .Some(_) {
+        return insert_ok(json, 0u64)
+    }
+    insert_err(missing_player_message(context))
+}
+
+pub fn inventory_class(container: std.json.Value) -> str {
+    if json_get(container, "Class") is .Some(cls) {
+        return as_string(json_get(cls, "InventoryClass") ?? json_null()) ?? ""
+    }
+    ""
+}
+
+pub fn player_array(player: std.json.Value, key: str) -> Option<std.json.Value> {
+    if json_get(player, key) is .Some(arr) {
+        if arr.is_array() { return .Some(arr) }
+    }
+    .None
+}
+
+pub fn find_index(arr: std.json.Value, pred: std.json.Value -> bool) -> Option<u64> {
+    let i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if pred(slot) { return .Some(i) }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn insert_at_first_empty(mapped_json: std.json.Value, array_key: str, payload: std.json.Value, is_empty: std.json.Value -> bool, empty_error: str, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, array_key) else { return insert_err(missing_array_message(array_key)) }
+    let found: Option<u64> = .None
+    let i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if is_empty(slot) {
+                found = .Some(i)
+                break
+            }
+        }
+        i += 1u64
+    }
+    let .Some(index) = found else { return insert_err(empty_error) }
+    insert_ok(put_player_state(json, context, object_set(player0, array_key, list_set(arr, index, payload))), index)
+}
+
+pub fn empty_slot_at(mapped_json: std.json.Value, array_key: str, index: u64, is_empty: std.json.Value -> bool, fallback: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, array_key) else { return insert_err(missing_array_message(array_key)) }
+    if index >= arr.len() { return insert_err("Slot fora da lista.") }
+    let template = fallback.clone()
+    let i = 0u64
+    while i < arr.len() {
+        if i != index {
+            if json_at(arr, i) is .Some(slot) {
+                if is_empty(slot) {
+                    template = slot
+                    break
+                }
+            }
+        }
+        i += 1u64
+    }
+    insert_ok(put_player_state(json, context, object_set(player0, array_key, list_set(arr, index, template))), index)
+}
+
+pub fn replace_at_index(mapped_json: std.json.Value, array_key: str, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, array_key) else { return insert_err(missing_array_message(array_key)) }
+    if index >= arr.len() { return insert_err("Slot fora da lista.") }
+    insert_ok(put_player_state(json, context, object_set(player0, array_key, list_set(arr, index, payload))), index)
+}
+
+pub fn reorder_player_array(mapped_json: std.json.Value, array_key: str, from: u64, to: u64, parallel_keys: Vec<str>, index_keys: Vec<str>, context: SaveContext) -> WriteResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return write_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return write_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, array_key) else { return write_err(missing_array_message(array_key)) }
+    let swapped = try reorder_slots(arr, from, to)
+    if swapped.is_err() { return write_err("Slot fora da lista.") }
+    let arr2 = if swapped is .Ok(slots) { slots } else { arr.clone() }
+    let player1 = object_set(player0, array_key, arr2)
+    let length = arr.len()
+    for key in parallel_keys {
+        if json_get(player1, key) is .Some(parallel) {
+            if parallel.is_array() && parallel.len() == length {
+                let parallel_swap = try reorder_slots(parallel, from, to)
+                player1 = object_set(player1, key, if parallel_swap is .Ok(slots) { slots } else { parallel.clone() })
+            }
+        }
+    }
+    for key in index_keys {
+        if as_number(json_get(player1, key) ?? json_null()) is .Some(current) {
+            let n = current.to_u64()
+            if n < length {
+                player1 = object_set(player1, key, json_u64(remap_slot_index(n, from, to)))
+            }
+        }
+    }
+    write_ok(put_player_state(json, context, player1))
+}

@@ -1,0 +1,147 @@
+namespace archive.core
+
+pub struct CompanionRank {
+    pub atk: str
+    pub agi: str
+    pub hp: str
+}
+
+pub struct CompanionBattleStats {
+    pub biome: str
+    pub element: str
+    pub level: str
+}
+
+pub fn empty_companion_rank() -> CompanionRank {
+    CompanionRank { atk: "", agi: "", hp: "" }
+}
+
+pub fn format_companion_rank(rank: CompanionRank) -> str {
+    if rank.atk.is_empty() || rank.agi.is_empty() || rank.hp.is_empty() { return "" }
+    "${rank.atk}/${rank.agi}/${rank.hp}"
+}
+
+priv fn biome_element(biome: str) -> str {
+    match biome {
+        "Lush" => "Tropical",
+        "Toxic" => "Toxic",
+        "Scorched" => "Fire",
+        "Radioactive" => "Radioactive",
+        "Frozen" => "Ice",
+        "Barren" => "Desert",
+        "Dead" => "Anomalous",
+        "Weird" => "Anomalous",
+        "Red" => "Anomalous",
+        "Green" => "Anomalous",
+        "Blue" => "Anomalous",
+        "Swamp" => "Tropical",
+        "Lava" => "Fire",
+        "Waterworld" => "Tropical",
+        "GasGiant" => "Anomalous",
+        _ => "",
+    }
+}
+
+priv fn mechanical_type(creature_type: str) -> bool {
+    creature_type == "MiniRobo" || creature_type == "MiniDrone" || creature_type == "Drone" || creature_type == "Quad" || creature_type == "SpiderQuad" || creature_type == "SpiderQuadMini" || creature_type == "Walker"
+}
+
+pub fn companion_element(biome: str, creature_type: str) -> str {
+    if mechanical_type(creature_type) { return "Mechanical" }
+    biome_element(biome)
+}
+
+pub fn companion_class_from_rank(rank: CompanionRank) -> str {
+    if rank.atk.is_empty() || rank.agi.is_empty() || rank.hp.is_empty() { return "" }
+    let s_count = 0u64
+    if rank.atk == "S" { s_count += 1u64 }
+    if rank.agi == "S" { s_count += 1u64 }
+    if rank.hp == "S" { s_count += 1u64 }
+    if s_count == 3u64 { return "SSS" }
+    if s_count == 2u64 { return "SS" }
+    if s_count == 1u64 { return "S" }
+    if rank.atk == "C" || rank.agi == "C" || rank.hp == "C" { return "C" }
+    if rank.atk == "B" || rank.agi == "B" || rank.hp == "B" { return "B" }
+    "A"
+}
+
+pub fn parse_companion_rank(raw: str) -> CompanionRank {
+    let empty = empty_companion_rank()
+    if raw.is_empty() { return empty }
+    let parts = raw.trim().split("/")
+    if parts.len() != 3u64 { return empty }
+    let atk = std.text.ascii_upper_str(parts[0].trim())
+    let agi = std.text.ascii_upper_str(parts[1].trim())
+    let hp = std.text.ascii_upper_str(parts[2].trim())
+    if !rank_letter(atk) || !rank_letter(agi) || !rank_letter(hp) { return empty }
+    CompanionRank { atk: atk, agi: agi, hp: hp }
+}
+
+priv fn rank_letter(v: str) -> bool {
+    v == "S" || v == "A" || v == "B" || v == "C"
+}
+
+pub fn normalize_item_class(class_name: str) -> str {
+    let upper = std.text.ascii_upper_str(class_name.trim()).replace(" ", "")
+    if upper.is_empty() { return "" }
+    if upper.contains("/") {
+        return companion_class_from_rank(parse_companion_rank(upper))
+    }
+    upper
+}
+
+pub fn companion_rank_from_metadata(class_name: str, extra: Map<str, str>) -> CompanionRank {
+    if extra.lookup("rank") is .Some(rank) {
+        return parse_companion_rank(rank)
+    }
+    let classes = (extra.lookup("classes") ?? "").replace(" ", "")
+    if !classes.is_empty() && classes != "C/C/C" {
+        return parse_companion_rank(classes)
+    }
+    if class_name.contains("/") {
+        return parse_companion_rank(class_name)
+    }
+    empty_companion_rank()
+}
+
+pub fn companion_level(treats_eaten: std.json.Value) -> str {
+    if !treats_eaten.is_array() || treats_eaten.len() == 0u64 { return "" }
+    let total = 0.0f64
+    let any = false
+    let i = 0u64
+    while i < treats_eaten.len() {
+        if json_at(treats_eaten, i) is .Some(v) {
+            if as_number(v) is .Some(n) {
+                any = true
+                total += n
+            }
+        }
+        i += 1u64
+    }
+    if !any { return "" }
+    let n = total.to_i64()
+    "$n"
+}
+
+pub fn companion_battle_stats(rec: std.json.Value) -> CompanionBattleStats {
+    let biome = biome_label(json_get(rec, "Biome") ?? json_null())
+    let creature_type = nested_enum(json_get(rec, "CreatureType") ?? json_null(), "CreatureType")
+    CompanionBattleStats {
+        biome: biome.clone(),
+        element: companion_element(biome, creature_type),
+        level: companion_level(json_get(rec, "PetBattlerTreatsEaten") ?? json_null()),
+    }
+}
+
+pub fn companion_battle_from_archived(extra: Map<str, str>, payload: std.json.Value) -> CompanionBattleStats {
+    let from_payload = if payload.is_object() { companion_battle_stats(payload) } else { CompanionBattleStats { biome: "", element: "", level: "" } }
+    CompanionBattleStats {
+        biome: if !from_payload.biome.is_empty() { from_payload.biome } else { extra.lookup("biome") ?? "" },
+        element: if !from_payload.element.is_empty() { from_payload.element } else { extra.lookup("element") ?? "" },
+        level: if !from_payload.level.is_empty() { from_payload.level } else { extra.lookup("level") ?? "" },
+    }
+}
+
+pub fn companion_species(rec: std.json.Value) -> str {
+    display_id(json_get(rec, "CreatureID") ?? json_null())
+}

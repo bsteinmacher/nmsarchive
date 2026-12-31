@@ -1,0 +1,136 @@
+namespace archive.core
+
+pub fn is_empty_multitool_slot(slot: std.json.Value) -> bool {
+    (as_string(json_get(json_get(slot, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? "").is_empty()
+}
+
+pub fn multitool_seed_from_payload(payload: std.json.Value) -> str {
+    let from_field = normalize_seed(json_get(payload, "Seed") ?? json_null())
+    if from_field != "0x0" { return from_field }
+    normalize_seed(json_get(json_get(payload, "Resource") ?? json_null(), "Seed") ?? json_null())
+}
+
+pub fn list_multitools(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(tools) = player_array(player, "Multitools") else { return out }
+    let i = 0u64
+    while i < tools.len() {
+        let slot = json_at(tools, i) ?? json_empty_object()
+        if is_empty_multitool_slot(slot) {
+            out.push(empty_slot(.Multitool, i, slot))
+        } else {
+            let resource = json_get(slot, "Resource") ?? json_empty_object()
+            let filename = as_string(json_get(resource, "Filename") ?? json_null()) ?? ""
+            let class_name = inventory_class(json_get(slot, "Store") ?? json_null())
+            let item_type = multitool_type_from_filename(filename)
+            let raw_name = as_string(json_get(slot, "Name") ?? json_null()) ?? ""
+            let name = if raw_name.is_empty() { name_from_filename(filename) } else { raw_name }
+            let extra = Map.new<str, str>()
+            extra.insert("class", class_name.clone())
+            extra.insert("filename", filename.clone())
+            extra.insert("itemType", item_type.clone())
+            out.push(ExtractedSlot {
+                category: .Multitool,
+                index: i,
+                name: name,
+                seed: multitool_seed_from_payload(slot),
+                extra: extra,
+                payload: slot,
+                empty: false,
+                readonly: false,
+                class_name: class_name,
+                item_type: item_type,
+                filename: filename,
+                warning: "",
+                slot_label: "",
+                group: "",
+                ship_type: "",
+            })
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn empty_weapon_seed() -> std.json.Value {
+    std.json.Value.parse("[false,\"0x0\"]") ?? json_empty_list()
+}
+
+priv fn sync_current_weapon(player: std.json.Value, index: u64) -> std.json.Value {
+    if as_number(json_get(player, "ActiveMultioolIndex") ?? json_null()) is .Some(active) {
+        if active.to_u64() != index { return player.clone() }
+    } else {
+        return player.clone()
+    }
+    let tools = json_get(player, "Multitools") ?? json_empty_list()
+    let tool = json_at(tools, index) ?? json_empty_object()
+    let filename = as_string(json_get(json_get(tool, "Resource") ?? json_null(), "Filename") ?? json_null()) ?? ""
+    let generation = if filename.is_empty() { empty_weapon_seed() } else { json_get(tool, "Seed") ?? empty_weapon_seed() }
+    let current = json_get(player, "CurrentWeapon") ?? json_empty_object()
+    object_set(player, "CurrentWeapon", object_set(object_set(current, "Filename", json_str(filename)), "GenerationSeed", generation))
+}
+
+pub fn apply_multitool(mapped_json: std.json.Value, index: u64, payload: std.json.Value, depth: ApplyDepth, context: SaveContext, parts: Option<ApplyParts>) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(tools) = player_array(player0, "Multitools") else { return insert_err("Nenhuma multi-ferramenta neste save.") }
+    if index >= tools.len() { return insert_err("Slot fora da lista.") }
+    if !payload.is_object() { return insert_err("Este item não pode ser aplicado.") }
+    let dest = json_at(tools, index) ?? json_empty_object()
+    let merged = dest.clone()
+    if is_empty_multitool_slot(dest) {
+        merged = strip_spec_grids(payload, multitool_merge())
+    } else if depth is .Model && parts is .Some(p) {
+        merged = merge_apply_parts(dest, payload, multitool_merge(), p, Vec.new<str>())
+    } else {
+        merged = merge_apply(dest, payload, depth, multitool_merge())
+    }
+    let player1 = sync_current_weapon(object_set(player0, "Multitools", list_set(tools, index, merged)), index)
+    insert_ok(put_player_state(json, context, player1), index)
+}
+
+priv fn sync_inserted(result: InsertResult, context: SaveContext) -> InsertResult {
+    if result is .Err { .. } { return result.clone() }
+    if result is .Ok { json, index } {
+        let .Some(player) = get_player_state(json, context) else { return result.clone() }
+        return insert_ok(put_player_state(json, context, sync_current_weapon(player, index)), index)
+    }
+    result.clone()
+}
+
+pub fn insert_multitool(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cleaned = if payload.is_object() { strip_spec_grids(payload, multitool_merge()) } else { payload.clone() }
+    sync_inserted(insert_at_first_empty(mapped_json, "Multitools", cleaned, { slot => is_empty_multitool_slot(slot) }, "Não há slot vazio de multi-tool.", context), context)
+}
+
+pub fn replace_multitool(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    sync_inserted(replace_at_index(mapped_json, "Multitools", index, payload, context), context)
+}
+
+pub fn clear_multitool(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let fallback = std.json.Value.parse("{\"Name\":\"\",\"Resource\":{\"Filename\":\"\",\"Seed\":[false,\"0x0\"]},\"Seed\":[false,\"0x0\"]}") ?? json_empty_object()
+    sync_inserted(empty_slot_at(mapped_json, "Multitools", index, { slot => is_empty_multitool_slot(slot) }, fallback, context), context)
+}
+
+pub fn reorder_multitools(mapped_json: std.json.Value, from: u64, to: u64, context: SaveContext) -> WriteResult {
+    let active_before = as_number(json_get(get_player_state(mapped_json, context) ?? json_null(), "ActiveMultioolIndex") ?? json_null())
+    let index_keys = Vec.new<str>()
+    index_keys.push("ActiveMultioolIndex")
+    let result = reorder_player_array(mapped_json, "Multitools", from, to, Vec.new<str>(), index_keys, context)
+    if result is .Err { .. } { return result }
+    if result is .Ok { json } {
+        if active_before is .Some(before) {
+            if before.to_u64() != from && before.to_u64() != to { return result }
+        } else {
+            return result
+        }
+        let .Some(player) = get_player_state(json, context) else { return result }
+        if as_number(json_get(player, "ActiveMultioolIndex") ?? json_null()) is .Some(active) {
+            return write_ok(put_player_state(json, context, sync_current_weapon(player, active.to_u64())))
+        }
+    }
+    result
+}

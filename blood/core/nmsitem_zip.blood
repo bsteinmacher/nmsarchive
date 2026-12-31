@@ -1,0 +1,35 @@
+namespace archive.core
+
+pub fn safe_filename(name: str) -> str {
+    let trimmed = name.trim()
+    let out = ""
+    for c in trimmed.chars() {
+        let u: u32 = c
+        let ok = (u >= 48u32 && u <= 57u32) || (u >= 65u32 && u <= 90u32) || (u >= 97u32 && u <= 122u32) || u == 95u32 || u == 46u32 || u == 45u32
+        if ok { out.push_char(c) } else if !out.ends_with("_") { out.push("_") }
+    }
+    if out.is_empty() { out = "item" }
+    if out.len() > 80u64 { return out[..80u64].clone() }
+    out
+}
+
+pub fn nmsitem_file_name(item: NmsItemFile) -> str {
+    "${safe_filename(item.name)}-${item.seed}.nmsitem"
+}
+
+pub fn pack_nmsitem_zip(items: Vec<NmsItemFile>) -> Vec<u8> fails { zip.Error } {
+    let archive = zip.Archive.new()
+    let used = Set.new<str>()
+    for item in items {
+        let base = nmsitem_file_name(item)
+        let name = base.clone()
+        let i = 2u64
+        while used.contains(name) {
+            name = "${safe_filename(item.name)}-${item.seed}-$i.nmsitem"
+            i += 1u64
+        }
+        used.insert(name.clone())
+        archive.put(name, std.bytes.of_str(serialize_nms_item(item)), .Deflated)?
+    }
+    archive.to_bytes()
+}

@@ -1,0 +1,31 @@
+namespace archive.core
+
+pub fn reorder_slots(arr: std.json.Value, from: u64, to: u64) -> std.json.Value fails { SaveError } {
+    if !arr.is_array() { fail .Json }
+    if from == to { return arr.clone() }
+    if from >= arr.len() || to >= arr.len() { fail .Json }
+    let items = std.buf.new<std.json.Value>()
+    if arr is .List { items: src } {
+        let i = 0u64
+        while i < std.buf.len(src) {
+            std.buf.push(mut items, std.buf.get(src, i).clone())
+            i += 1u64
+        }
+    }
+    let tmp = std.buf.get(items, from).clone()
+    std.buf.set(mut items, from, std.buf.get(items, to).clone())
+    std.buf.set(mut items, to, tmp)
+    std.json.Value.List { items: move items }
+}
+
+pub fn remap_slot_index(index: u64, from: u64, to: u64) -> u64 {
+    if index == from { return to }
+    if index == to { return from }
+    index
+}
+
+pub fn ship_customisation_index(ship_index: u64) -> Option<u64> {
+    if ship_index > 11u64 { return .None }
+    if ship_index < 6u64 { return .Some(3u64 + ship_index) }
+    .Some(17u64 + (ship_index - 6u64))
+}

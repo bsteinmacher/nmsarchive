@@ -1,0 +1,176 @@
+namespace archive.core
+
+pub const FLEET_FRIGATE_LIMIT: u64 = 30u64
+
+pub fn is_empty_frigate_slot(slot: std.json.Value) -> bool {
+    nested_enum(json_get(slot, "FrigateClass") ?? json_null(), "FrigateClass").is_empty() && normalize_seed(json_get(slot, "ResourceSeed") ?? json_null()) == "0x0"
+}
+
+pub fn frigate_seed_from_payload(payload: std.json.Value) -> str {
+    normalize_seed(json_get(payload, "ResourceSeed") ?? json_null())
+}
+
+pub fn list_frigates(json: std.json.Value, context: SaveContext) -> Vec<ExtractedSlot> {
+    let out = Vec.new<ExtractedSlot>()
+    let .Some(player) = get_player_state(json, context) else { return out }
+    let .Some(frigates) = player_array(player, "FleetFrigates") else { return out }
+    let i = 0u64
+    while i < frigates.len() {
+        let slot = json_at(frigates, i) ?? json_empty_object()
+        if is_empty_frigate_slot(slot) {
+            out.push(empty_slot(.Frigate, i, slot))
+        } else {
+            let role = nested_enum(json_get(slot, "FrigateClass") ?? json_null(), "FrigateClass")
+            let item_type = frigate_class_label(role)
+            let class_name = nested_enum(json_get(slot, "InventoryClass") ?? json_null(), "InventoryClass")
+            let traits = json_get(slot, "TraitIDs") ?? json_empty_list()
+            let custom = (as_string(json_get(slot, "CustomName") ?? json_null()) ?? "").trim()
+            let n = i + 1u64
+            let name = if !custom.is_empty() { custom } else if !item_type.is_empty() { item_type.clone() } else { "Frigate $n" }
+            let extra = Map.new<str, str>()
+            extra.insert("class", class_name.clone())
+            extra.insert("itemType", item_type.clone())
+            extra.insert("role", role)
+            extra.insert("traits", "${traits.len()}")
+            out.push(ExtractedSlot {
+                category: .Frigate,
+                index: i,
+                name: name,
+                seed: frigate_seed_from_payload(slot),
+                extra: extra,
+                payload: slot,
+                empty: false,
+                readonly: false,
+                class_name: class_name,
+                item_type: item_type,
+                filename: "",
+                warning: "",
+                slot_label: "",
+                group: "",
+                ship_type: "",
+            })
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn insert_frigate(mapped_json: std.json.Value, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let arr = player_array(player0, "FleetFrigates") ?? json_empty_list()
+    if !json_has(player0, "FleetFrigates") || !(json_get(player0, "FleetFrigates") ?? json_null()).is_array() {
+        player0 = object_set(player0, "FleetFrigates", arr)
+    }
+    let filled = 0u64
+    let i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if !is_empty_frigate_slot(slot) { filled += 1u64 }
+        }
+        i += 1u64
+    }
+    if filled >= FLEET_FRIGATE_LIMIT {
+        return insert_err("Este save já tem 30 fragatas. Exclua uma no save ou no jogo antes de aplicar outra.")
+    }
+    i = 0u64
+    while i < arr.len() {
+        if json_at(arr, i) is .Some(slot) {
+            if is_empty_frigate_slot(slot) {
+                return insert_ok(put_player_state(json, context, object_set(player0, "FleetFrigates", list_set(arr, i, payload))), i)
+            }
+        }
+        i += 1u64
+    }
+    let next = list_push(arr, payload)
+    insert_ok(put_player_state(json, context, object_set(player0, "FleetFrigates", next)), next.len() - 1u64)
+}
+
+pub fn clear_frigate(mapped_json: std.json.Value, index: u64, context: SaveContext) -> InsertResult {
+    let cloned = clone_player(mapped_json, context)
+    if cloned is .Err { error } { return insert_err(error) }
+    let json = if cloned is .Ok { json, .. } { json } else { mapped_json.clone() }
+    let .Some(player0) = get_player_state(json, context) else { return insert_err(missing_player_message(context)) }
+    let .Some(arr) = player_array(player0, "FleetFrigates") else { return insert_err("Nenhuma fragata neste save.") }
+    if index >= arr.len() { return insert_err("Slot fora da lista.") }
+    insert_ok(put_player_state(json, context, object_set(player0, "FleetFrigates", list_remove(arr, index))), index)
+}
+
+pub fn replace_frigate(mapped_json: std.json.Value, index: u64, payload: std.json.Value, context: SaveContext) -> InsertResult {
+    replace_at_index(mapped_json, "FleetFrigates", index, payload, context)
+}
+
+pub struct FrigateDisplayGroup {
+    pub role: str
+    pub title: str
+    pub items: Vec<ExtractedSlot>
+}
+
+priv fn rank_of(order: Vec<str>, value: str) -> u64 {
+    let i = 0u64
+    while i < order.len() {
+        if order[i] == value { return i }
+        i += 1u64
+    }
+    order.len()
+}
+
+pub fn compare_frigate_display(a: ExtractedSlot, b: ExtractedSlot) -> i64 {
+    if a.empty != b.empty { return if a.empty { 1i64 } else { -1i64 } }
+    let roles = Vec.new<str>()
+    roles.push("Combat")
+    roles.push("Exploration")
+    roles.push("Mining")
+    roles.push("Diplomacy")
+    roles.push("Support")
+    roles.push("Normandy")
+    roles.push("DeepSpace")
+    roles.push("DeepSpaceCommon")
+    roles.push("Pirate")
+    roles.push("GhostShip")
+    let role = rank_of(roles, a.extra.lookup("role") ?? "").to_i64() - rank_of(roles, b.extra.lookup("role") ?? "").to_i64()
+    if role != 0i64 { return role }
+    let classes = Vec.new<str>()
+    classes.push("S")
+    classes.push("A")
+    classes.push("B")
+    classes.push("C")
+    let inventory = rank_of(classes, a.class_name).to_i64() - rank_of(classes, b.class_name).to_i64()
+    if inventory != 0i64 { return inventory }
+    if a.name < b.name { return -1i64 }
+    if a.name > b.name { return 1i64 }
+    0i64
+}
+
+pub fn group_frigates_for_display(items: Vec<ExtractedSlot>) -> Vec<FrigateDisplayGroup> {
+    let sorted = items.clone()
+    let n = sorted.len()
+    let i = 0u64
+    while i < n {
+        let j = 0u64
+        while j + 1u64 < n - i {
+            if compare_frigate_display(sorted[j], sorted[j + 1u64]) > 0i64 {
+                let tmp = sorted[j].clone()
+                sorted[j] = sorted[j + 1u64].clone()
+                sorted[j + 1u64] = tmp
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    let groups = Vec.new<FrigateDisplayGroup>()
+    for item in sorted {
+        if item.empty { continue }
+        let role = item.extra.lookup("role") ?? "Unknown"
+        if groups.len() > 0u64 && groups[groups.len() - 1u64].role == role {
+            groups[groups.len() - 1u64].items.push(item.clone())
+            continue
+        }
+        let bucket = Vec.new<ExtractedSlot>()
+        bucket.push(item.clone())
+        groups.push(FrigateDisplayGroup { role: role.clone(), title: frigate_class_label(role), items: bucket })
+    }
+    groups
+}

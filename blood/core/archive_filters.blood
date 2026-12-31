@@ -1,0 +1,71 @@
+namespace archive.core
+
+pub struct ArchiveFilterInput {
+    pub class_name: Option<str>
+    pub item_type: Option<str>
+    pub tags: Vec<str>
+    pub galaxy: Option<i64>
+    pub q: Option<str>
+    pub seed: Option<str>
+}
+
+pub struct ArchiveFilterable {
+    pub name: str
+    pub description: str
+    pub notes: str
+    pub seed: str
+    pub class_name: str
+    pub ship_type: str
+    pub galaxy: Option<i64>
+    pub tags: Vec<ArchivedItemTag>
+    pub extra: Map<str, str>
+}
+
+priv fn includes_insensitive(haystack: str, needle: str) -> bool {
+    std.text.lower(haystack).contains(std.text.lower(needle))
+}
+
+pub fn filter_tag_slugs(tags: Vec<str>) -> Vec<str> {
+    let seen = Set.new<str>()
+    let slugs = Vec.new<str>()
+    for tag in tags {
+        let slug = slugify_tag(tag)
+        if slug.is_empty() || seen.contains(slug) { continue }
+        seen.insert(slug.clone())
+        slugs.push(slug)
+    }
+    slugs
+}
+
+pub fn matches_archive_filters(item: ArchiveFilterable, filters: ArchiveFilterInput) -> bool {
+    if filters.class_name is .Some(class_name) {
+        if normalize_item_class(item.class_name) != normalize_item_class(class_name) { return false }
+    }
+    if filters.item_type is .Some(item_type) {
+        if !includes_insensitive(item.ship_type, item_type) { return false }
+    }
+    if filters.galaxy is .Some(galaxy) {
+        if item.galaxy != .Some(galaxy) { return false }
+    }
+    if filters.seed is .Some(seed) {
+        if std.text.ascii_lower_str(item.seed) != std.text.ascii_lower_str(seed) { return false }
+    }
+    if filters.q is .Some(raw) {
+        let q = raw.trim()
+        if !includes_insensitive(item.name, q) && !includes_insensitive(item.description, q) && !includes_insensitive(item.notes, q) && !includes_insensitive(item.extra.lookup("element") ?? "", q) && !includes_insensitive(item.extra.lookup("biome") ?? "", q) {
+            return false
+        }
+    }
+    if filters.tags.len() > 0u64 {
+        let have = Set.new<str>()
+        for tag in item.tags { have.insert(tag.slug.clone()) }
+        for slug in filter_tag_slugs(filters.tags) {
+            if !have.contains(slug) { return false }
+        }
+    }
+    true
+}
+
+pub fn has_active_archive_filters(filters: ArchiveFilterInput) -> bool {
+    filters.class_name.is_some() || filters.item_type.is_some() || filters.tags.len() > 0u64 || filters.galaxy.is_some() || filters.q.is_some() || filters.seed.is_some()
+}

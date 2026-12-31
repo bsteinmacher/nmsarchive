@@ -1,0 +1,151 @@
+namespace archive.core
+
+pub const MAPPING_URL: str = "https://github.com/monkeyman192/MBINCompiler/releases/latest/download/mapping.json"
+
+@derive(Eq, Show)
+pub struct MappingEntry {
+    pub key: str
+    pub value: str
+}
+
+@derive(Eq, Show)
+pub struct MappingFile {
+    pub lib_mbin_version: str
+    pub mapping: Vec<MappingEntry>
+}
+
+pub struct MappingIndex {
+    pub version: str
+    pub forward: Map<str, str>
+    pub reverse: Map<str, str>
+}
+
+@derive(Copy, Eq, Show)
+pub enum MappingError {
+    Invalid
+    NoArray
+    Entry
+    EntryKeys
+}
+
+pub fn parse_mapping_file(data: std.json.Value) -> MappingFile fails { MappingError } {
+    if !data.is_object() { fail .Invalid }
+    let mapping_val = json_get(data, "Mapping") ?? fail .NoArray
+    if !mapping_val.is_array() { fail .NoArray }
+    let mapping = Vec.new<MappingEntry>()
+    let i = 0u64
+    while i < mapping_val.len() {
+        let entry = json_at(mapping_val, i) ?? fail .Entry
+        if !entry.is_object() { fail .Entry }
+        let key = as_string(json_get(entry, "Key") ?? json_null()) ?? fail .EntryKeys
+        let value = as_string(json_get(entry, "Value") ?? json_null()) ?? fail .EntryKeys
+        mapping.push(MappingEntry { key: key, value: value })
+        i += 1u64
+    }
+    let version = as_string(json_get(data, "libMBIN_version") ?? json_null()) ?? "unknown"
+    MappingFile { lib_mbin_version: version, mapping: mapping }
+}
+
+priv fn is_numeric_segment(part: str) -> bool {
+    if part.is_empty() { return false }
+    for c in part.chars() {
+        let u: u32 = c
+        if u < 48u32 || u > 57u32 { return false }
+    }
+    true
+}
+
+pub fn compare_lib_mbin_version(a: str, b: str) -> i64 {
+    let left = a.split(".")
+    let right = b.split(".")
+    let length = if left.len() > right.len() { left.len() } else { right.len() }
+    let i = 0u64
+    while i < length {
+        let av = if i < left.len() { left[i].clone() } else { "0" }
+        let bv = if i < right.len() { right[i].clone() } else { "0" }
+        if is_numeric_segment(av) && is_numeric_segment(bv) {
+            let an = std.num.parse_u64(av) ?? 0u64
+            let bn = std.num.parse_u64(bv) ?? 0u64
+            if an != bn { return if an > bn { 1i64 } else { -1i64 } }
+        } else {
+            if av < bv { return -1i64 }
+            if av > bv { return 1i64 }
+        }
+        i += 1u64
+    }
+    0i64
+}
+
+priv fn is_dotted_numeric_version(value: str) -> bool {
+    if value.is_empty() { return false }
+    let parts = value.split(".")
+    for part in parts {
+        if !is_numeric_segment(part) { return false }
+    }
+    true
+}
+
+pub fn mapping_update_available(remote: Option<str>, local: Option<str>) -> bool {
+    let .Some(r) = remote else { return false }
+    let .Some(l) = local else { return false }
+    if r.is_empty() || l.is_empty() { return false }
+    if !is_dotted_numeric_version(r) || !is_dotted_numeric_version(l) { return false }
+    compare_lib_mbin_version(r, l) > 0i64
+}
+
+pub fn build_mapping_index(file: MappingFile) -> MappingIndex {
+    let forward = Map.new<str, str>()
+    let reverse = Map.new<str, str>()
+    for entry in file.mapping {
+        forward.insert(entry.key.clone(), entry.value.clone())
+        reverse.insert(entry.value.clone(), entry.key.clone())
+    }
+    MappingIndex { version: file.lib_mbin_version.clone(), forward: forward, reverse: reverse }
+}
+
+priv fn walk(node: std.json.Value, lookup: Map<str, str>, known_other: Map<str, str>, collect: bool, mut unknown: Set<str>) -> std.json.Value {
+    if node is .List { items } {
+        let out = std.buf.new<std.json.Value>()
+        let i = 0u64
+        while i < std.buf.len(items) {
+            std.buf.push(mut out, walk(std.buf.get(items, i).clone(), lookup, known_other, collect, mut unknown))
+            i += 1u64
+        }
+        return std.json.Value.List { items: move out }
+    }
+    if node is .Object { keys, values } {
+        let out_keys = std.buf.new<str>()
+        let out_vals = std.buf.new<std.json.Value>()
+        let i = 0u64
+        while i < std.buf.len(keys) {
+            let key = std.buf.get(keys, i).clone()
+            let mapped = lookup.lookup(key)
+            let next_key = if mapped is .Some(m) { m.clone() } else { key.clone() }
+            if mapped.is_none() && collect && !known_other.contains(key) {
+                unknown.insert(key.clone())
+            }
+            std.buf.push(mut out_keys, next_key)
+            std.buf.push(mut out_vals, walk(std.buf.get(values, i).clone(), lookup, known_other, collect, mut unknown))
+            i += 1u64
+        }
+        return std.json.Value.Object { keys: move out_keys, values: move out_vals }
+    }
+    node.clone()
+}
+
+pub fn deobfuscate(node: std.json.Value, index: MappingIndex, mut unknown_keys: Set<str>) -> std.json.Value {
+    walk(node, index.forward, index.reverse, true, mut unknown_keys)
+}
+
+pub fn obfuscate(node: std.json.Value, index: MappingIndex) -> std.json.Value {
+    let unused = Set.new<str>()
+    walk(node, index.reverse, index.forward, false, mut unused)
+}
+
+pub fn is_readable_save(json: std.json.Value) -> bool {
+    if !json.is_object() { return false }
+    if json_get(json, "Version") is .Some(v) {
+        return v.is_number()
+    }
+    false
+}

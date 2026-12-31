@@ -1,0 +1,15 @@
+namespace archive.core
+
+pub fn format_operation_label(action: str, lookup: str -> Option<str>) -> str {
+    lookup(action) ?? action.clone()
+}
+
+pub fn log_subject(item_name: Option<str>, detail: std.json.Value) -> Option<str> {
+    if item_name is .Some(name) {
+        if !name.is_empty() { return .Some(name.clone()) }
+    }
+    if !detail.is_object() { return .None }
+    if as_string(json_get(detail, "fileName") ?? json_null()) is .Some(file_name) { return .Some(file_name) }
+    if as_string(json_get(detail, "label") ?? json_null()) is .Some(label) { return .Some(label) }
+    .None
+}

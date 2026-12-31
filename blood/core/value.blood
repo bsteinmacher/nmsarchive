@@ -1,0 +1,272 @@
+namespace archive.core
+
+pub fn json_null() -> std.json.Value {
+    std.json.Value.Null
+}
+
+pub fn json_bool(v: bool) -> std.json.Value {
+    std.json.Value.Bool { value: v }
+}
+
+pub fn json_str(v: str) -> std.json.Value {
+    std.json.Value.Str { value: v.clone() }
+}
+
+pub fn json_i64(n: i64) -> std.json.Value {
+    std.json.Value.from_i64(n)
+}
+
+pub fn json_u64(n: u64) -> std.json.Value {
+    std.json.Value.from_u64(n)
+}
+
+pub fn json_f64(n: f64) -> std.json.Value {
+    std.json.Value.from_f64(n)
+}
+
+pub fn json_empty_object() -> std.json.Value {
+    std.json.Value.Object {
+        keys: std.buf.new<str>(),
+        values: std.buf.new<std.json.Value>(),
+    }
+}
+
+pub fn json_empty_list() -> std.json.Value {
+    std.json.Value.List { items: std.buf.new<std.json.Value>() }
+}
+
+pub fn as_record(value: std.json.Value) -> Option<std.json.Value> {
+    if value.is_object() { return .Some(value.clone()) }
+    .None
+}
+
+pub fn as_array(value: std.json.Value) -> Option<std.json.Value> {
+    if value.is_array() { return .Some(value.clone()) }
+    .None
+}
+
+pub fn as_string(value: std.json.Value) -> Option<str> {
+    value.as_str()
+}
+
+pub fn as_number(value: std.json.Value) -> Option<f64> {
+    if !value.is_number() { return .None }
+    value.as_f64()
+}
+
+pub fn json_get(value: std.json.Value, key: str) -> Option<std.json.Value> {
+    if !value.is_object() { return .None }
+    if value.get_view(key) is .Some(found) {
+        return .Some(found.to_owned())
+    }
+    .None
+}
+
+pub fn json_has(value: std.json.Value, key: str) -> bool {
+    value.is_object() && value.get_view(key).is_some()
+}
+
+pub fn json_at(value: std.json.Value, i: u64) -> Option<std.json.Value> {
+    if !value.is_array() { return .None }
+    if value.at_view(i) is .Some(found) {
+        return .Some(found.to_owned())
+    }
+    .None
+}
+
+pub fn json_len(value: std.json.Value) -> u64 {
+    if value.is_array() || value.is_object() { return value.len() }
+    0u64
+}
+
+pub fn json_keys(value: std.json.Value) -> Vec<str> {
+    let out = Vec.new<str>()
+    if value is .Object { keys, .. } {
+        let i = 0u64
+        while i < std.buf.len(keys) {
+            out.push(std.buf.get(keys, i).clone())
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn object_set(obj: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    let replaced = false
+    if obj is .Object { keys: src_keys, values: src_values } {
+        let i = 0u64
+        while i < std.buf.len(src_keys) {
+            let k = std.buf.get(src_keys, i).clone()
+            if k == key {
+                std.buf.push(mut keys, k)
+                std.buf.push(mut values, value.clone())
+                replaced = true
+            } else {
+                std.buf.push(mut keys, k)
+                std.buf.push(mut values, std.buf.get(src_values, i).clone())
+            }
+            i += 1u64
+        }
+    }
+    if !replaced {
+        std.buf.push(mut keys, key.clone())
+        std.buf.push(mut values, value.clone())
+    }
+    std.json.Value.Object { keys: move keys, values: move values }
+}
+
+pub fn object_remove(obj: std.json.Value, key: str) -> std.json.Value {
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    if obj is .Object { keys: src_keys, values: src_values } {
+        let i = 0u64
+        while i < std.buf.len(src_keys) {
+            let k = std.buf.get(src_keys, i).clone()
+            if k != key {
+                std.buf.push(mut keys, k)
+                std.buf.push(mut values, std.buf.get(src_values, i).clone())
+            }
+            i += 1u64
+        }
+    }
+    std.json.Value.Object { keys: move keys, values: move values }
+}
+
+pub fn list_set(list: std.json.Value, i: u64, value: std.json.Value) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    if list is .List { items: src } {
+        let n = 0u64
+        while n < std.buf.len(src) {
+            if n == i {
+                std.buf.push(mut items, value.clone())
+            } else {
+                std.buf.push(mut items, std.buf.get(src, n).clone())
+            }
+            n += 1u64
+        }
+    }
+    std.json.Value.List { items: move items }
+}
+
+pub fn list_push(list: std.json.Value, value: std.json.Value) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    if list is .List { items: src } {
+        let n = 0u64
+        while n < std.buf.len(src) {
+            std.buf.push(mut items, std.buf.get(src, n).clone())
+            n += 1u64
+        }
+    }
+    std.buf.push(mut items, value.clone())
+    std.json.Value.List { items: move items }
+}
+
+pub fn list_remove(list: std.json.Value, i: u64) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    if list is .List { items: src } {
+        let n = 0u64
+        while n < std.buf.len(src) {
+            if n != i {
+                std.buf.push(mut items, std.buf.get(src, n).clone())
+            }
+            n += 1u64
+        }
+    }
+    std.json.Value.List { items: move items }
+}
+
+pub fn list_from_vec(items_in: Vec<std.json.Value>) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    for item in items_in {
+        std.buf.push(mut items, item.clone())
+    }
+    std.json.Value.List { items: move items }
+}
+
+pub fn json_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    a.encode() == b.encode()
+}
+
+priv fn is_hex_char(c: u32) -> bool {
+    (c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 70u32) || (c >= 97u32 && c <= 102u32)
+}
+
+priv fn is_hex_body(s: str) -> bool {
+    if s.is_empty() { return false }
+    for c in s.chars() {
+        let u: u32 = c
+        if !is_hex_char(u) { return false }
+    }
+    true
+}
+
+priv fn hex_lower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+priv fn trunc_to_hex(n: f64) -> str {
+    let t = n.to_i64()
+    if t < 0i64 {
+        return "0"
+    }
+    let u = t.to_u64()
+    if u == 0u64 { return "0" }
+    let digits = "0123456789abcdef"
+    let out = ""
+    let x = u
+    while x > 0u64 {
+        let d = x % 16u64
+        let ch = digits[d..d + 1u64].clone()
+        out = "$ch$out"
+        x = x / 16u64
+    }
+    out
+}
+
+pub fn normalize_seed(value: std.json.Value) -> str {
+    if value.is_array() && value.len() >= 2u64 {
+        if json_at(value, 1u64) is .Some(inner) {
+            return normalize_seed(inner)
+        }
+    }
+    if as_string(value) is .Some(text) {
+        if text.starts_with("0x") || text.starts_with("0X") {
+            let body = text[2u64..].clone()
+            if is_hex_body(body) {
+                return "0x${hex_lower(body)}"
+            }
+        } else if is_hex_body(text) {
+            return "0x${hex_lower(text)}"
+        }
+    }
+    if as_number(value) is .Some(n) {
+        return "0x${trunc_to_hex(n)}"
+    }
+    "0x0"
+}
+
+pub fn name_from_filename(filename: str) -> str {
+    let parts = filename.split("/")
+    let base = if parts.len() == 0u64 { filename.clone() } else { parts[parts.len() - 1u64].clone() }
+    let upper = std.text.ascii_upper_str(base)
+    if upper.ends_with(".SCENE.MBIN") {
+        return base[..base.len() - 11u64].clone()
+    }
+    if upper.ends_with(".MBIN") {
+        return base[..base.len() - 5u64].clone()
+    }
+    base
+}
+
+pub fn json_string_or(value: Option<std.json.Value>, fallback: str) -> str {
+    if value is .Some(v) {
+        if as_string(v) is .Some(s) { return s }
+    }
+    fallback.clone()
+}
+
+pub fn extra_map() -> Map<str, str> {
+    Map.new<str, str>()
+}

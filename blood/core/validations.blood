@@ -1,0 +1,182 @@
+namespace archive.core
+
+pub const TAG_LABEL_MAX: u64 = 40u64
+pub const TAGS_MAX: u64 = 20u64
+pub const DESCRIPTION_MAX: u64 = 2000u64
+pub const BACKUP_KEEP_DEFAULT: u64 = 20u64
+
+pub fn item_classes() -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push("S")
+    out.push("A")
+    out.push("B")
+    out.push("C")
+    out
+}
+
+priv fn fold_latin(c: u32) -> str {
+    match c {
+        192u32 => "A", 193u32 => "A", 194u32 => "A", 195u32 => "A", 196u32 => "A", 197u32 => "A",
+        199u32 => "C",
+        200u32 => "E", 201u32 => "E", 202u32 => "E", 203u32 => "E",
+        204u32 => "I", 205u32 => "I", 206u32 => "I", 207u32 => "I",
+        209u32 => "N",
+        210u32 => "O", 211u32 => "O", 212u32 => "O", 213u32 => "O", 214u32 => "O",
+        217u32 => "U", 218u32 => "U", 219u32 => "U", 220u32 => "U",
+        221u32 => "Y",
+        224u32 => "a", 225u32 => "a", 226u32 => "a", 227u32 => "a", 228u32 => "a", 229u32 => "a",
+        231u32 => "c",
+        232u32 => "e", 233u32 => "e", 234u32 => "e", 235u32 => "e",
+        236u32 => "i", 237u32 => "i", 238u32 => "i", 239u32 => "i",
+        241u32 => "n",
+        242u32 => "o", 243u32 => "o", 244u32 => "o", 245u32 => "o", 246u32 => "o",
+        249u32 => "u", 250u32 => "u", 251u32 => "u", 252u32 => "u",
+        253u32 => "y", 255u32 => "y",
+        _ => "",
+    }
+}
+
+priv fn is_combining(c: u32) -> bool {
+    c >= 768u32 && c <= 879u32
+}
+
+priv fn is_slug_char(c: u32) -> bool {
+    (c >= 48u32 && c <= 57u32) || (c >= 97u32 && c <= 122u32)
+}
+
+pub fn slugify_tag(label: str) -> str {
+    let lower = std.text.lower(label.trim())
+    let folded = ""
+    for c in lower.chars() {
+        let u: u32 = c
+        if is_combining(u) { continue }
+        let mapped = fold_latin(u)
+        if !mapped.is_empty() {
+            folded.push(mapped)
+        } else {
+            folded.push_char(c)
+        }
+    }
+    let slug = ""
+    let dash = false
+    for c in folded.chars() {
+        let u: u32 = c
+        if is_slug_char(u) {
+            slug.push_char(c)
+            dash = false
+        } else if !slug.is_empty() && !dash {
+            slug.push("-")
+            dash = true
+        }
+    }
+    if slug.ends_with("-") {
+        slug = slug[..slug.len() - 1u64].clone()
+    }
+    if slug.is_empty() { "tag" } else { slug }
+}
+
+pub fn is_seed(value: str) -> bool {
+    if !value.starts_with("0x") && !value.starts_with("0X") { return false }
+    let body = value[2u64..].clone()
+    if body.is_empty() { return false }
+    for c in body.chars() {
+        let u: u32 = c
+        let hex = (u >= 48u32 && u <= 57u32) || (u >= 65u32 && u <= 70u32) || (u >= 97u32 && u <= 102u32)
+        if !hex { return false }
+    }
+    true
+}
+
+pub fn is_sha256(value: str) -> bool {
+    if value.len() != 64u64 { return false }
+    for c in value.chars() {
+        let u: u32 = c
+        let hex = (u >= 48u32 && u <= 57u32) || (u >= 97u32 && u <= 102u32)
+        if !hex { return false }
+    }
+    true
+}
+
+pub fn is_screenshot_path(value: str) -> bool {
+    let lower = std.text.ascii_lower_str(value)
+    if !lower.ends_with(".webp") { return false }
+    let stem = lower[..lower.len() - 5u64].clone()
+    let parts = stem.split("-")
+    if parts.len() != 5u64 { return false }
+    let lens = Vec.new<u64>()
+    lens.push(8u64)
+    lens.push(4u64)
+    lens.push(4u64)
+    lens.push(4u64)
+    lens.push(12u64)
+    let i = 0u64
+    while i < 5u64 {
+        if parts[i].len() != lens[i] { return false }
+        for c in parts[i].chars() {
+            let u: u32 = c
+            let hex = (u >= 48u32 && u <= 57u32) || (u >= 97u32 && u <= 102u32)
+            if !hex { return false }
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn is_uuid(value: str) -> bool {
+    let parts = value.split("-")
+    if parts.len() != 5u64 { return false }
+    let lens = Vec.new<u64>()
+    lens.push(8u64)
+    lens.push(4u64)
+    lens.push(4u64)
+    lens.push(4u64)
+    lens.push(12u64)
+    let i = 0u64
+    while i < 5u64 {
+        if parts[i].len() != lens[i] { return false }
+        for c in parts[i].chars() {
+            let u: u32 = c
+            let hex = (u >= 48u32 && u <= 57u32) || (u >= 65u32 && u <= 70u32) || (u >= 97u32 && u <= 102u32)
+            if !hex { return false }
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn parse_tag_input(raw: str) -> Vec<str> {
+    let seen = Set.new<str>()
+    let labels = Vec.new<str>()
+    let normalized = raw.replace(";", ",").replace("\n", ",")
+    for part in normalized.split(",") {
+        let label = part.trim()
+        if label.is_empty() { continue }
+        if label.len() > TAG_LABEL_MAX { continue }
+        let key = slugify_tag(label)
+        if seen.contains(key) { continue }
+        seen.insert(key)
+        labels.push(label)
+        if labels.len() >= TAGS_MAX { break }
+    }
+    labels
+}
+
+pub fn validate_archive_item(category: str, name: str, seed: str, description: str, screenshot: Option<str>) -> Option<str> {
+    if !is_category(category) { return .Some("Categoria inválida.") }
+    if name.trim().is_empty() || name.trim().len() > 200u64 { return .Some("Nome inválido.") }
+    if !is_seed(seed) { return .Some("Seed deve ser hex com prefixo 0x.") }
+    let title = description.trim()
+    if title.is_empty() { return .Some("Título é obrigatório.") }
+    if title.len() > DESCRIPTION_MAX { return .Some("Título longo demais.") }
+    if screenshot is .Some(path) {
+        if !is_screenshot_path(path) { return .Some("Screenshot inválido.") }
+    }
+    .None
+}
+
+pub fn validate_save_metadata(file_name: str, platform: str, sha256: str) -> Option<str> {
+    if file_name.trim().is_empty() || file_name.trim().len() > 260u64 { return .Some("Nome de arquivo inválido.") }
+    if platform.trim().is_empty() || platform.trim().len() > 64u64 { return .Some("Plataforma inválida.") }
+    if !is_sha256(sha256) { return .Some("SHA-256 deve ser 64 hex minúsculos.") }
+    .None
+}
