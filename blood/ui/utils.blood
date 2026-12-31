@@ -1,0 +1,18 @@
+namespace archive.ui
+
+/// Junta classes não vazias. Equivale ao `cn` atual, sem o merge do Tailwind.
+pub fn cn(parts: [str]) -> str {
+    let out = ""
+    for part in parts {
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(part)
+    }
+    out
+}
+
+test "cn skips empty parts" {
+    assert cn(["h-8", "", "px-2"]) == "h-8 px-2"
+    assert cn(["", ""]) == ""
+    assert cn(["solo"]) == "solo"
+}

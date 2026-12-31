@@ -1,0 +1,29 @@
+namespace archive.ui
+
+@derive(Copy, Eq, Show)
+pub enum SeparatorOrientation {
+    Horizontal
+    Vertical
+}
+
+pub fn draw_separator<M: std.Storable>(mut v: web.View<M>, orientation: SeparatorOrientation, extra: str) {
+    let class = cn(["shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "separator")
+        if orientation is .Vertical {
+            v.attr("data-orientation", "vertical")
+            v.attr("aria-orientation", "vertical")
+        } else {
+            v.attr("data-orientation", "horizontal")
+        }
+        v.attr("role", "separator")
+    }
+}
+
+test "separator marks orientation" {
+    let html = web.render_html { v =>
+        draw_separator(mut v, .Vertical, "h-4")
+    }
+    assert html.contains("data-slot=\"separator\"")
+    assert html.contains("data-orientation=\"vertical\"")
+}

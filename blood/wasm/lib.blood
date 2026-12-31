@@ -1,10 +1,6 @@
 namespace archive.wasm
 
-/// Marca que o pacote vazio ainda compila. Sai quando a ilha exportar `bw_call`.
-pub fn ready() -> bool {
-    true
-}
-
-test "empty wasm compiles" {
-    assert ready()
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch(archive.ui.app(), op, h, arg, input, mut out)
 }

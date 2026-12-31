@@ -1,0 +1,113 @@
+namespace archive.ui
+
+@derive(Copy, Eq, Show)
+pub enum SheetSide {
+    Top
+    Right
+    Bottom
+    Left
+}
+
+pub fn sheet_side_attr(side: SheetSide) -> str {
+    match side {
+        .Top => "top",
+        .Right => "right",
+        .Bottom => "bottom",
+        .Left => "left",
+    }
+}
+
+pub fn sheet_side_class(side: SheetSide) -> str {
+    match side {
+        .Top => "inset-x-0 top-0 h-auto border-b",
+        .Right => "inset-y-0 right-0 left-auto h-full w-3/4 border-l sm:max-w-sm",
+        .Bottom => "inset-x-0 bottom-0 h-auto border-t",
+        .Left => "inset-y-0 left-0 right-auto h-full w-3/4 border-r sm:max-w-sm",
+    }
+}
+
+priv const SHEET_CLASS: str = "nms-sheet fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm"
+
+pub fn draw_sheet<M: std.Storable + std.Clone>(
+    d: web.ui.Dialog,
+    mut v: web.View<M>,
+    key: str,
+    send: (move web.ui.Dialog.Event) -> M,
+    side: SheetSide,
+    title: str,
+    extra: str,
+    show_close: bool,
+    close_label: str,
+    close_msg: M,
+    body: (mut web.View<M>) -> (),
+) -> web.Id {
+    let class = cn([SHEET_CLASS, sheet_side_class(side), extra.clone()])
+    let id = d.draw(
+        mut v,
+        key,
+        send,
+        web.ui.Dialog.Options {
+            title: "",
+            label: title,
+            class: class,
+            show_close: false,
+        },
+        { v =>
+            v.attr("data-slot", "sheet-content")
+            v.attr("data-side", sheet_side_attr(side))
+            body(mut v)
+            if show_close {
+                draw_button(mut v, "close", .Ghost, .IconSm, "absolute top-3 right-3", false, close_msg) { v =>
+                    icon_x(mut v)
+                    v.span(class: "sr-only") { v => v.text(close_label) }
+                }
+            }
+        },
+    )
+    id
+}
+
+pub fn draw_sheet_header<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["flex flex-col gap-0.5 p-4", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "sheet-header")
+        body(mut v)
+    }
+}
+
+pub fn draw_sheet_footer<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["mt-auto flex flex-col gap-2 p-4", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "sheet-footer")
+        body(mut v)
+    }
+}
+
+pub fn draw_sheet_title<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["font-heading text-base font-medium text-foreground", extra.clone()])
+    v.h2(class: class) { v =>
+        v.attr("data-slot", "sheet-title")
+        body(mut v)
+    }
+}
+
+pub fn draw_sheet_description<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
+    let class = cn(["text-sm text-muted-foreground", extra.clone()])
+    v.p(class: class) { v =>
+        v.attr("data-slot", "sheet-description")
+        body(mut v)
+    }
+}
+
+test "sheet is a side dialog" {
+    let html = web.render_html { v =>
+        let d = web.ui.Dialog.new()
+        let _ = draw_sheet(d, mut v, "rail", { move _ev => () }, .Right, "Atividade", "", false, "Close", (), { v =>
+            v.text("sessão")
+        })
+        ()
+    }
+    assert html.contains("<dialog")
+    assert html.contains("data-side=\"right\"")
+    assert html.contains("sessão")
+}

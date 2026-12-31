@@ -1,0 +1,56 @@
+namespace archive.ui
+
+@derive(Copy, Eq, Show)
+pub enum ToastKind {
+    Neutral
+    Success
+    Info
+    Warning
+    Error
+    Loading
+}
+
+pub fn toast_tone(kind: ToastKind) -> web.ui.Tone {
+    match kind {
+        .Neutral => .Neutral,
+        .Success => .Success,
+        .Info => .Accent,
+        .Warning => .Warning,
+        .Error => .Danger,
+        .Loading => .Neutral,
+    }
+}
+
+pub fn draw_toaster<M: std.Storable>(
+    q: web.ui.ToastQueue,
+    mut v: web.View<M>,
+    on_dismiss: (u64) -> M,
+) {
+    q.draw(
+        mut v,
+        "toaster",
+        web.ui.ToastQueue.Options {
+            label: "Notifications",
+            dismiss_label: "Dismiss notification",
+            class: "toaster group",
+        },
+        on_dismiss,
+    )
+}
+
+pub fn push_toast(mut q: web.ui.ToastQueue, title: str, kind: ToastKind, now_ms: i64) -> u64 {
+    let ttl: Option<std.time.Duration> = if kind is .Loading { .None } else { .Some(std.time.seconds(4)) }
+    q.push(title, now_ms, web.ui.Toast.Options { tone: toast_tone(kind), ttl: ttl })
+}
+
+test "toast queue keeps a success title" {
+    let q = web.ui.ToastQueue.new()
+    let id = push_toast(mut q, "Exportado .nmsitem", .Success, 0i64)
+    assert id == 1u64
+    assert q.len() == 1u64
+    let html = web.render_html { v =>
+        draw_toaster(q, mut v, { _id => () })
+    }
+    assert html.contains("Exportado .nmsitem")
+    assert html.contains("bw-toast")
+}

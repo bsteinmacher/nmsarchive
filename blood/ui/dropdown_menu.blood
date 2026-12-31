@@ -1,0 +1,154 @@
+namespace archive.ui
+
+@derive(Copy, Eq, Show, web.Wire)
+pub struct DropdownMenu {
+    pub popover: web.ui.Popover
+    pub active: u64
+    pub count: u64
+}
+
+@derive(Eq, Show)
+pub enum DropdownMenu.Event {
+    Pop(web.ui.Popover.Event)
+    Key(str)
+    Hover(u64)
+    Choose(u64)
+}
+
+pub fn DropdownMenu.step<M>(mut d: DropdownMenu, move event: DropdownMenu.Event, mut c: web.Cmds<M>) -> Option<u64> {
+    match move event {
+        .Pop(ev) => {
+            d.popover.step(ev, mut c)
+            if !d.popover.open { d.active = 0u64 }
+            .None
+        },
+        .Hover(i) => {
+            d.active = i
+            .None
+        },
+        .Choose(i) => {
+            d.popover.hide(mut c)
+            d.active = 0u64
+            .Some(i)
+        },
+        .Key(key) => {
+            if !d.popover.open { return .None }
+            if key == "Escape" {
+                d.popover.hide(mut c)
+                return .None
+            }
+            if d.count == 0u64 { return .None }
+            if key == "ArrowDown" {
+                d.active = if d.active + 1u64 >= d.count { 0u64 } else { d.active + 1u64 }
+                return .None
+            }
+            if key == "ArrowUp" {
+                d.active = if d.active == 0u64 { d.count - 1u64 } else { d.active - 1u64 }
+                return .None
+            }
+            if key == "Home" {
+                d.active = 0u64
+                return .None
+            }
+            if key == "End" {
+                d.active = d.count - 1u64
+                return .None
+            }
+            if key == "Enter" || key == " " {
+                let chosen = d.active
+                d.popover.hide(mut c)
+                return .Some(chosen)
+            }
+            .None
+        },
+    }
+}
+
+priv const MENU_CLASS: str = "nms-menu z-50 max-h-(--available-height) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none"
+
+priv const ITEM_CLASS: str = "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+
+pub fn draw_dropdown_menu<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    trigger: (mut web.View<M>) -> (),
+    items: [str],
+    extra: str,
+) -> web.Id {
+    let options = web.ui.Popover.Options {
+        mode: .Auto,
+        side: .Bottom,
+        align: .Start,
+        haspopup: .Some(.Menu),
+        trigger: .Native,
+        class: cn([MENU_CLASS, extra.clone()]),
+    }
+    let pop = d.popover
+    let active_idx = d.active
+    let root_id = v.child_id(key)
+    let panel_id = root_id.child("panel")
+    let panel_dom = web.ui.dom_id(panel_id)
+    let panel_class = options.class
+    v.span(key: key, class: "bw-popover-root") { v =>
+        pop.draw_trigger(mut v, "trigger", panel_id, { ev => send(.Pop(ev)) }, options, trigger)
+        v.div(key: "panel", id: panel_dom, class: "bw-popover", role: "menu") { v =>
+            if !panel_class.is_empty() { v.class(panel_class) }
+            v.attr("popover", "auto")
+            if pop.open { v.attr("data-state", "open") } else { v.attr("data-state", "closed") }
+            v.attr("data-side", "bottom")
+            v.attr("data-align", "start")
+            v.on(web.TOGGLE) { ev =>
+                .Some(send(.Pop(.Toggle { open: ev.open, id: panel_id })))
+            }
+            v.on(web.KEY_DOWN, web.Listen { prevent: true }) { ev =>
+                .Some(send(.Key(ev.key.clone())))
+            }
+            for i in 0..items.len() {
+                let label = items[i].clone()
+                let active = i == active_idx
+                let item_key = "item-$i"
+                v.el("div", key: item_key, class: ITEM_CLASS) { v =>
+                    v.attr("data-slot", "dropdown-menu-item")
+                    v.attr("role", "menuitem")
+                    if active {
+                        v.attr("tabindex", "0")
+                        v.attr("data-highlighted", "true")
+                    } else {
+                        v.attr("tabindex", "-1")
+                    }
+                    v.on_click(send(.Choose(i)))
+                    v.on_hover(send(.Hover(i)), send(.Hover(i)))
+                    v.text(label)
+                }
+            }
+        }
+    }
+    panel_id
+}
+
+test "dropdown menu uses role menu and items" {
+    let html = web.render_html { v =>
+        let d = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+        let _ = draw_dropdown_menu(d, mut v, "export", { move _ev => () }, { v => v.text("Ações") }, ["Arquivar", "Baixar .nmsitem"], "")
+    }
+    assert html.contains("role=\"menu\"")
+    assert html.contains("role=\"menuitem\"")
+    assert html.contains("Arquivar")
+}
+
+test "dropdown keys wrap and choose" {
+    let pop = web.ui.Popover.new()
+    pop.set_open(true)
+    let d = DropdownMenu { popover: pop, active: 0u64, count: 3u64 }
+    let cmds = web.Cmds.new<u64>()
+    let _ = d.step(.Key("ArrowDown"), mut cmds)
+    assert d.active == 1u64
+    let _ = d.step(.Key("End"), mut cmds)
+    assert d.active == 2u64
+    let _ = d.step(.Key("Home"), mut cmds)
+    assert d.active == 0u64
+    let chosen = d.step(.Key("Enter"), mut cmds)
+    assert chosen == .Some(0u64)
+}

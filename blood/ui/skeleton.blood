@@ -1,0 +1,16 @@
+namespace archive.ui
+
+pub fn draw_skeleton<M>(mut v: web.View<M>, extra: str) {
+    let class = cn(["animate-pulse rounded-md bg-muted", extra.clone()])
+    v.div(class: class) { v =>
+        v.attr("data-slot", "skeleton")
+    }
+}
+
+test "skeleton keeps slot" {
+    let html = web.render_html { v =>
+        draw_skeleton(mut v, "h-4 w-24")
+    }
+    assert html.contains("data-slot=\"skeleton\"")
+    assert html.contains("animate-pulse")
+}

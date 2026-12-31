@@ -1,0 +1,310 @@
+/// Galeria da Fase 4a para comparar a base da UI com o app atual.
+namespace archive.ui
+
+@derive(Copy, Eq, Show, Default, web.Wire)
+pub struct GalleryProps {
+    pub sidebar_open: bool = true
+}
+
+@derive(Eq, Show, web.Wire)
+pub struct GalleryState {
+    pub sidebar: SidebarState
+    pub dialog: web.ui.Dialog
+    pub inner: web.ui.Dialog
+    pub sheet: web.ui.Dialog
+    pub mobile_nav: web.ui.Dialog
+    pub menu: DropdownMenu
+    pub toasts: web.ui.ToastQueue
+    pub title: str
+    pub notes: str
+    pub dark: bool
+    pub mobile: bool
+    pub last_choice: str
+    pub now_ms: i64
+}
+
+@derive(Eq, Show)
+pub enum GalleryMsg {
+    ToggleSidebar
+    ToggleTheme
+    OpenDialog
+    OpenInner
+    OpenSheet
+    CloseDialog
+    CloseInner
+    CloseSheet
+    CloseMobileNav
+    DialogEv(web.ui.Dialog.Event)
+    InnerEv(web.ui.Dialog.Event)
+    SheetEv(web.ui.Dialog.Event)
+    MobileNavEv(web.ui.Dialog.Event)
+    Menu(DropdownMenu.Event)
+    Title(str)
+    Notes(str)
+    Toast
+    Dismiss(u64)
+    Tick
+    Media(bool)
+    Noop
+}
+
+pub fn gallery_init(move p: GalleryProps) -> GalleryState {
+    GalleryState {
+        sidebar: SidebarState { open: p.sidebar_open, open_mobile: false },
+        dialog: web.ui.Dialog.new(),
+        inner: web.ui.Dialog.new(),
+        sheet: web.ui.Dialog.new(),
+        mobile_nav: web.ui.Dialog.new(),
+        menu: DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 0u64 },
+        toasts: web.ui.ToastQueue.new(),
+        title: "",
+        notes: "",
+        dark: true,
+        mobile: false,
+        last_choice: "",
+        now_ms: 0i64,
+    }
+}
+
+pub fn gallery_listen(s: GalleryState, mut sub: web.Subs<GalleryMsg>) {
+    let _ = s
+    sub.every("toast-prune", std.time.seconds(1), .Tick)
+    sub.window_key("sidebar") { move ev =>
+        if (ev.key.ctrl || ev.key.meta) && ev.key.key == SIDEBAR_KEYBOARD_SHORTCUT {
+            .ToggleSidebar
+        } else {
+            .Noop
+        }
+    }
+    sub.media("(max-width: 767px)") { on => .Media(on) }
+}
+
+pub fn gallery_mount(mut s: GalleryState, env: web.Env, mut _c: web.Cmds<GalleryMsg>) {
+    s.now_ms = env.now_ms
+    s.dark = env.dark
+}
+
+pub fn gallery_on(mut s: GalleryState, move msg: GalleryMsg, mut c: web.Cmds<GalleryMsg>) {
+    match move msg {
+        .ToggleSidebar => {
+            if s.mobile {
+                s.sidebar.open_mobile = !s.sidebar.open_mobile
+                if s.sidebar.open_mobile {
+                    s.mobile_nav.show_modal(web.Id.root().child("sidebar-mobile"), mut c)
+                } else {
+                    s.mobile_nav.close(mut c)
+                }
+            } else {
+                s.sidebar.open = !s.sidebar.open
+            }
+        },
+        .Media(on) => {
+            s.mobile = on
+            if !on && s.sidebar.open_mobile {
+                s.sidebar.open_mobile = false
+                s.mobile_nav.close(mut c)
+            }
+        },
+        .ToggleTheme => s.dark = !s.dark,
+        .OpenDialog => s.dialog.show_modal(web.Id.root().child("demo"), mut c),
+        .OpenInner => s.inner.show_modal(web.Id.root().child("inner"), mut c),
+        .OpenSheet => s.sheet.show_modal(web.Id.root().child("sheet"), mut c),
+        .CloseDialog => s.dialog.close(mut c),
+        .CloseInner => s.inner.close(mut c),
+        .CloseSheet => s.sheet.close(mut c),
+        .CloseMobileNav => {
+            s.sidebar.open_mobile = false
+            s.mobile_nav.close(mut c)
+        },
+        .DialogEv(ev) => { let _ = s.dialog.step(move ev, mut c) },
+        .InnerEv(ev) => { let _ = s.inner.step(move ev, mut c) },
+        .SheetEv(ev) => { let _ = s.sheet.step(move ev, mut c) },
+        .MobileNavEv(ev) => {
+            if s.mobile_nav.step(move ev, mut c) { s.sidebar.open_mobile = false }
+        },
+        .Menu(ev) => {
+            s.menu.count = 2u64
+            if s.menu.step(move ev, mut c) is .Some(i) {
+                s.last_choice = if i == 0u64 { "Arquivar" } else { "Baixar .nmsitem" }
+            }
+        },
+        .Title(value) => s.title = value,
+        .Notes(value) => s.notes = value,
+        .Toast => { let _ = push_toast(mut s.toasts, message("common.exportedNmsitem"), .Success, s.now_ms) },
+        .Dismiss(id) => { let _ = s.toasts.dismiss(id) },
+        .Tick => { let _ = s.toasts.prune_expired(s.now_ms) },
+        .Noop => {},
+    }
+}
+
+pub fn gallery_draw(s: GalleryState, mut v: web.View<GalleryMsg>) {
+    v.div(class: if s.dark { "dark min-h-svh bg-background text-foreground" } else { "min-h-svh bg-background text-foreground" }) { v =>
+        if s.dark { v.attr("data-nms-theme", "dark") } else { v.attr("data-nms-theme", "light") }
+        draw_sidebar_provider(mut v, s.sidebar.open) { v =>
+        draw_sidebar(mut v, s.sidebar.open) { v =>
+            draw_sidebar_header(mut v) { v =>
+                v.div(class: "flex h-12 items-center gap-2 overflow-hidden px-2 group-data-[collapsible=icon]:justify-center") { v =>
+                    icon_package(mut v)
+                    v.span(class: "font-heading font-medium group-data-[collapsible=icon]:hidden") { v =>
+                        v.text("NMS Archive")
+                    }
+                }
+            }
+            draw_sidebar_content(mut v) { v =>
+                draw_sidebar_group(mut v) { v =>
+                    draw_sidebar_group_label(mut v) { v => v.text(message("nav.archiveGroup")) }
+                    draw_sidebar_group_content(mut v) { v =>
+                        draw_sidebar_menu(mut v) { v =>
+                            draw_sidebar_menu_item(mut v) { v =>
+                                draw_sidebar_menu_button(mut v, "all", true, !s.sidebar.open, message("common.all"), .Noop) { v =>
+                                    icon_layout_grid(mut v)
+                                    v.span { v => v.text(message("common.all")) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            draw_sidebar_rail(mut v, .ToggleSidebar)
+        }
+        draw_sidebar_mobile(s.mobile_nav, mut v, { move ev => .MobileNavEv(move ev) }, .CloseMobileNav) { v =>
+            draw_sidebar_header(mut v) { v =>
+                v.div(class: "flex h-12 items-center gap-2 overflow-hidden px-2") { v =>
+                    icon_package(mut v)
+                    v.span(class: "font-heading font-medium") { v => v.text("NMS Archive") }
+                }
+            }
+            draw_sidebar_content(mut v) { v =>
+                draw_sidebar_group(mut v) { v =>
+                    draw_sidebar_group_label(mut v) { v => v.text(message("nav.archiveGroup")) }
+                    draw_sidebar_menu_button(mut v, "all-mobile", true, false, message("common.all"), .Noop) { v =>
+                        icon_layout_grid(mut v)
+                        v.span { v => v.text(message("common.all")) }
+                    }
+                }
+            }
+        }
+        draw_sidebar_inset(mut v, "h-svh max-h-svh overflow-hidden") { v =>
+            v.header(class: "flex h-12 shrink-0 items-center gap-2 border-b px-3") { v =>
+                draw_sidebar_trigger(mut v, .ToggleSidebar)
+                draw_separator(mut v, .Vertical, "h-4")
+                v.span(class: "text-sm text-muted-foreground") { v => v.text("Fase 4a") }
+            }
+            v.div(class: "flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-6") { v =>
+                v.h1(class: "font-heading text-base font-medium") { v => v.text("Base da interface") }
+                v.div(class: "flex flex-wrap gap-2") { v =>
+                    draw_button(mut v, "open-dialog", .Default, .Default, "", false, .OpenDialog) { v => v.text("Diálogo") }
+                    draw_button(mut v, "open-sheet", .Outline, .Default, "", false, .OpenSheet) { v => v.text("Sheet") }
+                    draw_button(mut v, "toast", .Secondary, .Default, "", false, .Toast) { v => v.text("Toast") }
+                    draw_button(mut v, "theme", .Ghost, .Default, "", false, .ToggleTheme) { v =>
+                        if s.dark { icon_sun(mut v) } else { icon_moon(mut v) }
+                        v.text(message("common.theme"))
+                    }
+                }
+                draw_card(mut v, .Default, "") { v =>
+                    draw_card_header(mut v, "") { v =>
+                        draw_card_title(mut v, "") { v => v.text("Campos") }
+                        draw_card_description(mut v, "") { v => v.text("Input, textarea e tabela.") }
+                    }
+                    draw_card_content(mut v, "flex flex-col gap-3") { v =>
+                        draw_label(mut v, "") { v => v.text(message("common.title")) }
+                        draw_input(mut v, "title", s.title, message("common.title"), "", false, { move value => .Title(move value) })
+                        draw_label(mut v, "") { v => v.text(message("common.description")) }
+                        draw_textarea(mut v, "notes", s.notes, message("archive.notesPlaceholder"), "", false, { move value => .Notes(move value) })
+                        draw_table(mut v, "") { v =>
+                            draw_table_header(mut v, "") { v =>
+                                draw_table_row(mut v, "") { v =>
+                                    draw_table_head(mut v, "") { v => v.text(message("common.name")) }
+                                    draw_table_head(mut v, "") { v => v.text(column_header("className", "Classe")) }
+                                }
+                            }
+                            draw_table_body(mut v, "") { v =>
+                                draw_table_row(mut v, "") { v =>
+                                    draw_table_cell(mut v, "") { v => v.text("Horizon Vector") }
+                                    draw_table_cell(mut v, "") { v => v.text("S") }
+                                }
+                            }
+                        }
+                        draw_skeleton(mut v, "h-4 w-40")
+                    }
+                }
+                let _ = draw_dropdown_menu(s.menu, mut v, "export", { move ev => .Menu(move ev) }, { v =>
+                    v.text(message("common.actions"))
+                    icon_chevron_down(mut v, "size-3.5 opacity-70")
+                }, [message("common.personalArchive"), message("common.downloadNmsitem")], "")
+                if !s.last_choice.is_empty() {
+                    v.p(class: "text-sm text-muted-foreground") { v => v.text(s.last_choice) }
+                }
+                draw_tooltip(mut v, "help", "Naves", .Top, false) { v =>
+                    draw_button(mut v, "tip", .Outline, .Sm, "", false, .Noop) { v => v.text("Passe o mouse") }
+                }
+            }
+        }
+    }
+    let _ = draw_dialog(
+        s.dialog,
+        mut v,
+        "demo",
+        { move ev => .DialogEv(move ev) },
+        "Arquivar Horizon Vector",
+        "",
+        "sm:max-w-lg",
+        true,
+        "Fechar",
+        .CloseDialog,
+        { _v => () },
+        { v =>
+            v.p { v => v.text("O título, o fechar e o rodapé ficam fixos.") }
+            draw_button(mut v, "inner", .Outline, .Sm, "", false, .OpenInner) { v => v.text("Excluir") }
+        },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "cancel", .Outline, .Default, "", false, .CloseDialog) { v => v.text(message("common.cancel")) }
+                draw_button(mut v, "save", .Default, .Default, "", false, .CloseDialog) { v => v.text(message("common.save")) }
+            }
+        },
+    )
+    let _ = draw_dialog(
+        s.inner,
+        mut v,
+        "inner",
+        { move ev => .InnerEv(move ev) },
+        "Excluir item?",
+        "O item sai do arquivo pessoal.",
+        "",
+        true,
+        "Fechar",
+        .CloseInner,
+        { _v => () },
+        { v => v.text("Confirmação por cima do diálogo.") },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "keep", .Outline, .Default, "", false, .CloseInner) { v => v.text(message("common.cancel")) }
+                draw_button(mut v, "delete", .Destructive, .Default, "border-destructive text-destructive", false, .CloseInner) { v =>
+                    v.text(message("common.delete"))
+                }
+            }
+        },
+    )
+    let _ = draw_sheet(s.sheet, mut v, "sheet", { move ev => .SheetEv(move ev) }, .Right, "Atividade", "", true, "Close", .CloseSheet, { v =>
+        draw_sheet_header(mut v, "") { v =>
+            draw_sheet_title(mut v, "") { v => v.text("Atividade") }
+        }
+        v.p(class: "px-4") { v => v.text("Painel lateral.") }
+    })
+        draw_toaster(s.toasts, mut v, { id => .Dismiss(id) })
+    }
+}
+
+pub fn gallery_app() -> web.App<GalleryState, GalleryMsg, GalleryProps> {
+    web.App.from("fase4a", gallery_init, gallery_draw, gallery_on).on_mount(gallery_mount).listen(gallery_listen)
+}
+
+test "gallery renders base chrome" {
+    let t = web.TestApp.new(gallery_app(), GalleryProps { sidebar_open: true })?
+    let html = t.render_html()
+    assert html.contains("NMS Archive")
+    assert html.contains("data-slot=\"button\"")
+    assert html.contains("Horizon Vector")
+    assert html.contains("data-mobile=\"true\"")
+}
