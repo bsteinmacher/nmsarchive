@@ -1,0 +1,43 @@
+/// A conversão WebP fica no `page.js`. A ilha lê o arquivo, pede a conversão e envia os bytes.
+namespace archive.ui
+
+pub const SCREENSHOT_MAX_BYTES: u64 = 1048576u64
+pub const SCREENSHOT_SOURCE_MAX_BYTES: u64 = 8388608u64
+pub const SCREENSHOT_INPUT_KEY: str = "screenshot-file"
+pub const SCREENSHOT_STORAGE_KEY: str = "nmsarchive-shot"
+
+pub fn screenshot_is_webp(bytes: Vec<u8>) -> bool {
+    if bytes.len() < 12u64 { return false }
+    bytes[0] == 0x52u8 && bytes[1] == 0x49u8 && bytes[2] == 0x46u8 && bytes[3] == 0x46u8 && bytes[8] == 0x57u8 && bytes[9] == 0x45u8 && bytes[10] == 0x42u8 && bytes[11] == 0x50u8
+}
+
+pub fn screenshot_ready_to_send(mime: str, bytes: Vec<u8>) -> bool {
+    screenshot_is_webp(bytes) && bytes.len() <= SCREENSHOT_MAX_BYTES && (mime == "image/webp" || mime.is_empty())
+}
+
+pub fn screenshot_reject_reason(mime: str, size: u64) -> Option<str> {
+    if !mime.is_empty() && !mime.starts_with("image/") { return .Some(message("archive.chooseImage")) }
+    if size > SCREENSHOT_SOURCE_MAX_BYTES { return .Some(message("archive.imageTooBig")) }
+    .None
+}
+
+pub fn screenshot_upload_request(move bytes: Vec<u8>) -> web.Request {
+    web.Request.post("/api/screenshots", .Bytes(bytes)).with_header("Content-Type", "image/webp")
+}
+
+pub fn screenshot_path_from_reply(text: str) -> Option<str> {
+    let value = std.json.Value.parse(text) ?? return .None
+    archive.core.as_string(archive.core.json_get(value, "path") ?? archive.core.json_null())
+}
+
+test "webp pequeno segue direto e jpeg pede conversao" {
+    let webp: Vec<u8> = [0x52u8, 0x49u8, 0x46u8, 0x46u8, 0u8, 0u8, 0u8, 0u8, 0x57u8, 0x45u8, 0x42u8, 0x50u8]
+    assert screenshot_is_webp(webp.clone())
+    assert screenshot_ready_to_send("image/webp", webp)
+    assert !screenshot_ready_to_send("image/jpeg", [0xffu8, 0xd8u8, 0xffu8])
+    assert screenshot_reject_reason("text/plain", 10u64) == .Some(message("archive.chooseImage"))
+}
+
+test "resposta do upload traz o path" {
+    assert screenshot_path_from_reply("{\"path\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp\"}") == .Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp")
+}

@@ -1,0 +1,47 @@
+namespace archive.ui
+
+@derive(Eq, Show)
+pub enum ExportMenuChoice {
+    Archive
+    Apply
+    Download
+}
+
+pub fn export_menu_choice(variant: str, index: u64) -> ExportMenuChoice {
+    if index == 0u64 {
+        if variant == "save" { return .Archive }
+        return .Apply
+    }
+    .Download
+}
+
+pub fn draw_export_menu<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    variant: str,
+    disabled: bool,
+) -> web.Id {
+    let first = if variant == "save" { message("common.personalArchive") } else { message("common.applyToSave") }
+    let second = message("common.downloadNmsitem")
+    draw_dropdown_menu(d, mut v, key, send, { v =>
+        v.attr("data-slot", "button")
+        if disabled { v.attr("disabled", "true") }
+        v.text(message("common.actions"))
+        icon_chevron_down(mut v, "size-3.5 opacity-70")
+    }, [first, second], "")
+}
+
+test "menu de export do arquivo oferece aplicar e baixar" {
+    let html = web.render_html { v =>
+        let d = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+        let _ = draw_export_menu(d, mut v, "export", { move _ev => () }, "archive", false)
+    }
+    assert html.contains("Ações")
+    assert html.contains("Aplicar no save")
+    assert html.contains("Baixar .nmsitem")
+    assert export_menu_choice("archive", 0u64) == ExportMenuChoice.Apply
+    assert export_menu_choice("save", 0u64) == ExportMenuChoice.Archive
+    assert export_menu_choice("archive", 1u64) == ExportMenuChoice.Download
+}

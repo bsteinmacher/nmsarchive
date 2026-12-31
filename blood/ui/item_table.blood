@@ -1,0 +1,135 @@
+namespace archive.ui
+
+pub fn draw_item_table<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    items: Vec<ArchiveItem>,
+    category: Option<str>,
+    session: SaveSession,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    let parsed = if category is .Some(slug) { archive.core.parse_category(slug) } else { Option<archive.core.Category>.None }
+    let columns = archive.core.archive_data_columns(parsed)
+    draw_table(mut v, "min-w-6xl table-fixed") { v =>
+        v.el("colgroup") { v =>
+            v.el("col") { _v => () }
+            for col in columns {
+                let class = archive.core.list_column_class(col.id)
+                v.el("col", class: class) { _v => () }
+            }
+            v.el("col", class: archive.core.list_column_class("tags")) { _v => () }
+            v.el("col", class: archive.core.list_column_class("actions")) { _v => () }
+        }
+        draw_table_header(mut v, "") { v =>
+            draw_table_row(mut v, "") { v =>
+                draw_table_head(mut v, "") { v => v.text(message("common.name")) }
+                for col in columns {
+                    let class = archive.core.list_column_class(col.id)
+                    let header = column_header(col.id, col.header)
+                    draw_table_head(mut v, class) { v => v.text(header.clone()) }
+                }
+                draw_table_head(mut v, archive.core.list_column_class("tags")) { v => v.text(message("common.tags")) }
+                draw_table_head(mut v, archive.core.list_column_class("actions")) { v =>
+                    v.span(class: "sr-only") { v => v.text(message("common.actions")) }
+                }
+            }
+        }
+        let selects = Vec.new<M>()
+        for i in 0..items.len() {
+            selects.push(on_select(items[i].id.clone()))
+        }
+        draw_table_body(mut v, "") { v =>
+            for i in 0..items.len() {
+                let item = items[i].clone()
+                let menu = menu_for(menus, item.id.clone())
+                draw_table_item_row(mut v, item, columns.clone(), session, menu, selects[i].clone(), menu_send)
+            }
+        }
+    }
+}
+
+priv fn draw_table_item_row<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: ArchiveItem,
+    columns: Vec<archive.core.AdapterColumn>,
+    session: SaveSession,
+    menu: DropdownMenu,
+    select_msg: M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    let title = item_title(item)
+    let item_id = item.id.clone()
+    let slot = matching_session_slot(session, item)
+    let core = item_to_core(item)
+    let tags = archive.core.table_tag_labels(core, columns.clone())
+    let tag_text = if tags.len() == 0u64 { "—" } else { std.text.join(tags, " · ") }
+    draw_table_row(mut v, "") { v =>
+        draw_table_item_cells(mut v, item, columns, title, item_id.clone(), slot, tag_text, select_msg.clone())
+        draw_table_cell(mut v, "text-right") { v =>
+            let send_id = item_id.clone()
+            draw_archive_item_actions(mut v, item_id.clone(), menu, { move ev => menu_send(send_id.clone(), move ev) }, select_msg.clone())
+        }
+    }
+}
+
+priv fn draw_table_item_cells<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: ArchiveItem,
+    columns: Vec<archive.core.AdapterColumn>,
+    title: str,
+    item_id: str,
+    slot: Option<str>,
+    tag_text: str,
+    select_msg: M,
+) {
+    draw_table_cell(mut v, "whitespace-normal font-medium") { v =>
+        let row_key = "row-$item_id"
+        v.el("button", key: row_key.clone(), class: "w-full rounded-md text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none") { v =>
+            v.attr("type", "button")
+            v.on_click(select_msg.clone())
+            v.span(class: "break-words whitespace-normal") { v => v.text(title.clone()) }
+            if slot is .Some(label) {
+                let line = fill_named(message("common.inSaveSlot"), "slot", label)
+                v.span(class: "mt-1 block text-xs font-normal text-muted-foreground") { v =>
+                    v.text(line.clone())
+                }
+            }
+        }
+    }
+    for col in columns {
+        let value = column_cell(item, col)
+        draw_table_cell(mut v, "whitespace-nowrap") { v => v.text(value.clone()) }
+    }
+    draw_table_cell(mut v, "whitespace-normal text-muted-foreground") { v => v.text(tag_text.clone()) }
+}
+
+priv fn column_cell(item: ArchiveItem, col: archive.core.AdapterColumn) -> str {
+    if col.id == "category" {
+        let ui = archive.core.archive_ui_category(item.category, item.ship_type, extra_map(item.extra))
+        if archive.core.is_category(ui) { return category_label(ui) }
+        return item.category.clone()
+    }
+    let raw = archive.core.archive_column_value(item_to_core(item), col)
+    let shown = if col.id == "itemType" { game_term_label(raw) } else { raw }
+    if shown.is_empty() { "—" } else { shown }
+}
+
+test "tabela do arquivo mostra nome e tags" {
+    let item = ArchiveItem {
+        id: "1",
+        category: "ship",
+        name: "Horizon",
+        description: "Nave azul",
+        class_name: "S",
+        ship_type: "Fighter",
+        tags: [ArchiveTag { slug: "custom", label: "asa" }],
+    }
+    let html = web.render_html { v =>
+        draw_item_table(mut v, [item.clone()], .Some("ship"), SaveSession {}, [], { move _id => () }, { move _id, move _ev => () })
+    }
+    assert html.contains("Nave azul")
+    assert html.contains("Nome")
+    assert html.contains("Caça")
+    assert html.contains("Ver detalhes")
+}

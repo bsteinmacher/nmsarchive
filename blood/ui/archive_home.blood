@@ -1,0 +1,147 @@
+namespace archive.ui
+
+pub fn archive_route_category(route: AppRoute) -> Option<str> {
+    match route {
+        .ArchiveCategory(slug) => .Some(slug.clone()),
+        _ => .None,
+    }
+}
+
+pub fn archive_is_grouped(category: Option<str>) -> bool {
+    (category ?? "") == "freighter" || (category ?? "") == "base"
+}
+
+pub fn draw_archive_home_page<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    route: AppRoute,
+    state: ArchiveUrlUi,
+    options: ArchiveFilterOptionsUi,
+    tags_input: TagInputState,
+    all_tags: Vec<ArchiveTag>,
+    items: Vec<ArchiveItem>,
+    grouped_freighters: Vec<ArchiveItem>,
+    planet_bases: Vec<ArchiveItem>,
+    deepspace: Vec<ArchiveItem>,
+    stations: Vec<ArchiveItem>,
+    loading: bool,
+    error: str,
+    result_total: Option<u64>,
+    category_total: i64,
+    session: SaveSession,
+    menus: Vec<(str, DropdownMenu)>,
+    filter_send: (move ArchiveFilterEvent) -> M,
+    on_select: (move str) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+    on_clear: M,
+    on_open_save: M,
+) {
+    let category = archive_route_category(route)
+    let grouped = archive_is_grouped(category)
+    let title = if category is .Some(slug) { category_label(slug) } else { message("archive.title") }
+    let filters_on = archive_has_filters(state)
+    let grouped_total = if (category ?? "") == "freighter" {
+        let split = split_freighter_archive(grouped_freighters.clone())
+        split.0.len() + split.1.len()
+    } else if (category ?? "") == "base" {
+        planet_bases.len() + deepspace.len() + stations.len()
+    } else {
+        0u64
+    }
+    v.div(class: "mx-auto flex w-full max-w-6xl flex-col gap-6") { v =>
+        v.div { v =>
+            v.h1(class: "font-heading text-2xl font-medium tracking-tight") { v => v.text(title.clone()) }
+        }
+        draw_archive_filters(mut v, "archive", category.clone(), state.clone(), options, tags_input, all_tags, result_total, filter_send)
+        if loading {
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("common.loadingArchive")) }
+        } else if !error.is_empty() {
+            v.p(class: "text-sm text-destructive") { v => v.text(error.clone()) }
+        } else if grouped && grouped_total > 0u64 {
+            let group = if (category ?? "") == "base" { "base" } else { "freighter" }
+            draw_grouped_archive_sections(mut v, group, state.view.clone(), session, menus, grouped_freighters, planet_bases, deepspace, stations, on_select, menu_send)
+        } else if !grouped && items.len() == 0u64 && filters_on && category_total > 0i64 {
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    draw_card_title(mut v, "") { v => v.text(message("archive.noMatchesTitle")) }
+                    draw_card_description(mut v, "") { v => v.text(message("archive.noMatchesBody")) }
+                }
+                draw_card_content(mut v, "") { v =>
+                    draw_button(mut v, "clear-empty", .Default, .Default, "", false, on_clear.clone()) { v =>
+                        v.text(message("common.clearFilters"))
+                    }
+                }
+            }
+        } else if (!grouped && items.len() == 0u64) || (grouped && grouped_total == 0u64 && !filters_on) {
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    v.div(class: "flex items-start gap-3") { v =>
+                        icon_archive(mut v, "mt-0.5 size-5 text-muted-foreground")
+                        v.div { v =>
+                            draw_card_title(mut v, "") { v =>
+                                if category is .Some(_) {
+                                    v.text(message("archive.emptyCategory"))
+                                } else {
+                                    v.text(message("archive.emptyArchive"))
+                                }
+                            }
+                        }
+                    }
+                }
+                draw_card_content(mut v, "") { v =>
+                    draw_button(mut v, "open-save-empty", .Default, .Default, "", false, on_open_save.clone()) { v =>
+                        v.text(message("archive.openSave"))
+                    }
+                }
+            }
+        } else if grouped && grouped_total == 0u64 && filters_on && category_total > 0i64 {
+            draw_card(mut v, .Default, "") { v =>
+                draw_card_header(mut v, "") { v =>
+                    draw_card_title(mut v, "") { v => v.text(message("archive.noMatchesTitle")) }
+                    draw_card_description(mut v, "") { v => v.text(message("archive.noMatchesBody")) }
+                }
+                draw_card_content(mut v, "") { v =>
+                    draw_button(mut v, "clear-grouped", .Default, .Default, "", false, on_clear.clone()) { v =>
+                        v.text(message("common.clearFilters"))
+                    }
+                }
+            }
+        } else if state.view == "table" {
+            draw_item_table(mut v, items, category, session, menus, on_select, menu_send)
+        } else {
+            draw_item_grid(mut v, items, session, menus, on_select, menu_send)
+        }
+    }
+}
+
+test "home vazia do arquivo pede para abrir um save" {
+    let html = web.render_html { v =>
+        draw_archive_home_page(
+            mut v,
+            .Home,
+            ArchiveUrlUi {},
+            ArchiveFilterOptionsUi {},
+            TagInputState {},
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            false,
+            "",
+            .Some(0u64),
+            0i64,
+            SaveSession {},
+            [],
+            { move _ev => () },
+            { move _id => () },
+            { move _id, move _ev => () },
+            (),
+            (),
+        )
+    }
+    assert html.contains("Personal Archive")
+    assert html.contains("Nada arquivado ainda")
+    assert html.contains("Abrir um save")
+    assert html.contains("Buscar")
+}

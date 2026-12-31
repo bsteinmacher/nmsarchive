@@ -111,6 +111,13 @@
     setCookie("sidebar_state", open ? "true" : "false", 604800);
   }
 
+  function syncViewCookie() {
+    const node = document.querySelector("[data-nms-view]");
+    if (!node) return;
+    const view = node.getAttribute("data-nms-view") === "table" ? "table" : "grid";
+    setCookie("nmsarchive-view", view, 31536000);
+  }
+
   const sidebarWatch = new MutationObserver(syncSidebarCookie);
   sidebarWatch.observe(document.documentElement, {
     subtree: true,
@@ -120,6 +127,41 @@
   });
   window.addEventListener("load", syncSidebarCookie);
   syncSidebarCookie();
+
+  const viewWatch = new MutationObserver(syncViewCookie);
+  viewWatch.observe(document.documentElement, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-nms-view"],
+    childList: true,
+  });
+  window.addEventListener("load", syncViewCookie);
+  syncViewCookie();
+
+  async function convertScreenshotIfAsked() {
+    const flag = document.documentElement.getAttribute("data-nms-shot-convert");
+    if (flag !== "1") return;
+    document.documentElement.setAttribute("data-nms-shot-convert", "busy");
+    const input = document.querySelector("input[data-nms-screenshot]");
+    const file = input && input.files && input.files[0];
+    try {
+      if (!file) throw new Error("Falha ao enviar a foto.");
+      const blob = await prepareScreenshot(file);
+      const url = URL.createObjectURL(blob);
+      localStorage.setItem("nmsarchive-shot", url);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "Falha ao enviar a foto.";
+      localStorage.setItem("nmsarchive-shot", `error:${text}`);
+    }
+  }
+
+  const shotWatch = new MutationObserver(() => {
+    void convertScreenshotIfAsked();
+  });
+  shotWatch.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-nms-shot-convert"],
+  });
 
   // O blood-web desenha o miolo do sheet dentro de .bw-dialog__body.
   // closedby precisa ir no <dialog> para o clique no overlay fechar.

@@ -1,0 +1,115 @@
+namespace archive.ui
+
+pub fn list_items_request(category: Option<str>, state: ArchiveUrlUi) -> web.Request {
+    let tags: Option<Vec<str>> = if state.tags.len() == 0u64 { .None } else { .Some(state.tags.clone()) }
+    let q: Option<str> = if state.q is .Some(raw) {
+        let trimmed = raw.trim()
+        if trimmed.is_empty() { .None } else { .Some(trimmed) }
+    } else {
+        .None
+    }
+    let input = archive.contract.ListItemsInput {
+        category: category.clone(),
+        class_name: state.class_name.clone(),
+        item_type: state.item_type.clone(),
+        tags: tags,
+        galaxy: .None,
+        q: q,
+        seed: .None,
+    }
+    archive.contract.items_list().request_json(input)
+}
+
+pub fn filter_options_request(category: Option<str>) -> web.Request {
+    archive.contract.items_filter_options().request_json(archive.contract.CategoryInput { category: category.clone() })
+}
+
+pub fn list_tags_request() -> web.Request {
+    archive.contract.items_list_tags().request_json(archive.contract.ListTagsInput { q: .None })
+}
+
+pub fn get_item_request(id: str) -> web.Request {
+    archive.contract.items_get().request_json(archive.contract.ItemIdInput { id: id.clone() })
+}
+
+pub fn delete_item_request(id: str) -> web.Request {
+    archive.contract.items_delete().request_json(archive.contract.ItemIdInput { id: id.clone() })
+}
+
+pub fn extra_json_value(extra: Vec<(str, str)>) -> std.json.Value {
+    let obj = archive.core.json_empty_object()
+    for row in extra {
+        obj = archive.core.object_set(obj, row.0.clone(), archive.core.json_str(row.1.clone()))
+    }
+    obj
+}
+
+pub fn update_item_request(id: str, draft: ItemDetailDraft, category: str, extra: Vec<(str, str)>) -> web.Request {
+    let rank = draft_rank(draft)
+    let class_name: Option<str> = if category == "companion" {
+        let class_value = archive.core.companion_class_from_rank(rank)
+        if class_value.is_empty() { .Some("") } else { .Some(class_value) }
+    } else {
+        .None
+    }
+    let ship_type: Option<str> = if category == "multitool" { .Some(draft.tool_type.clone()) } else { .None }
+    let extra_value: Option<std.json.Value> = if category == "companion" {
+        .Some(extra_json_value(extra_pairs(archive.core.companion_rank_extra(extra_map(extra), rank))))
+    } else {
+        .None
+    }
+    let tags = if category == "companion" {
+        archive.core.replace_class_tag(draft.tags, archive.core.companion_class_from_rank(rank))
+    } else if category == "multitool" {
+        archive.core.replace_multitool_type_tag(draft.tags, draft.tool_type)
+    } else {
+        draft.tags.clone()
+    }
+    let input = archive.contract.UpdateItemInput {
+        id: id.clone(),
+        description: .Some(draft.description.trim()),
+        notes: .Some(draft.notes.trim()),
+        tags: .Some(tags),
+        screenshot_path: .Some(draft.screenshot_path.clone() ?? ""),
+        class_name: class_name,
+        ship_type: ship_type,
+        extra: extra_value,
+    }
+    archive.contract.items_update().request_json(input)
+}
+
+pub fn decode_list(text: str) -> Option<archive.contract.ListItemsOut> {
+    let parsed = try std.json.decode<archive.contract.ListItemsOut>(text)
+    if parsed is .Ok(row) { return .Some(row) }
+    .None
+}
+
+pub fn decode_options(text: str) -> Option<archive.contract.FilterOptionsOut> {
+    let parsed = try std.json.decode<archive.contract.FilterOptionsOut>(text)
+    if parsed is .Ok(row) { return .Some(row) }
+    .None
+}
+
+pub fn decode_tags(text: str) -> Vec<ArchiveTag> {
+    let parsed = try std.json.decode<Vec<archive.contract.TagOut>>(text)
+    if parsed is .Ok(rows) { return tags_from_contract(rows) }
+    []
+}
+
+pub fn decode_detail(text: str) -> Option<ArchiveDetail> {
+    let parsed = try std.json.decode<archive.contract.ItemDetail>(text)
+    if parsed is .Ok(row) { return .Some(detail_from_contract(row)) }
+    .None
+}
+
+pub fn items_from_list(out: archive.contract.ListItemsOut) -> Vec<ArchiveItem> {
+    let items = Vec.new<ArchiveItem>()
+    for row in out.items { items.push(item_from_summary(row)) }
+    items
+}
+
+test "pedido de lista leva categoria e busca" {
+    let state = ArchiveUrlUi { q: .Some("asa"), view: "grid" }
+    let req = list_items_request(.Some("ship"), state)
+    assert req.url == "/api/rpc/items.list"
+}

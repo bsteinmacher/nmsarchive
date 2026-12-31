@@ -1,0 +1,69 @@
+namespace archive.ui
+
+@derive(Eq, Show)
+pub enum CompanionRankEvent {
+    Atk(str)
+    Agi(str)
+    Hp(str)
+}
+
+pub fn draw_companion_rank_field<M: std.Storable>(
+    mut v: web.View<M>,
+    id: str,
+    rank: archive.core.CompanionRank,
+    disabled: bool,
+    send: (move CompanionRankEvent) -> M,
+) {
+    let hint_id = "$id-hint"
+    v.el("fieldset", class: "grid gap-2") { v =>
+        v.el("legend", class: "text-sm font-medium") { v => v.text(message("archive.companionLegend")) }
+        v.div(class: "grid grid-cols-3 gap-2") { v =>
+            draw_rank_select(mut v, "$id-atk", message("archive.atk"), rank.atk, hint_id.clone(), disabled, { move value => send(.Atk(move value)) })
+            draw_rank_select(mut v, "$id-agi", message("archive.agi"), rank.agi, hint_id.clone(), disabled, { move value => send(.Agi(move value)) })
+            draw_rank_select(mut v, "$id-hp", message("archive.hp"), rank.hp, hint_id.clone(), disabled, { move value => send(.Hp(move value)) })
+        }
+        v.p(class: "text-xs text-muted-foreground") { v =>
+            v.attr("id", hint_id.clone())
+            v.text(message("archive.companionHint"))
+        }
+    }
+}
+
+priv fn draw_rank_select<M: std.Storable>(
+    mut v: web.View<M>,
+    field_id: str,
+    label: str,
+    value: str,
+    hint_id: str,
+    disabled: bool,
+    send: (move str) -> M,
+) {
+    v.div(class: "grid gap-1.5") { v =>
+        draw_label(mut v, "") { v =>
+            v.attr("for", field_id.clone())
+            v.text(label.clone())
+        }
+        v.el("select", key: field_id.clone(), class: SELECT_CLASS, disabled: disabled) { v =>
+            v.attr("id", field_id.clone())
+            v.attr("aria-describedby", hint_id.clone())
+            v.value(value.clone())
+            v.on(web.CHANGE) { ev => .Some(send(ev.value.clone())) }
+            draw_option(mut v, "", "—")
+            draw_option(mut v, "S", "S")
+            draw_option(mut v, "A", "A")
+            draw_option(mut v, "B", "B")
+            draw_option(mut v, "C", "C")
+        }
+    }
+}
+
+test "rank do companion mostra ataque agilidade e vida" {
+    let html = web.render_html { v =>
+        draw_companion_rank_field(mut v, "rank", archive.core.CompanionRank { atk: "S", agi: "A", hp: "B" }, false, { move _ev => () })
+    }
+    assert html.contains("Ataque, agilidade e vida")
+    assert html.contains("Ataque")
+    assert html.contains("Agilidade")
+    assert html.contains("Vida")
+    assert html.contains("O save não guarda estas notas.")
+}

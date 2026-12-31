@@ -20,10 +20,12 @@ priv fn looks_like_asset(path: str) -> bool {
 }
 
 priv fn spa_html(path: str, cookie: str) -> str {
+    let stored = archive.core.parse_archive_view_cookie(archive.ui.cookie_value(cookie, archive.core.ARCHIVE_VIEW_COOKIE)) ?? ""
     let props = archive.ui.AppProps {
         path: path.clone(),
         sidebar_open: archive.ui.sidebar_open_from_cookie(cookie),
         theme: "dark",
+        stored_view: stored,
     }
     let hex = web.hex_encode(web.encode(props))
     let safe_hex = html_attr(hex)

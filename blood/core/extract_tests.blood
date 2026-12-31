@@ -471,6 +471,19 @@ test "companion battle stats and ranks" {
     assert companion_class_from_rank(CompanionRank { atk: "A", agi: "B", hp: "A" }) == "B"
     assert companion_class_from_rank(CompanionRank { atk: "A", agi: "A", hp: "A" }) == "A"
     assert companion_class_from_rank(CompanionRank { atk: "S", agi: "", hp: "S" }).is_empty()
+    let extra_in = Map.new<str, str>()
+    extra_in.insert("classes", "C / C / C")
+    extra_in.insert("def", "C")
+    extra_in.insert("element", "Ice")
+    let extra_out = companion_rank_extra(extra_in, CompanionRank { atk: "S", agi: "A", hp: "B" })
+    assert extra_out.lookup("rank") == .Some("S/A/B")
+    assert extra_out.lookup("atk") == .Some("S")
+    assert extra_out.lookup("element") == .Some("Ice")
+    assert extra_out.lookup("classes") == .None
+    assert extra_out.lookup("def") == .None
+    let extra_cleared = companion_rank_extra(extra_out, empty_companion_rank())
+    assert extra_cleared.lookup("rank") == .None
+    assert extra_cleared.lookup("atk") == .None
     assert normalize_item_class("S/S/S") == "SSS"
     assert normalize_item_class("S/A/S") == "SS"
     assert normalize_item_class("SSS") == "SSS"

@@ -1,0 +1,340 @@
+/// Tipos do arquivo na ilha. `std.json.Value` não é `Wire`; payload fica em texto.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveTag {
+    pub slug: str = ""
+    pub label: str = ""
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveItem {
+    pub id: str = ""
+    pub category: str = ""
+    pub name: str = ""
+    pub seed: str = ""
+    pub description: str = ""
+    pub notes: str = ""
+    pub galaxy: Option<i64> = .None
+    pub coordinates: Option<str> = .None
+    pub game_version: Option<f64> = .None
+    pub class_name: str = ""
+    pub ship_type: str = ""
+    pub filename: str = ""
+    pub extra: Vec<(str, str)> = []
+    pub identity_seed: Option<str> = .None
+    pub tags: Vec<ArchiveTag> = []
+    pub screenshot_path: Option<str> = .None
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveDetail {
+    pub item: ArchiveItem
+    pub payload_json: str = ""
+    pub metadata_json: str = ""
+    pub source_save_id: Option<str> = .None
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveTypeGroupUi {
+    pub id: str = ""
+    pub label: str = ""
+    pub types: Vec<str> = []
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveFilterOptionsUi {
+    pub classes: Vec<str> = []
+    pub types: Vec<str> = []
+    pub type_groups: Vec<ArchiveTypeGroupUi> = []
+    pub galaxies: Vec<i64> = []
+    pub tags: Vec<ArchiveTag> = []
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveUrlUi {
+    pub class_name: Option<str> = .None
+    pub item_type: Option<str> = .None
+    pub tags: Vec<str> = []
+    pub galaxy_display: Option<i64> = .None
+    pub q: Option<str> = .None
+    pub view: str = "grid"
+}
+
+pub fn extra_lookup(extra: Vec<(str, str)>, key: str) -> str {
+    for row in extra {
+        if row.0 == key { return row.1.clone() }
+    }
+    ""
+}
+
+pub fn extra_map(extra: Vec<(str, str)>) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for row in extra { out.insert(row.0.clone(), row.1.clone()) }
+    out
+}
+
+pub fn extra_pairs(extra: Map<str, str>) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    for key in extra.keys_view() {
+        out.push((key.clone(), extra.lookup(key) ?? ""))
+    }
+    out
+}
+
+pub fn extra_from_json(value: Option<std.json.Value>) -> Vec<(str, str)> {
+    let .Some(raw) = value else { return [] }
+    let .Some(rec) = archive.core.as_record(raw) else { return [] }
+    extra_pairs(archive.core.pick_list_extra(rec))
+}
+
+priv fn extra_from_json_all(value: Option<std.json.Value>) -> Vec<(str, str)> {
+    let .Some(raw) = value else { return [] }
+    let .Some(rec) = archive.core.as_record(raw) else { return [] }
+    let out = Vec.new<(str, str)>()
+    for key in archive.core.json_keys(rec) {
+        if archive.core.as_string(archive.core.json_get(rec, key) ?? archive.core.json_null()) is .Some(text) {
+            out.push((key.clone(), text))
+        }
+    }
+    out
+}
+
+pub fn tags_from_contract(tags: Vec<archive.contract.TagOut>) -> Vec<ArchiveTag> {
+    let out = Vec.new<ArchiveTag>()
+    for tag in tags {
+        out.push(ArchiveTag { slug: tag.slug.clone(), label: tag.label.clone() })
+    }
+    out
+}
+
+pub fn item_from_summary(row: archive.contract.ItemSummary) -> ArchiveItem {
+    ArchiveItem {
+        id: row.id.clone(),
+        category: row.category.clone(),
+        name: row.name.clone(),
+        seed: row.seed.clone(),
+        description: row.description.clone(),
+        notes: row.notes.clone(),
+        galaxy: row.galaxy,
+        coordinates: row.coordinates.clone(),
+        game_version: row.game_version,
+        class_name: row.class_name.clone(),
+        ship_type: row.ship_type.clone(),
+        filename: row.filename.clone(),
+        extra: extra_from_json(row.extra),
+        identity_seed: row.identity_seed.clone(),
+        tags: tags_from_contract(row.tags),
+        screenshot_path: row.screenshot_path.clone(),
+    }
+}
+
+pub fn detail_from_contract(row: archive.contract.ItemDetail) -> ArchiveDetail {
+    let extra = extra_from_json_all(row.extra)
+    let item = ArchiveItem {
+        id: row.id.clone(),
+        category: row.category.clone(),
+        name: row.name.clone(),
+        seed: row.seed.clone(),
+        description: row.description.clone(),
+        notes: row.notes.clone(),
+        galaxy: row.galaxy,
+        coordinates: row.coordinates.clone(),
+        game_version: row.game_version,
+        class_name: row.class_name.clone(),
+        ship_type: row.ship_type.clone(),
+        filename: row.filename.clone(),
+        extra: extra,
+        identity_seed: row.identity_seed.clone(),
+        tags: tags_from_contract(row.tags),
+        screenshot_path: row.screenshot_path.clone(),
+    }
+    ArchiveDetail {
+        item: item,
+        payload_json: row.payload.encode(),
+        metadata_json: row.metadata.encode(),
+        source_save_id: row.source_save_id.clone(),
+    }
+}
+
+pub fn item_to_core(item: ArchiveItem) -> archive.core.ArchivedItemSummary {
+    let tags = Vec.new<archive.core.ArchivedItemTag>()
+    for tag in item.tags {
+        tags.push(archive.core.ArchivedItemTag { slug: tag.slug.clone(), label: tag.label.clone() })
+    }
+    archive.core.ArchivedItemSummary {
+        id: item.id.clone(),
+        category: item.category.clone(),
+        name: item.name.clone(),
+        seed: item.seed.clone(),
+        description: item.description.clone(),
+        notes: item.notes.clone(),
+        galaxy: item.galaxy,
+        coordinates: item.coordinates.clone(),
+        game_version: item.game_version,
+        class_name: item.class_name.clone(),
+        ship_type: item.ship_type.clone(),
+        filename: item.filename.clone(),
+        extra: extra_map(item.extra),
+        identity_seed: item.identity_seed.clone(),
+        tags: tags,
+        screenshot_path: item.screenshot_path.clone(),
+    }
+}
+
+pub fn item_title(item: ArchiveItem) -> str {
+    let trimmed = item.description.trim()
+    if trimmed.is_empty() { item.name.clone() } else { trimmed }
+}
+
+pub fn tag_labels(item: ArchiveItem) -> Vec<str> {
+    let out = Vec.new<str>()
+    for tag in item.tags { out.push(tag.label.clone()) }
+    out
+}
+
+pub fn url_from_core(state: archive.core.ArchiveUrlState) -> ArchiveUrlUi {
+    ArchiveUrlUi {
+        class_name: state.class_name.clone(),
+        item_type: state.item_type.clone(),
+        tags: state.tags.clone(),
+        galaxy_display: state.galaxy_display,
+        q: state.q.clone(),
+        view: state.view.clone(),
+    }
+}
+
+pub fn url_to_core(state: ArchiveUrlUi) -> archive.core.ArchiveUrlState {
+    archive.core.ArchiveUrlState {
+        class_name: state.class_name.clone(),
+        item_type: state.item_type.clone(),
+        tags: state.tags.clone(),
+        galaxy_display: state.galaxy_display,
+        q: state.q.clone(),
+        view: state.view.clone(),
+    }
+}
+
+pub fn options_from_contract(row: archive.contract.FilterOptionsOut) -> ArchiveFilterOptionsUi {
+    let groups = Vec.new<ArchiveTypeGroupUi>()
+    for group in row.type_groups {
+        groups.push(ArchiveTypeGroupUi { id: group.id.clone(), label: group.label.clone(), types: group.types.clone() })
+    }
+    ArchiveFilterOptionsUi {
+        classes: row.classes.clone(),
+        types: row.types.clone(),
+        type_groups: groups,
+        galaxies: row.galaxies.clone(),
+        tags: tags_from_contract(row.tags),
+    }
+}
+
+pub fn options_to_core(row: ArchiveFilterOptionsUi) -> archive.core.ArchiveFilterOptions {
+    let groups = Vec.new<archive.core.ArchiveTypeGroup>()
+    for group in row.type_groups {
+        groups.push(archive.core.ArchiveTypeGroup { id: group.id.clone(), label: group.label.clone(), types: group.types.clone() })
+    }
+    let tags = Vec.new<archive.core.ArchivedItemTag>()
+    for tag in row.tags {
+        tags.push(archive.core.ArchivedItemTag { slug: tag.slug.clone(), label: tag.label.clone() })
+    }
+    archive.core.ArchiveFilterOptions {
+        classes: row.classes.clone(),
+        types: row.types.clone(),
+        type_groups: groups,
+        galaxies: row.galaxies.clone(),
+        tags: tags,
+    }
+}
+
+pub fn options_from_core(row: archive.core.ArchiveFilterOptions) -> ArchiveFilterOptionsUi {
+    let groups = Vec.new<ArchiveTypeGroupUi>()
+    for group in row.type_groups {
+        groups.push(ArchiveTypeGroupUi { id: group.id.clone(), label: group.label.clone(), types: group.types.clone() })
+    }
+    let tags = Vec.new<ArchiveTag>()
+    for tag in row.tags {
+        tags.push(ArchiveTag { slug: tag.slug.clone(), label: tag.label.clone() })
+    }
+    ArchiveFilterOptionsUi {
+        classes: row.classes.clone(),
+        types: row.types.clone(),
+        type_groups: groups,
+        galaxies: row.galaxies.clone(),
+        tags: tags,
+    }
+}
+
+pub fn archive_has_filters(state: ArchiveUrlUi) -> bool {
+    state.class_name.is_some() || state.item_type.is_some() || state.tags.len() > 0u64 || (state.q is .Some(q) && !q.trim().is_empty())
+}
+
+pub fn matching_session_slot(session: SaveSession, item: ArchiveItem) -> Option<str> {
+    if session.status != SessionStatus.Ready { return .None }
+    let .Some(category) = archive.core.session_category_for_archived(item.category, item.ship_type, extra_map(item.extra)) else { return .None }
+    let slots = session.items_of(category)
+    let needles = Vec.new<str>()
+    if item.identity_seed is .Some(seed) {
+        let normalized = std.text.ascii_lower_str(seed)
+        if !normalized.is_empty() && normalized != "0x0" { needles.push(normalized) }
+    }
+    let seed = std.text.ascii_lower_str(item.seed)
+    if !seed.is_empty() && seed != "0x0" { needles.push(seed) }
+    if needles.len() == 0u64 { return .None }
+    for slot in slots {
+        if slot.empty || slot.readonly { continue }
+        let slot_seed = std.text.ascii_lower_str(slot.seed)
+        for needle in needles {
+            if slot_seed == needle {
+                if !slot.slot_label.is_empty() { return .Some(slot.slot_label.clone()) }
+                return .Some("${slot.index + 1u64}")
+            }
+        }
+    }
+    .None
+}
+
+pub fn iso_from_unix_ms(ms: i64) -> str {
+    let dt = std.time.utc(std.time.Timestamp { ns: ms.saturating_mul(1_000_000i64) })
+    let month = pad2_u8(dt.date.month)
+    let day = pad2_u8(dt.date.day)
+    let hour = pad2_u8(dt.time.hour)
+    let minute = pad2_u8(dt.time.minute)
+    let second = pad2_u8(dt.time.second)
+    "${dt.date.year}-$month-${day}T$hour:$minute:${second}.000Z"
+}
+
+priv fn pad2_u8(n: u8) -> str {
+    if n < 10u8 { "0$n" } else { "$n" }
+}
+
+pub fn rpc_error_text(reply: Result<web.Response, web.NetError>, fallback: str) -> str {
+    match reply {
+        .Ok(res) => {
+            let parsed = try std.json.decode<archive.contract.RpcErrorBody>(res.text())
+            if parsed is .Ok(body) {
+                if !body.message.is_empty() { return body.message.clone() }
+            }
+            if !res.text().is_empty() { return res.text() }
+            fallback.clone()
+        },
+        .Err(_) => fallback.clone(),
+    }
+}
+
+test "titulo do card prefere a descricao" {
+    let item = ArchiveItem { name: "Horizon", description: "  Nave azul  " }
+    assert item_title(item) == "Nave azul"
+    let bare = ArchiveItem { name: "Horizon", description: "   " }
+    assert item_title(bare) == "Horizon"
+}
+
+test "url da ilha ida e volta no core" {
+    let parsed = url_from_core(archive.core.parse_archive_search("class=s&view=table&q=asa"))
+    assert parsed.class_name == .Some("S")
+    assert parsed.view == "table"
+    assert parsed.q == .Some("asa")
+    let href = archive.core.archive_search_href("/", url_to_core(parsed))
+    assert href.contains("class=S")
+    assert href.contains("view=table")
+}

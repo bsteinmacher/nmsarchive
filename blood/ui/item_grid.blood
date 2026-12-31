@@ -1,0 +1,114 @@
+namespace archive.ui
+
+priv const THUMB_CLASS: str = "aspect-video w-full rounded-lg object-cover outline outline-1 outline-[oklch(0_0_0_/_0.1)] dark:outline-[oklch(1_0_0_/_0.1)]"
+
+pub fn draw_item_thumb<M: std.Storable>(mut v: web.View<M>, path: Option<str>, alt: str) {
+    if archive.core.screenshot_public_url(path) is .Some(src) {
+        v.el("img", class: THUMB_CLASS) { v =>
+            v.attr("src", src)
+            v.attr("alt", alt)
+        }
+        return
+    }
+    v.div(class: "aspect-video w-full rounded-lg bg-muted/40") { v =>
+        v.attr("aria-hidden", "true")
+    }
+}
+
+priv fn draw_grid_card<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: ArchiveItem,
+    session: SaveSession,
+    menu: DropdownMenu,
+    select_msg: M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    let title = item_title(item)
+    let item_id = item.id.clone()
+    let key = "card-$item_id"
+    let open_key = "open-$item_id"
+    let details = fill_named(message("common.detailsOf"), "title", title)
+    let slot = matching_session_slot(session, item)
+    let tags = tag_labels(item)
+    v.el("li", key: key.clone()) { v =>
+        v.el("article", class: "relative flex h-full min-h-11 w-full cursor-pointer flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10") { v =>
+            draw_grid_card_body(mut v, item, open_key, details, title, slot, tags, select_msg.clone())
+            v.div(class: "relative z-10 mt-auto") { v =>
+                let send_id = item_id.clone()
+                draw_archive_item_actions(mut v, item_id.clone(), menu, { move ev => menu_send(send_id.clone(), move ev) }, select_msg.clone())
+            }
+        }
+    }
+}
+
+priv fn draw_grid_card_body<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    item: ArchiveItem,
+    open_key: str,
+    details: str,
+    title: str,
+    slot: Option<str>,
+    tags: Vec<str>,
+    select_msg: M,
+) {
+    draw_card_open_target(mut v, open_key, details, select_msg)
+    draw_item_thumb(mut v, item.screenshot_path.clone(), "")
+    if slot is .Some(label) {
+        let badge = fill_named(message("common.inSaveSlot"), "slot", label)
+        v.div(class: "flex flex-wrap items-center gap-2") { v =>
+            v.span(class: "rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary") { v =>
+                v.text(badge.clone())
+            }
+        }
+    }
+    v.div(class: "min-w-0") { v =>
+        v.p(class: "font-heading text-base font-medium break-words") { v =>
+            v.text(title.clone())
+        }
+    }
+    if tags.len() > 0u64 { draw_item_tags(mut v, tags.clone()) }
+}
+
+pub fn draw_item_grid<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    items: Vec<ArchiveItem>,
+    session: SaveSession,
+    menus: Vec<(str, DropdownMenu)>,
+    on_select: (move str) -> M,
+    menu_send: (move str, move DropdownMenu.Event) -> M,
+) {
+    let selects = Vec.new<M>()
+    for i in 0..items.len() {
+        selects.push(on_select(items[i].id.clone()))
+    }
+    v.el("ul", class: "grid gap-4 sm:grid-cols-2 xl:grid-cols-3") { v =>
+        for i in 0..items.len() {
+            let item = items[i].clone()
+            let menu = menu_for(menus, item.id.clone())
+            draw_grid_card(mut v, item, session, menu, selects[i].clone(), menu_send)
+        }
+    }
+}
+
+pub fn menu_for(menus: Vec<(str, DropdownMenu)>, id: str) -> DropdownMenu {
+    for row in menus {
+        if row.0 == id { return row.1 }
+    }
+    DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+}
+
+test "grade mostra titulo, tags e detalhes" {
+    let item = ArchiveItem {
+        id: "1",
+        name: "Horizon",
+        description: "Nave azul",
+        tags: [ArchiveTag { slug: "s-class", label: "S Class" }],
+    }
+    let html = web.render_html { v =>
+        draw_item_grid(mut v, [item.clone()], SaveSession {}, [], { move _id => () }, { move _id, move _ev => () })
+    }
+    assert html.contains("Nave azul")
+    assert html.contains("S Class")
+    assert html.contains("Ver detalhes")
+    assert html.contains("Ver detalhes de Nave azul")
+}

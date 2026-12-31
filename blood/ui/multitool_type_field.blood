@@ -1,0 +1,42 @@
+namespace archive.ui
+
+pub fn draw_multitool_type_field<M: std.Storable>(
+    mut v: web.View<M>,
+    id: str,
+    value: str,
+    disabled: bool,
+    send: (move str) -> M,
+) {
+    let extra = if !value.is_empty() && !archive.core.is_multitool_type(value) { value.clone() } else { "" }
+    v.div(class: "grid gap-2") { v =>
+        draw_label(mut v, "") { v =>
+            v.attr("for", id.clone())
+            v.text(message("archive.columns.itemType"))
+        }
+        v.el("select", key: id.clone(), class: SELECT_CLASS, disabled: disabled) { v =>
+            v.attr("id", id.clone())
+            v.value(value.clone())
+            v.on(web.CHANGE) { ev => .Some(send(ev.value.clone())) }
+            draw_option(mut v, "", message("archive.chooseType"))
+            for typ in archive.core.multitool_types() {
+                let shown = game_term_label(typ)
+                draw_option(mut v, typ.clone(), shown.clone())
+            }
+            if !extra.is_empty() {
+                let shown = game_term_label(extra.clone())
+                draw_option(mut v, extra.clone(), shown.clone())
+            }
+        }
+    }
+}
+
+test "tipo da multi-tool lista os valores em portugues" {
+    let html = web.render_html { v =>
+        draw_multitool_type_field(mut v, "mt-type", "Rifle", false, { move _s => () })
+    }
+    assert html.contains("Tipo")
+    assert html.contains("Escolha o tipo")
+    assert html.contains("Pistola")
+    assert html.contains("Rifle")
+    assert html.contains("Cajado voltaico")
+}

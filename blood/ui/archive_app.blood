@@ -1,0 +1,591 @@
+namespace archive.ui
+
+pub fn is_archive_route(route: AppRoute) -> bool {
+    match route {
+        .Home | .Archive | .ArchiveCategory(_) => true,
+        _ => false,
+    }
+}
+
+pub fn archive_apply_search(mut a: ArchiveUi, path: str, search: str) {
+    a.search = search.clone()
+    a.url = url_from_core(archive.core.parse_archive_search(search))
+    apply_stored_view(mut a.url, search, a.stored_view)
+    let _ = path
+}
+
+pub fn archive_reload(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    if !is_archive_route(s.route) { return }
+    let category = archive_route_category(s.route)
+    s.archive.loading = true
+    s.archive.error = ""
+    if (category ?? "") == "freighter" {
+        s.archive.pending_list = c.fetch(list_items_request(.Some("freighter"), s.archive.url)).raw()
+        s.archive.pending_list_b = 0u64
+        s.archive.pending_list_c = 0u64
+        s.archive.pending_opts = c.fetch(filter_options_request(.Some("freighter"))).raw()
+        s.archive.pending_opts_b = 0u64
+        s.archive.pending_opts_c = 0u64
+    } else if (category ?? "") == "base" {
+        s.archive.pending_list = c.fetch(list_items_request(.Some("base"), s.archive.url)).raw()
+        s.archive.pending_list_b = c.fetch(list_items_request(.Some("deepspace"), s.archive.url)).raw()
+        s.archive.pending_list_c = c.fetch(list_items_request(.Some("spacestation"), s.archive.url)).raw()
+        s.archive.pending_opts = c.fetch(filter_options_request(.Some("base"))).raw()
+        s.archive.pending_opts_b = c.fetch(filter_options_request(.Some("deepspace"))).raw()
+        s.archive.pending_opts_c = c.fetch(filter_options_request(.Some("spacestation"))).raw()
+    } else {
+        s.archive.pending_list = c.fetch(list_items_request(category, s.archive.url)).raw()
+        s.archive.pending_list_b = 0u64
+        s.archive.pending_list_c = 0u64
+        s.archive.pending_opts = c.fetch(filter_options_request(category)).raw()
+        s.archive.pending_opts_b = 0u64
+        s.archive.pending_opts_c = 0u64
+    }
+    s.archive.pending_tags = c.fetch(list_tags_request()).raw()
+}
+
+priv fn reply_ok(reply: Result<web.Response, web.NetError>) -> Option<str> {
+    match reply {
+        .Ok(res) => {
+            if res.status == 200u16 { return .Some(res.text()) }
+            .None
+        },
+        .Err(_) => .None,
+    }
+}
+
+priv fn merge_base_options(a: ArchiveUi) -> ArchiveFilterOptionsUi {
+    options_from_core(archive.core.merge_archive_filter_options([
+        options_to_core(a.options_base),
+        options_to_core(a.options_deep),
+        options_to_core(a.options_station),
+    ]))
+}
+
+pub fn archive_handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) -> bool {
+    if id == s.archive.pending_list {
+        s.archive.pending_list = 0u64
+        if reply_ok(reply.clone()) is .Some(text) {
+            if decode_list(text) is .Some(out) {
+                let items = items_from_list(out)
+                if (archive_route_category(s.route) ?? "") == "freighter" {
+                    s.archive.freighters = items.clone()
+                    let split = split_freighter_archive(items)
+                    s.archive.total = (split.0.len() + split.1.len()).to_i64()
+                } else if (archive_route_category(s.route) ?? "") == "base" {
+                    s.archive.planet_bases = items
+                } else {
+                    s.archive.total = out.total
+                    s.archive.items = items
+                }
+            }
+        } else {
+            s.archive.error = rpc_error_text(reply, message("common.loadingArchive"))
+        }
+        archive_finish_load(mut s)
+        return true
+    }
+    if id == s.archive.pending_list_b {
+        s.archive.pending_list_b = 0u64
+        if reply_ok(reply.clone()) is .Some(text) {
+            if decode_list(text) is .Some(out) { s.archive.deepspace = items_from_list(out) }
+        } else {
+            s.archive.error = rpc_error_text(reply, message("common.loadingArchive"))
+        }
+        archive_finish_load(mut s)
+        return true
+    }
+    if id == s.archive.pending_list_c {
+        s.archive.pending_list_c = 0u64
+        if reply_ok(reply.clone()) is .Some(text) {
+            if decode_list(text) is .Some(out) { s.archive.stations = items_from_list(out) }
+        } else {
+            s.archive.error = rpc_error_text(reply, message("common.loadingArchive"))
+        }
+        archive_finish_load(mut s)
+        return true
+    }
+    if id == s.archive.pending_opts {
+        s.archive.pending_opts = 0u64
+        if reply_ok(reply) is .Some(text) {
+            if decode_options(text) is .Some(out) {
+                let opts = options_from_contract(out)
+                if (archive_route_category(s.route) ?? "") == "base" {
+                    s.archive.options_base = opts
+                    s.archive.options = merge_base_options(s.archive)
+                } else {
+                    s.archive.options = opts
+                }
+            }
+        }
+        return true
+    }
+    if id == s.archive.pending_opts_b {
+        s.archive.pending_opts_b = 0u64
+        if reply_ok(reply) is .Some(text) {
+            if decode_options(text) is .Some(out) {
+                s.archive.options_deep = options_from_contract(out)
+                s.archive.options = merge_base_options(s.archive)
+            }
+        }
+        return true
+    }
+    if id == s.archive.pending_opts_c {
+        s.archive.pending_opts_c = 0u64
+        if reply_ok(reply) is .Some(text) {
+            if decode_options(text) is .Some(out) {
+                s.archive.options_station = options_from_contract(out)
+                s.archive.options = merge_base_options(s.archive)
+            }
+        }
+        return true
+    }
+    if id == s.archive.pending_tags {
+        s.archive.pending_tags = 0u64
+        if reply_ok(reply) is .Some(text) { s.archive.all_tags = decode_tags(text) }
+        return true
+    }
+    if id == s.archive.pending_get {
+        s.archive.pending_get = 0u64
+        s.archive.detail_loading = false
+        if reply_ok(reply.clone()) is .Some(text) {
+            if decode_detail(text) is .Some(detail) {
+                s.archive.detail = .Some(detail.clone())
+                s.archive.draft = draft_from_detail(detail)
+                s.archive.editing = false
+                s.archive.confirm_delete = false
+                s.archive.detail_error = ""
+            } else {
+                s.archive.detail_error = message("common.failExport")
+            }
+        } else {
+            s.archive.detail_error = rpc_error_text(reply, message("common.failExport"))
+        }
+        return true
+    }
+    if id == s.archive.pending_export {
+        s.archive.pending_export = 0u64
+        if reply_ok(reply.clone()) is .Some(text) {
+            if decode_detail(text) is .Some(detail) {
+                if s.archive.export_apply {
+                    if s.session.status != SessionStatus.Ready {
+                        c.navigate("/save")
+                    }
+                } else {
+                    archive_download_detail(detail, s.now_ms, mut c)
+                    let _ = push_toast(mut s.toasts, message("common.exportedNmsitem"), .Success, s.now_ms)
+                }
+            } else {
+                let _ = push_toast(mut s.toasts, message("common.failExport"), .Error, s.now_ms)
+            }
+        } else {
+            let key = if s.archive.export_apply { "common.failApply" } else { "common.failExport" }
+            let _ = push_toast(mut s.toasts, rpc_error_text(reply, message(key)), .Error, s.now_ms)
+        }
+        s.archive.export_apply = false
+        return true
+    }
+    if id == s.archive.pending_update {
+        s.archive.pending_update = 0u64
+        s.archive.update_pending = false
+        if reply_ok(reply.clone()) is .Some(_) {
+            let _ = push_toast(mut s.toasts, message("common.editsSaved"), .Success, s.now_ms)
+            s.archive.editing = false
+            if !s.archive.selected_id.is_empty() {
+                s.archive.pending_get = c.fetch(get_item_request(s.archive.selected_id)).raw()
+            }
+            archive_reload(mut s, mut c)
+            s.pending_counts = c.fetch(web.Request.post_json(archive.contract.items_counts().path, archive.contract.Empty {})).raw()
+        } else {
+            let _ = push_toast(mut s.toasts, rpc_error_text(reply, message("common.failUpdate")), .Error, s.now_ms)
+        }
+        return true
+    }
+    if id == s.archive.pending_delete {
+        s.archive.pending_delete = 0u64
+        s.archive.delete_pending = false
+        if reply_ok(reply.clone()) is .Some(_) {
+            let name = if s.archive.detail is .Some(detail) { detail.item.name.clone() } else { "" }
+            let _ = push_toast(mut s.toasts, fill_named(message("archive.leftArchive"), "name", name), .Success, s.now_ms)
+            archive_close_detail(mut s, mut c)
+            archive_reload(mut s, mut c)
+            s.pending_counts = c.fetch(web.Request.post_json(archive.contract.items_counts().path, archive.contract.Empty {})).raw()
+        } else {
+            let _ = push_toast(mut s.toasts, rpc_error_text(reply, message("common.failDelete")), .Error, s.now_ms)
+        }
+        return true
+    }
+    if id == s.archive.pending_shot {
+        s.archive.pending_shot = 0u64
+        s.archive.shot_pending = false
+        match reply {
+            .Ok(res) => {
+                if res.status == 200u16 {
+                    if screenshot_path_from_reply(res.text()) is .Some(path) {
+                        s.archive.draft.screenshot_path = .Some(path)
+                        s.archive.shot_error = ""
+                    } else {
+                        s.archive.shot_error = message("common.failScreenshot")
+                    }
+                } else {
+                    s.archive.shot_error = rpc_error_text(.Ok(res.clone()), message("common.failScreenshot"))
+                }
+            },
+            .Err(_) => { s.archive.shot_error = message("common.failScreenshot") },
+        }
+        return true
+    }
+    if id == s.archive.pending_shot_get {
+        s.archive.pending_shot_get = 0u64
+        match reply {
+            .Ok(res) => {
+                if res.status == 200u16 {
+                    s.archive.pending_shot = c.fetch(screenshot_upload_request(res.body.clone())).raw()
+                } else {
+                    s.archive.shot_pending = false
+                    s.archive.shot_error = message("common.failScreenshot")
+                }
+            },
+            .Err(_) => {
+                s.archive.shot_pending = false
+                s.archive.shot_error = message("common.failScreenshot")
+            },
+        }
+        return true
+    }
+    false
+}
+
+priv fn archive_finish_load(mut s: AppState) {
+    if s.archive.pending_list == 0u64 && s.archive.pending_list_b == 0u64 && s.archive.pending_list_c == 0u64 {
+        s.archive.loading = false
+        if (archive_route_category(s.route) ?? "") == "base" {
+            s.archive.total = (s.archive.planet_bases.len() + s.archive.deepspace.len() + s.archive.stations.len()).to_i64()
+        }
+    }
+}
+
+pub fn archive_download_detail(detail: ArchiveDetail, now_ms: i64, mut c: web.Cmds<AppMsg>) {
+    if detail_to_nms_item(detail, iso_from_unix_ms(now_ms)) is .Some(file) {
+        c.download_text(archive.core.nmsitem_file_name(file), archive.core.serialize_nms_item(file), "application/json")
+    }
+}
+
+pub fn archive_close_detail(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    s.archive.selected_id = ""
+    s.archive.detail = .None
+    s.archive.editing = false
+    s.archive.confirm_delete = false
+    s.archive.dialog.close(mut c)
+}
+
+priv fn archive_navigate_filters(mut s: AppState, mut c: web.Cmds<AppMsg>) {
+    s.archive.stored_view = remember_view_attr(s.archive.url.view)
+    let href = archive.core.archive_search_href(s.path, url_to_core(s.archive.url))
+    c.navigate(href, web.NavigateOptions { replace: true })
+    archive_reload(mut s, mut c)
+}
+
+priv fn apply_filter_tags(mut s: AppState, move event: TagInputEvent, mut c: web.Cmds<AppMsg>) {
+    let suggestions = tag_suggestions(s.archive.all_tags, s.archive.url.tags, s.archive.filter_tags.draft)
+    if s.archive.filter_tags.step(move event, s.archive.url.tags, suggestions) is .Some(done) {
+        match done {
+            .Pick(label) => {
+                s.archive.url.tags = apply_tag_pick(s.archive.url.tags, label)
+                archive_navigate_filters(mut s, mut c)
+            },
+            .Remove(i) => {
+                s.archive.url.tags = apply_tag_remove(s.archive.url.tags, i)
+                archive_navigate_filters(mut s, mut c)
+            },
+            _ => {},
+        }
+    }
+}
+
+priv fn apply_item_tags(mut s: AppState, move event: TagInputEvent) {
+    let suggestions = tag_suggestions(s.archive.all_tags, s.archive.draft.tags, s.archive.item_tags.draft)
+    if s.archive.item_tags.step(move event, s.archive.draft.tags, suggestions) is .Some(done) {
+        match done {
+            .Pick(label) => { s.archive.draft.tags = apply_tag_pick(s.archive.draft.tags, label) },
+            .Remove(i) => { s.archive.draft.tags = apply_tag_remove(s.archive.draft.tags, i) },
+            _ => {},
+        }
+    }
+}
+
+pub fn archive_on(mut s: AppState, move msg: ArchiveMsg, mut c: web.Cmds<AppMsg>) {
+    match move msg {
+        .Filter(ev) => {
+            match ev {
+                .Query(q) => {
+                    s.archive.url.q = if q.trim().is_empty() { .None } else { .Some(q) }
+                    archive_navigate_filters(mut s, mut c)
+                },
+                .Class(value) => {
+                    s.archive.url.class_name = if value.is_empty() { .None } else { .Some(value) }
+                    archive_navigate_filters(mut s, mut c)
+                },
+                .Type(value) => {
+                    s.archive.url.item_type = if value.is_empty() { .None } else { .Some(value) }
+                    archive_navigate_filters(mut s, mut c)
+                },
+                .Tags(tag_ev) => apply_filter_tags(mut s, move tag_ev, mut c),
+                .Clear => {
+                    let view = s.archive.url.view.clone()
+                    s.archive.url = ArchiveUrlUi { view: view, tags: [] }
+                    archive_navigate_filters(mut s, mut c)
+                },
+                .Grid => {
+                    s.archive.url.view = "grid"
+                    archive_navigate_filters(mut s, mut c)
+                },
+                .Table => {
+                    s.archive.url.view = "table"
+                    archive_navigate_filters(mut s, mut c)
+                },
+            }
+        },
+        .Select(id) => {
+            s.archive.selected_id = id.clone()
+            s.archive.detail_loading = true
+            s.archive.detail_error = ""
+            s.archive.detail = .None
+            s.archive.dialog.show_modal(web.Id.root().child("item-detail"), mut c)
+            s.archive.pending_get = c.fetch(get_item_request(id)).raw()
+        },
+        .CloseDetail => {
+            if s.archive.confirm_delete {
+                s.archive.confirm_delete = false
+            } else {
+                archive_close_detail(mut s, mut c)
+            }
+        },
+        .DetailEv(ev) => {
+            if s.archive.dialog.step(move ev, mut c) {
+                if s.archive.confirm_delete {
+                    s.archive.confirm_delete = false
+                    s.archive.dialog.show_modal(web.Id.root().child("item-detail"), mut c)
+                } else {
+                    s.archive.selected_id = ""
+                    s.archive.detail = .None
+                    s.archive.editing = false
+                }
+            }
+        },
+        .VersionEv(ev) => { let _ = s.archive.version.step(move ev, mut c) },
+        .CopySeed => {
+            if s.archive.detail is .Some(detail) {
+                c.clipboard_write(detail.item.seed, web.ClipboardOptions { reply_key: "seed" })
+            }
+        },
+        .SeedCopied(ok) => {
+            if ok { let _ = push_toast(mut s.toasts, message("archive.seedCopied"), .Success, s.now_ms) }
+        },
+        .Edit => {
+            if s.archive.detail is .Some(detail) {
+                s.archive.editing = true
+                s.archive.confirm_delete = false
+                let next_type = if detail.item.category == "multitool" {
+                    archive.core.archive_multitool_type(detail.item.ship_type)
+                } else {
+                    detail.item.ship_type.clone()
+                }
+                s.archive.draft.tool_type = next_type.clone()
+                let merged = archive.core.merge_auto_tags(tag_labels(detail.item), archive.core.auto_tags_from_archived(item_to_core(detail.item)))
+                s.archive.draft.tags = if detail.item.category == "multitool" {
+                    archive.core.replace_multitool_type_tag(merged, next_type)
+                } else {
+                    merged
+                }
+            }
+        },
+        .CancelEdit => {
+            if s.archive.detail is .Some(detail) { s.archive.draft = draft_from_detail(detail) }
+            s.archive.editing = false
+        },
+        .SaveEdit => {
+            if s.archive.detail is .Some(detail) {
+                if s.archive.draft.description.trim().is_empty() {
+                    s.archive.detail_error = message("common.emptyTitle")
+                    c.focus(web.Id.root().child("item-title"))
+                    return
+                }
+                s.archive.update_pending = true
+                s.archive.pending_update = c.fetch(update_item_request(detail.item.id, s.archive.draft, detail.item.category, detail.item.extra)).raw()
+            }
+        },
+        .Title(value) => { s.archive.draft.description = value },
+        .Notes(value) => { s.archive.draft.notes = value },
+        .ItemTags(ev) => apply_item_tags(mut s, move ev),
+        .Rank(ev) => {
+            match ev {
+                .Atk(v) => { s.archive.draft.rank_atk = v },
+                .Agi(v) => { s.archive.draft.rank_agi = v },
+                .Hp(v) => { s.archive.draft.rank_hp = v },
+            }
+            let class_name = archive.core.companion_class_from_rank(draft_rank(s.archive.draft))
+            s.archive.draft.tags = archive.core.replace_class_tag(s.archive.draft.tags, class_name)
+        },
+        .ToolType(value) => {
+            s.archive.draft.tool_type = value.clone()
+            s.archive.draft.tags = archive.core.replace_multitool_type_tag(s.archive.draft.tags, value)
+        },
+        .AskDelete => { s.archive.confirm_delete = true },
+        .CancelDelete => { s.archive.confirm_delete = false },
+        .ConfirmDelete => {
+            if !s.archive.selected_id.is_empty() {
+                s.archive.delete_pending = true
+                s.archive.pending_delete = c.fetch(delete_item_request(s.archive.selected_id)).raw()
+            }
+        },
+        .ExportDetail => {
+            if s.archive.detail is .Some(detail) {
+                archive_download_detail(detail, s.now_ms, mut c)
+                let _ = push_toast(mut s.toasts, message("common.exportedNmsitem"), .Success, s.now_ms)
+            }
+        },
+        .ApplyDetail => {
+            if s.session.status != SessionStatus.Ready { c.navigate("/save") }
+        },
+        .OpenSave => { c.navigate("/save") },
+        .Menu(id, ev) => {
+            if menu_step(mut s.archive.menus, id.clone(), move ev, mut c) is .Some(choice) {
+                match export_menu_choice("archive", choice) {
+                    .Download => {
+                        s.archive.export_id = id.clone()
+                        s.archive.export_apply = false
+                        s.archive.pending_export = c.fetch(get_item_request(id)).raw()
+                    },
+                    .Apply => {
+                        if s.session.status != SessionStatus.Ready {
+                            c.navigate("/save")
+                        } else {
+                            s.archive.export_id = id.clone()
+                            s.archive.export_apply = true
+                            s.archive.pending_export = c.fetch(get_item_request(id)).raw()
+                        }
+                    },
+                    .Archive => {},
+                }
+            }
+        },
+        .RemovePhoto => { s.archive.draft.screenshot_path = .None },
+        .PickPhoto => {
+            s.archive.shot_pending = true
+            s.archive.shot_error = ""
+            c.read_files("shot", web.Target.Select("input[data-nms-screenshot]"), web.ReadFilesOptions { max_bytes: SCREENSHOT_SOURCE_MAX_BYTES, max_files: 1u32 })
+        },
+        .Files(result) => {
+            match result {
+                .Ok(files) => {
+                    if files.len() == 0u64 {
+                        s.archive.shot_pending = false
+                        return
+                    }
+                    let file = files[0].clone()
+                    if screenshot_reject_reason(file.mime, file.size) is .Some(reason) {
+                        s.archive.shot_pending = false
+                        s.archive.shot_error = reason
+                        return
+                    }
+                    if screenshot_ready_to_send(file.mime, file.bytes.clone()) {
+                        s.archive.pending_shot = c.fetch(screenshot_upload_request(file.bytes)).raw()
+                    } else {
+                        c.set_doc_attr("data-nms-shot-convert", "1")
+                    }
+                },
+                .Err(_) => {
+                    s.archive.shot_pending = false
+                    s.archive.shot_error = message("common.failScreenshot")
+                },
+            }
+        },
+        .ShotStored(raw) => {
+            c.set_doc_attr("data-nms-shot-convert", "0")
+            if raw is .Some(value) {
+                if value.starts_with("error:") {
+                    s.archive.shot_pending = false
+                    s.archive.shot_error = value[6u64..value.len()].clone()
+                } else if value.starts_with("blob:") || value.starts_with("http") {
+                    s.archive.pending_shot_get = c.fetch(web.Request.get(value)).raw()
+                }
+            }
+        },
+        .ClearFilters => {
+            let view = s.archive.url.view.clone()
+            s.archive.url = ArchiveUrlUi { view: view, tags: [] }
+            archive_navigate_filters(mut s, mut c)
+        },
+    }
+}
+
+pub fn draw_archive_route(mut v: web.View<AppMsg>, s: AppState) {
+    let category = archive_route_category(s.route)
+    let grouped = archive_is_grouped(category)
+    let total: Option<u64> = if s.archive.loading { .None } else { .Some(s.archive.total.to_u64()) }
+    let cat_total = archive_category_total(s.counts, category)
+    draw_archive_home_page(
+        mut v,
+        s.route,
+        s.archive.url,
+        s.archive.options,
+        s.archive.filter_tags,
+        s.archive.all_tags,
+        s.archive.items,
+        s.archive.freighters,
+        s.archive.planet_bases,
+        s.archive.deepspace,
+        s.archive.stations,
+        s.archive.loading,
+        s.archive.error,
+        total,
+        cat_total,
+        s.session,
+        s.archive.menus,
+        { move ev => .Archive(.Filter(move ev)) },
+        { move id => .Archive(.Select(move id)) },
+        { move id, move ev => .Archive(.Menu(move id, move ev)) },
+        .Archive(.ClearFilters),
+        .Archive(.OpenSave),
+    )
+    if !s.archive.selected_id.is_empty() || s.archive.dialog.open {
+        draw_item_detail_dialog(
+            s.archive.dialog,
+            mut v,
+            { move ev => .Archive(.DetailEv(move ev)) },
+            .Archive(.CloseDetail),
+            s.archive.detail_loading,
+            s.archive.detail_error,
+            s.archive.detail,
+            s.archive.draft,
+            s.archive.editing,
+            s.archive.update_pending,
+            s.archive.shot_pending,
+            s.archive.shot_error,
+            s.archive.confirm_delete,
+            s.archive.delete_pending,
+            s.session.status == SessionStatus.Ready,
+            s.archive.item_tags,
+            s.archive.all_tags,
+            .Archive(.CopySeed),
+            .Archive(.Edit),
+            .Archive(.CancelEdit),
+            .Archive(.SaveEdit),
+            .Archive(.AskDelete),
+            .Archive(.CancelDelete),
+            .Archive(.ConfirmDelete),
+            .Archive(.ExportDetail),
+            .Archive(.ApplyDetail),
+            .Archive(.OpenSave),
+            { move value => .Archive(.Title(move value)) },
+            { move value => .Archive(.Notes(move value)) },
+            { move ev => .Archive(.ItemTags(move ev)) },
+            { move ev => .Archive(.Rank(move ev)) },
+            { move value => .Archive(.ToolType(move value)) },
+            .Archive(.RemovePhoto),
+            .Archive(.PickPhoto),
+        )
+    }
+    let _ = grouped
+}

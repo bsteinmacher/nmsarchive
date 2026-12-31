@@ -1,0 +1,19 @@
+namespace archive.ui
+
+pub fn draw_card_open_target<M: std.Storable + std.Clone>(mut v: web.View<M>, key: str, label: str, msg: M) {
+    v.el("button", key: key, class: "absolute inset-0 z-[1] rounded-xl") { v =>
+        v.attr("type", "button")
+        v.attr("tabindex", "-1")
+        v.attr("aria-label", label)
+        v.on_click(msg.clone())
+    }
+}
+
+test "card open target cobre o card e fica fora do tab" {
+    let html = web.render_html { v =>
+        draw_card_open_target(mut v, "open", "Ver detalhes de Horizon", ())
+    }
+    assert html.contains("aria-label=\"Ver detalhes de Horizon\"")
+    assert html.contains("tabindex=\"-1\"")
+    assert html.contains("absolute inset-0")
+}

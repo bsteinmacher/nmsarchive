@@ -20,6 +20,13 @@ pub fn route_path_only(raw: str) -> str {
     no_hash[0u64..query_at].clone()
 }
 
+pub fn route_query_only(raw: str) -> str {
+    let hash_at = raw.find("#") ?? raw.len()
+    let no_hash = raw[0u64..hash_at].clone()
+    let query_at = no_hash.find("?") ?? return ""
+    no_hash[query_at + 1u64..no_hash.len()].clone()
+}
+
 pub fn parse_app_route(raw: str) -> AppRoute {
     let path = route_path_only(raw)
     if path.is_empty() || path == "/" { return .Home }

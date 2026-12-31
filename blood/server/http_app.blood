@@ -378,9 +378,15 @@ priv fn handle_rpc(req: http.Request) -> http.Response needs { sql.Db, sql.sqlit
             description: input.description,
             notes: input.notes,
             tags: input.tags,
-            screenshot_path: if input.screenshot_path is .Some(path_value) { .Some(.Some(path_value)) } else { .None },
-            class_name: if input.class_name is .Some(value) { .Some(.Some(value)) } else { .None },
-            ship_type: if input.ship_type is .Some(value) { .Some(.Some(value)) } else { .None },
+            screenshot_path: if input.screenshot_path is .Some(path_value) {
+                if path_value.is_empty() { .Some(.None) } else { .Some(.Some(path_value)) }
+            } else { .None },
+            class_name: if input.class_name is .Some(value) {
+                if value.is_empty() { .Some(.None) } else { .Some(.Some(value)) }
+            } else { .None },
+            ship_type: if input.ship_type is .Some(value) {
+                if value.is_empty() { .Some(.None) } else { .Some(.Some(value)) }
+            } else { .None },
             extra: extra,
         }) catch { ArchiveError { code, message } => return rpc_fail(archive_status(code), code, message), sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), std.sys.IoError { .. } => return rpc_fail(500u16, "INTERNAL_SERVER_ERROR", "Falha no arquivo."), }
         return json_ok(summary_out(updated))

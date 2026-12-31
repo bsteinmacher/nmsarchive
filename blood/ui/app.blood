@@ -6,6 +6,7 @@ pub struct AppProps {
     pub path: str = "/"
     pub sidebar_open: bool = true
     pub theme: str = "dark"
+    pub stored_view: str = ""
 }
 
 @derive(Eq, Show, web.Wire)
@@ -30,6 +31,7 @@ pub struct AppState {
     pub pending_write: u64
     pub mapping_bytes: Vec<u8>
     pub folder_cards: Vec<(str, bool)>
+    pub archive: ArchiveUi
 }
 
 @derive(Eq, Show)
@@ -53,6 +55,7 @@ pub enum AppMsg {
     ToggleCard(str)
     Tick
     Dismiss(u64)
+    Archive(ArchiveMsg)
     Noop
 }
 
@@ -79,6 +82,7 @@ pub fn app_init(move p: AppProps) -> AppState {
         pending_write: 0u64,
         mapping_bytes: [],
         folder_cards: [],
+        archive: ArchiveUi { stored_view: p.stored_view.clone() },
     }
 }
 
@@ -106,6 +110,8 @@ pub fn app_mount(mut s: AppState, env: web.Env, mut c: web.Cmds<AppMsg>) {
     s.pending_counts = c.fetch(web.Request.post_json(archive.contract.items_counts().path, archive.contract.Empty {})).raw()
     s.pending_folder = c.fetch(web.Request.get("/api/game-folder")).raw()
     s.location.scanning = true
+    archive_apply_search(mut s.archive, env.path, env.query)
+    archive_reload(mut s, mut c)
 }
 
 pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
@@ -121,6 +127,9 @@ pub fn app_listen(s: AppState, mut sub: web.Subs<AppMsg>) {
     }
     sub.storage(THEME_STORAGE_KEY) { move v => .ThemeStored(move v) }
     sub.storage(ACTIVITY_RAIL_STORAGE_KEY) { move v => .RailStored(move v) }
+    sub.storage(SCREENSHOT_STORAGE_KEY) { move v => .Archive(.ShotStored(move v)) }
+    sub.clipboard("seed") { ok => .Archive(.SeedCopied(ok)) }
+    sub.files("shot") { move result => .Archive(.Files(move result)) }
     sub.every("toast-prune", std.time.seconds(1), .Tick)
     sub.responses { id, move reply =>
         .Counts(id.raw(), move reply)
@@ -137,14 +146,16 @@ priv fn reply_text(reply: Result<web.Response, web.NetError>) -> Option<(u16, st
 pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
     match move msg {
         .Routed(route) => {
-            if app_route_path(route) == s.path { c.skip_draw(); return }
+            if app_route_path(route) == s.path && !is_archive_route(route) { c.skip_draw(); return }
             apply_route(mut s, route)
             close_mobile_nav(mut s, mut c)
+            if is_archive_route(route) { archive_reload(mut s, mut c) }
         },
         .Go(route) => {
             apply_route(mut s, route)
             close_mobile_nav(mut s, mut c)
             c.navigate(app_route_href(route))
+            if is_archive_route(route) { archive_reload(mut s, mut c) }
         },
         .ToggleSidebar => {
             if s.mobile {
@@ -215,6 +226,7 @@ pub fn app_on(mut s: AppState, move msg: AppMsg, mut c: web.Cmds<AppMsg>) {
         },
         .Tick => { let _ = s.toasts.prune_expired(s.now_ms) },
         .Dismiss(id) => { let _ = s.toasts.dismiss(id) },
+        .Archive(msg) => archive_on(mut s, move msg, mut c),
         .Noop => {},
     }
 }
@@ -242,6 +254,7 @@ priv fn card_open(rows: Vec<(str, bool)>, key: str) -> bool {
 }
 
 priv fn handle_fetch(mut s: AppState, id: u64, reply: Result<web.Response, web.NetError>, mut c: web.Cmds<AppMsg>) {
+    if archive_handle_fetch(mut s, id, reply.clone(), mut c) { return }
     if id == s.pending_counts {
         s.pending_counts = 0u64
         if reply_text(reply) is .Some(got) {
@@ -327,6 +340,7 @@ priv fn draw_home_placeholder(mut v: web.View<AppMsg>, route: AppRoute, s: AppSt
                 }
             })
         },
+        .Home | .Archive | .ArchiveCategory(_) => draw_archive_route(mut v, s),
         _ => {},
     }
 }
@@ -335,6 +349,7 @@ pub fn app_draw(s: AppState, mut v: web.View<AppMsg>) {
     v.div(class: "min-h-svh bg-background text-foreground") { v =>
         if s.session.dirty { v.attr("data-nms-dirty", "true") } else { v.attr("data-nms-dirty", "false") }
         v.attr("data-nms-sidebar", if s.sidebar.open { "true" } else { "false" })
+        v.attr("data-nms-view", remember_view_attr(s.archive.url.view))
         draw_app_shell(
             mut v,
             s.path,
@@ -400,4 +415,17 @@ test "rota save mostra o card da pasta do jogo" {
     assert html.contains("Pasta do jogo")
     assert html.contains("Abrir pasta do jogo")
     assert !html.contains("Abrir arquivo avulso")
+}
+
+test "home do arquivo pede a lista e mostra o vazio" {
+    let t = web.TestApp.new(island_app(), AppProps { path: "/", sidebar_open: true, theme: "dark" })?
+    let fetches = t.fetches()
+    assert fetches.len() >= 2u64
+    let html = t.render_html()
+    assert html.contains("Personal Archive")
+    assert html.contains("Buscar")
+    t.emit_route("/archive/ship")
+    assert t.state().path == "/archive/ship"
+    let ship = t.render_html()
+    assert ship.contains("Naves")
 }

@@ -1,0 +1,124 @@
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct ArchiveUi {
+    pub search: str = ""
+    pub url: ArchiveUrlUi = ArchiveUrlUi {}
+    pub stored_view: str = ""
+    pub items: Vec<ArchiveItem> = []
+    pub total: i64 = 0i64
+    pub loading: bool = false
+    pub error: str = ""
+    pub options: ArchiveFilterOptionsUi = ArchiveFilterOptionsUi {}
+    pub options_base: ArchiveFilterOptionsUi = ArchiveFilterOptionsUi {}
+    pub options_deep: ArchiveFilterOptionsUi = ArchiveFilterOptionsUi {}
+    pub options_station: ArchiveFilterOptionsUi = ArchiveFilterOptionsUi {}
+    pub all_tags: Vec<ArchiveTag> = []
+    pub filter_tags: TagInputState = TagInputState {}
+    pub item_tags: TagInputState = TagInputState {}
+    pub freighters: Vec<ArchiveItem> = []
+    pub planet_bases: Vec<ArchiveItem> = []
+    pub deepspace: Vec<ArchiveItem> = []
+    pub stations: Vec<ArchiveItem> = []
+    pub selected_id: str = ""
+    pub detail: Option<ArchiveDetail> = .None
+    pub detail_loading: bool = false
+    pub detail_error: str = ""
+    pub draft: ItemDetailDraft = ItemDetailDraft {}
+    pub editing: bool = false
+    pub confirm_delete: bool = false
+    pub dialog: web.ui.Dialog = web.ui.Dialog.new()
+    pub version: web.ui.Dialog = web.ui.Dialog.new()
+    pub menus: Vec<(str, DropdownMenu)> = []
+    pub pending_list: u64 = 0u64
+    pub pending_list_b: u64 = 0u64
+    pub pending_list_c: u64 = 0u64
+    pub pending_opts: u64 = 0u64
+    pub pending_opts_b: u64 = 0u64
+    pub pending_opts_c: u64 = 0u64
+    pub pending_tags: u64 = 0u64
+    pub pending_get: u64 = 0u64
+    pub pending_update: u64 = 0u64
+    pub pending_delete: u64 = 0u64
+    pub pending_export: u64 = 0u64
+    pub pending_shot: u64 = 0u64
+    pub pending_shot_get: u64 = 0u64
+    pub export_id: str = ""
+    pub export_apply: bool = false
+    pub shot_pending: bool = false
+    pub shot_error: str = ""
+    pub update_pending: bool = false
+    pub delete_pending: bool = false
+}
+
+@derive(Eq, Show)
+pub enum ArchiveMsg {
+    Filter(ArchiveFilterEvent)
+    Select(str)
+    CloseDetail
+    DetailEv(web.ui.Dialog.Event)
+    VersionEv(web.ui.Dialog.Event)
+    CopySeed
+    SeedCopied(bool)
+    Edit
+    CancelEdit
+    SaveEdit
+    Title(str)
+    Notes(str)
+    ItemTags(TagInputEvent)
+    Rank(CompanionRankEvent)
+    ToolType(str)
+    AskDelete
+    CancelDelete
+    ConfirmDelete
+    ExportDetail
+    ApplyDetail
+    OpenSave
+    Menu(str, DropdownMenu.Event)
+    RemovePhoto
+    PickPhoto
+    Files(Result<Vec<web.FileData>, web.FileError>)
+    ShotStored(Option<str>)
+    ClearFilters
+}
+
+pub fn archive_category_total(counts: Vec<(str, i64)>, category: Option<str>) -> i64 {
+    if category is .None { return counts_total(counts) }
+    let slug = category ?? ""
+    if slug == "base" {
+        return category_count(counts, "base") + category_count(counts, "deepspace") + category_count(counts, "spacestation")
+    }
+    category_count(counts, slug)
+}
+
+pub fn remember_view_attr(view: str) -> str {
+    if view == "table" { "table" } else { "grid" }
+}
+
+pub fn apply_stored_view(mut url: ArchiveUrlUi, search: str, stored: str) {
+    if search.contains("view=") { return }
+    if stored == "table" || stored == "grid" { url.view = stored.clone() }
+}
+
+pub fn menu_step(mut menus: Vec<(str, DropdownMenu)>, id: str, move event: DropdownMenu.Event, mut c: web.Cmds<AppMsg>) -> Option<u64> {
+    let next = Vec.new<(str, DropdownMenu)>()
+    let chosen: Option<u64> = .None
+    let found = false
+    for row in menus {
+        if row.0 == id {
+            let menu = row.1
+            chosen = menu.step(event.clone(), mut c)
+            next.push((id.clone(), menu))
+            found = true
+        } else {
+            next.push(row.clone())
+        }
+    }
+    if !found {
+        let menu = DropdownMenu { popover: web.ui.Popover.new(), active: 0u64, count: 2u64 }
+        chosen = menu.step(event.clone(), mut c)
+        next.push((id.clone(), menu))
+    }
+    menus = next
+    chosen
+}
