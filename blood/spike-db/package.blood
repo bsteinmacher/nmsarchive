@@ -1,0 +1,11 @@
+/// Prova da Fase 1: lê e grava uma cópia do SQLite. Não abre `data/nmsarchive.db`.
+Package {
+    name: "archive.spike.db"
+    version: "0.1.0"
+    entry: "archive.spike.db.main"
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    deps: [
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+    ]
+}

@@ -1,0 +1,31 @@
+namespace archive.core
+
+test "latin1 round trip keeps a high byte" {
+    let raw: [u8] = [123u8, 34u8, 97u8, 34u8, 58u8, 34u8, 233u8, 34u8, 125u8]
+    let text = latin1_to_utf8(raw)
+    let back = utf8_json_to_latin1(text)?
+    assert back.len() == raw.len()
+    assert count_high_bytes(back) == 1u64
+    let i = 0u64
+    while i < raw.len() {
+        assert back[i] == raw[i]
+        i += 1u64
+    }
+}
+
+test "hg block round trip keeps json number text" {
+    let json = utf8_json_to_latin1("{\"n\":1.0,\"s\":\"ok\"}")?
+    let packed = encode_hg(json)?
+    assert std.bytes.load_u32_le(packed, 0u64) == HG_MAGIC
+    let report = roundtrip_hg(packed)?
+    assert report.blocks == 1u64
+    assert report.numbers_kept
+    let plain = decode_hg(packed)?
+    let value = std.json.Value.parse(latin1_to_utf8(plain))?
+    let n = value.get("n")?
+    if n is .Number(num) {
+        assert num.text == "1.0"
+    } else {
+        assert false
+    }
+}

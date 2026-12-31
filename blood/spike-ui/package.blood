@@ -1,0 +1,13 @@
+/// Prova da Fase 1: diálogo sobre diálogo, SVG tardio, arraste entre slots e arquivo.
+Package {
+    name: "archive.spike.ui"
+    version: "0.1.0"
+    entry: "archive.spike.ui.bw_call"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web" } }
+        Dep { name: "web.ui", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa", path: "pkg/web/ui" } }
+    ]
+}

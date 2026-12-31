@@ -1,0 +1,33 @@
+namespace archive.spike.wasm
+
+fn write_report(text: str, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > out.len() { return 0u64 }
+    let i = 0u64
+    while i < bytes.len() {
+        out[i] = bytes[i]
+        i += 1u64
+    }
+    bytes.len()
+}
+
+@export("spike_roundtrip")
+pub fn spike_roundtrip(input: [u8], mut out: [u8]) -> u64 {
+    let report = archive.core.roundtrip_hg(input) catch {
+        e => return write_report("fail:$e", mut out)
+    }
+    write_report("blocks=${report.blocks} json_bytes=${report.json_bytes} high_bytes=${report.high_bytes} numbers_kept=${report.numbers_kept}", mut out)
+}
+
+/// Reabre o JSON já decodificado e regrava. Mede a edição, sem ler o `.hg` de novo.
+@export("spike_edit")
+pub fn spike_edit(input: [u8], mut out: [u8]) -> u64 {
+    let plain = archive.core.decode_hg(input) catch { e => return write_report("fail:$e", mut out) }
+    let body = archive.core.strip_trailing_nul(plain)
+    let text = archive.core.latin1_to_utf8(body)
+    let value = std.json.Value.parse(text) catch { e => return write_report("fail:${e.format()}", mut out) }
+    let encoded = value.encode()
+    let latin1 = archive.core.utf8_json_to_latin1(encoded) catch { e => return write_report("fail:$e", mut out) }
+    let packed = archive.core.encode_hg(latin1) catch { e => return write_report("fail:$e", mut out) }
+    write_report("edit_bytes=${packed.len()}", mut out)
+}

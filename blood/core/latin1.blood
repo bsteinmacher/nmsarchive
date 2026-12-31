@@ -1,0 +1,46 @@
+namespace archive.core
+
+/// Um byte vira um caractere U+0000–U+00FF. Não usa windows-1252.
+pub fn latin1_to_utf8(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in bytes {
+        if b < 128u8 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(192u8 | (b >> 6u8))
+            out.push_byte(128u8 | (b & 63u8))
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// JSON em UTF-8 volta a Latin-1. Acima de U+00FF sai como `\uXXXX`.
+pub fn utf8_json_to_latin1(text: str) -> Vec<u8> fails { SaveError } {
+    let out = std.bytes.Bytes.new()
+    for c in text.chars() {
+        if c <= 255u32 {
+            out.push_byte(c.to_u8())
+        } else if c <= 65535u32 {
+            out.push_str("\\u")
+            out.push_hex(c.to_u64(), 4u64, std.enc.Case.Lower)
+        } else {
+            fail .Latin1
+        }
+    }
+    out.into_vec()
+}
+
+pub fn strip_trailing_nul(bytes: [u8]) -> [u8] {
+    if bytes.len() > 0u64 && bytes[bytes.len() - 1u64] == 0u8 {
+        return bytes[..bytes.len() - 1u64]
+    }
+    bytes
+}
+
+pub fn count_high_bytes(bytes: [u8]) -> u64 {
+    let n = 0u64
+    for b in bytes {
+        if b >= 128u8 { n += 1u64 }
+    }
+    n
+}

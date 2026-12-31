@@ -1,0 +1,68 @@
+namespace archive.spike.db
+
+@derive(Copy, sql.Row)
+struct Count {
+    n: i64
+}
+
+@derive(sql.Row)
+struct Named {
+    name: str
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+    let args = std.os.args()
+    if args.len() == 0u64 {
+        std.sys.Stdio.eprintln("uso: archive.spike.db CAMINHO.db")
+        return 2u8
+    }
+    let path = args[0].clone()
+    provide { sql.sqlite.Open(path, .{}) } {
+        let before = sql.query_one<Count>("SELECT COUNT(*) AS n FROM ArchivedItem", []) catch {
+            e => {
+                std.sys.Stdio.eprintln("leitura falhou: $e")
+                return 1u8
+            }
+        }
+        let wrote = sql.exec(
+            "INSERT INTO ArchivedItem (id, category, name, seed, description, metadata, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                .Text("11111111-1111-4111-8111-111111111111"),
+                .Text("ship"),
+                .Text("Spike Fase 1"),
+                .Text("0x0"),
+                .Text("prova"),
+                .Text("{}"),
+                .Int(1790147003321i64),
+                .Int(1790147003321i64),
+            ],
+        ) catch {
+            e => {
+                std.sys.Stdio.eprintln("gravação falhou: $e")
+                return 1u8
+            }
+        }
+        let after = sql.query_one<Count>("SELECT COUNT(*) AS n FROM ArchivedItem", []) catch {
+            e => {
+                std.sys.Stdio.eprintln("releitura falhou: $e")
+                return 1u8
+            }
+        }
+        let named = sql.query_one<Named>("SELECT name FROM ArchivedItem WHERE id = ?", [.Text("11111111-1111-4111-8111-111111111111")]) catch {
+            e => {
+                std.sys.Stdio.eprintln("item gravado não voltou: $e")
+                return 1u8
+            }
+        }
+        let line = "before=${before.n} wrote=${wrote} after=${after.n} name=${named.name}\n"
+        std.sys.Stdio.write_out(line) catch {
+            std.sys.IoError { .. } => return 1u8
+        }
+        0u8
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("abrir falhou: $e")
+            1u8
+        }
+    }
+}

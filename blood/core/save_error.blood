@@ -1,0 +1,14 @@
+namespace archive.core
+
+@derive(Copy, Eq, Show)
+pub enum SaveError {
+    UnknownFormat
+    Truncated
+    BadBlock
+    Reserved
+    ChunkTooLarge
+    Empty
+    Lz4
+    Json
+    Latin1
+}

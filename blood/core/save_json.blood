@@ -1,0 +1,52 @@
+namespace archive.core
+
+@derive(Copy)
+pub struct RoundTrip {
+    pub json_bytes: u64
+    pub high_bytes: u64
+    pub blocks: u64
+    pub numbers_kept: bool
+}
+
+/// Abre o `.hg`, preserva o texto dos números e regrava. O mapping fica para a Fase 2.
+pub fn roundtrip_hg(buf: [u8]) -> RoundTrip fails { SaveError } {
+    let plain = decode_hg(buf)?
+    let body = strip_trailing_nul(plain)
+    let high = count_high_bytes(body)
+    let text = latin1_to_utf8(body)
+    let value = std.json.Value.parse(text) catch { e =>
+        fail .Json
+    }
+    let encoded = value.encode()
+    let latin1 = utf8_json_to_latin1(encoded)?
+    let again = std.json.Value.parse(latin1_to_utf8(latin1)) catch { _ => fail .Json }
+    if again != value { fail .Json }
+    let packed = encode_hg(latin1)?
+    let reopened = decode_hg(packed)?
+    let reopened_body = strip_trailing_nul(reopened)
+    let reparsed = std.json.Value.parse(latin1_to_utf8(reopened_body)) catch { _ => fail .Json }
+    if reparsed != value { fail .Json }
+    RoundTrip {
+        json_bytes: body.len(),
+        high_bytes: high,
+        blocks: hg_block_count(buf)?,
+        numbers_kept: true,
+    }
+}
+
+/// Diagnóstico da prova: em que passo o round-trip parou. Não imprime o save.
+pub fn roundtrip_step(buf: [u8]) -> str {
+    let plain = decode_hg(buf) catch { e => return "decode:$e" }
+    let body = strip_trailing_nul(plain)
+    let text = latin1_to_utf8(body)
+    let value = std.json.Value.parse(text) catch { e => return "parse:${e.format()}" }
+    let encoded = value.encode()
+    let latin1 = utf8_json_to_latin1(encoded) catch { e => return "latin1:$e" }
+    let again = std.json.Value.parse(latin1_to_utf8(latin1)) catch { e => return "reparse:${e.format()}" }
+    if again != value { return "value-changed" }
+    let packed = encode_hg(latin1) catch { e => return "encode:$e" }
+    let reopened = decode_hg(packed) catch { e => return "redecode:$e" }
+    let reparsed = std.json.Value.parse(latin1_to_utf8(strip_trailing_nul(reopened))) catch { e => return "reparse2:${e.format()}" }
+    if reparsed != value { return "revalue-changed" }
+    "ok"
+}

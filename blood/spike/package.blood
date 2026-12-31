@@ -1,0 +1,10 @@
+/// Prova da Fase 1: abre e regrava um `.hg` e imprime só contagens e tempo.
+Package {
+    name: "archive.spike"
+    version: "0.1.0"
+    entry: "archive.spike.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "archive.core" }
+    ]
+}

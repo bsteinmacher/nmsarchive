@@ -1,0 +1,88 @@
+namespace archive.core
+
+pub const HG_MAGIC: u32 = 4276986341u32
+pub const HG_HEADER: u64 = 16u64
+pub const HG_MAX_CHUNK: u64 = 524288u64
+
+pub fn detect_hg(buf: [u8]) -> bool {
+    if buf.len() >= 1u64 && buf[0] == 123u8 { return true }
+    buf.len() >= 4u64 && std.bytes.load_u32_le(buf, 0u64) == HG_MAGIC
+}
+
+priv fn all_zero(buf: [u8]) -> bool {
+    for b in buf {
+        if b != 0u8 { return false }
+    }
+    true
+}
+
+/// Descomprime os blocos LZ4 do `.hg`. JSON puro passa direto.
+pub fn decode_hg(buf: [u8]) -> Vec<u8> fails { SaveError } {
+    if buf.len() >= 1u64 && buf[0] == 123u8 {
+        return buf.to_vec()
+    }
+    if buf.len() < 4u64 || std.bytes.load_u32_le(buf, 0u64) != HG_MAGIC {
+        fail .UnknownFormat
+    }
+    let out = std.bytes.Bytes.new()
+    let offset = 0u64
+    let blocks = 0u64
+    while offset + HG_HEADER <= buf.len() {
+        let magic = std.bytes.load_u32_le(buf, offset)
+        if magic != HG_MAGIC {
+            if all_zero(buf[offset..]) { break }
+            fail .BadBlock
+        }
+        let compressed = std.bytes.load_u32_le(buf, offset + 4u64).to_u64()
+        let uncompressed = std.bytes.load_u32_le(buf, offset + 8u64).to_u64()
+        let reserved = std.bytes.load_u32_le(buf, offset + 12u64)
+        if reserved != 0u32 { fail .Reserved }
+        if uncompressed > HG_MAX_CHUNK { fail .ChunkTooLarge }
+        if offset + HG_HEADER + compressed > buf.len() { fail .Truncated }
+        let payload = buf[offset + HG_HEADER..offset + HG_HEADER + compressed]
+        let plain = lz4.decompress_block(payload, uncompressed) catch { _ => fail .Lz4 }
+        if plain.len() != uncompressed { fail .Lz4 }
+        out.push_bytes(plain)
+        offset += HG_HEADER + compressed
+        blocks += 1u64
+    }
+    if blocks == 0u64 { fail .Empty }
+    out.into_vec()
+}
+
+/// Fatia o JSON em blocos de até 512 KiB e comprime cada um com LZ4 block.
+pub fn encode_hg(json: [u8]) -> Vec<u8> fails { SaveError } {
+    if json.len() == 0u64 { fail .Empty }
+    let out = std.bytes.Bytes.new()
+    let offset = 0u64
+    while offset < json.len() {
+        let end = if json.len() - offset > HG_MAX_CHUNK { offset + HG_MAX_CHUNK } else { json.len() }
+        let chunk = json[offset..end]
+        let packed = lz4.compress_block(chunk) catch { _ => fail .Lz4 }
+        out.push_u32_le(HG_MAGIC)
+        out.push_u32_le(packed.len().to_u32())
+        out.push_u32_le(chunk.len().to_u32())
+        out.push_u32_le(0u32)
+        out.push_bytes(packed)
+        offset = end
+    }
+    out.into_vec()
+}
+
+pub fn hg_block_count(buf: [u8]) -> u64 fails { SaveError } {
+    if buf.len() >= 1u64 && buf[0] == 123u8 { return 0u64 }
+    let offset = 0u64
+    let blocks = 0u64
+    while offset + HG_HEADER <= buf.len() {
+        let magic = std.bytes.load_u32_le(buf, offset)
+        if magic != HG_MAGIC {
+            if all_zero(buf[offset..]) { break }
+            fail .BadBlock
+        }
+        let compressed = std.bytes.load_u32_le(buf, offset + 4u64).to_u64()
+        if offset + HG_HEADER + compressed > buf.len() { fail .Truncated }
+        offset += HG_HEADER + compressed
+        blocks += 1u64
+    }
+    blocks
+}
