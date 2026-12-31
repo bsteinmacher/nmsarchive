@@ -1,8 +1,8 @@
 # Port para Blood e blood-web
 
-Checklist para portar o NMS Archive aos poucos, na branch `blood`. O app Next.js continua sendo o oficial até a troca da Fase 5.
+Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** nada começado. **Próximo passo:** Fase 0.
+**Estado:** Fase 0 em andamento, com Blood, blood-mcp, blood-lsp e skill instalados. **Próximo passo:** instalar o `wasm-ld` e compilar `examples/crud`, na branch `feat/blood-fase0`.
 
 ## Como usar
 
@@ -11,7 +11,33 @@ Checklist para portar o NMS Archive aos poucos, na branch `blood`. O app Next.js
 - Ao parar, atualize **Estado** e **Próximo passo** acima e anote o que descobriu no [diário](#diário).
 - O código novo fica em `blood/`. Não altere `src/` durante o port.
 
-Rótulos:
+### Branches
+
+Durante o port, a `blood` faz o papel da `main`.
+
+1. Cada fase começa numa branch nova, criada a partir da `blood` atualizada.
+2. Quando o **Pronto quando** da fase for atendido, a branch é mergeada na `blood`. Pull request de fase aponta para `blood`, não para `main`.
+3. A fase seguinte só começa depois desse merge.
+4. A `blood` só vai para a `main` com o port pronto, no fim da Fase 5.
+
+| Fase | Branch |
+|---|---|
+| 0 a 3 | `feat/blood-fase0`, `feat/blood-fase1`, `feat/blood-fase2`, `feat/blood-fase3` |
+| 4 | Uma por parte: `feat/blood-fase4a` até `feat/blood-fase4e` |
+| 5 | `feat/blood-fase5` |
+
+Não use nomes como `blood/fase0`: o git não aceita uma branch `blood/...` enquanto existir a branch `blood`.
+
+```sh
+git switch blood
+git switch -c feat/blood-fase0
+# ao terminar a fase
+git switch blood
+git merge --no-ff feat/blood-fase0
+```
+
+### Rótulos
+
 
 | Rótulo | Significado |
 |---|---|
@@ -57,16 +83,16 @@ blood/
 
 ## Fase 0: ferramentas
 
-Em 2026-12-31, nenhuma ferramenta Blood foi encontrada nesta máquina, e faltava o `wasm-ld`.
+As ferramentas estão instaladas globalmente nesta máquina. Falta o `wasm-ld`.
 
 - [ ] Instalar o `wasm-ld`: `sudo pacman -S lld`
-- [ ] Instalar o Blood pelo [guia oficial](https://github.com/anomalyco/blood#get-started) e confirmar que `blood --version` mostra 0.0.28
-- [ ] Instalar o 0.0.20, usado para construir o `blood-mcp`
-- [ ] Instalar o [blood-mcp](https://github.com/AndreaGriffiths11/blood-mcp), rodar o demo e criar `.cursor/mcp.json`. A raiz do servidor deve ser `blood/`, com o 0.0.28 no `PATH` dele
-- [ ] Instalar o [blood-lsp](https://github.com/malaow3/blood-lsp)
-- [ ] Instalar a [skill rust-to-blood](https://github.com/Shaf2665/blood-port-skill) no projeto e rodar `BLOOD_TOOLCHAIN=local scripts/verify.sh`. O README dela declara teste no 0.0.26
+- [x] Blood 0.0.28 como padrão e 0.0.20 para o `blood-mcp`, em `~/.blood`
+- [x] [blood-mcp](https://github.com/AndreaGriffiths11/blood-mcp) em `~/.local/bin`, configurado em `~/.cursor/mcp.json`
+- [x] [blood-lsp](https://github.com/malaow3/blood-lsp) 0.2.7 em `~/.cargo/bin`, com a extensão `conikeec.blood`
+- [x] [Skill rust-to-blood](https://github.com/Shaf2665/blood-port-skill) em `~/.agents/skills` e `~/.claude/skills`; `scripts/verify.sh` passou com 35 testes Blood e 3 Rust
 - [ ] Compilar `examples/crud` do blood-web e abrir no navegador
 - [ ] Criar `blood/workspace.blood` e os pacotes vazios; `blood check` passa
+- [ ] Apontar o `blood-mcp` para `blood/`. A raiz atual é `${workspaceFolder}`, a raiz do repositório, e o `blood_check` verifica o projeto que está na raiz do servidor
 
 **Pronto quando:** o exemplo abre no navegador e o workspace vazio compila.
 
@@ -225,6 +251,7 @@ Compare cada tela com a atual antes de seguir para a próxima.
 - [ ] Usar o port no dia a dia por um tempo, com o app Next ainda disponível
 - [ ] Atualizar `docs/`, `README.md` e `.cursor/rules/`
 - [ ] Decidir a remoção do app Next
+- [ ] Mergear a `blood` na `main`
 
 ## Não portar
 
@@ -260,3 +287,4 @@ Compare saves com o TypeScript por **equivalência de JSON**, não byte a byte. 
 Registre data, o que foi feito, o que travou e o que mudou no plano.
 
 - **2026-12-31:** plano criado. Nenhum código portado.
+- **2026-12-31:** ferramentas Blood instaladas globalmente. Definido que cada fase sai da `blood` e volta para ela.
