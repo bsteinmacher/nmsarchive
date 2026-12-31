@@ -1,0 +1,10 @@
+namespace archive.server
+
+/// Marca que o pacote vazio ainda compila. Sai quando o servidor for portado.
+pub fn ready() -> bool {
+    true
+}
+
+test "empty server compiles" {
+    assert ready()
+}

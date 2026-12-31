@@ -1,0 +1,7 @@
+/// Tipos e endpoints RPC compartilhados pela interface e pelo servidor.
+Package {
+    name: "archive.contract"
+    version: "0.1.0"
+    caps: []
+    test_caps: []
+}

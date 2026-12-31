@@ -1,0 +1,10 @@
+namespace archive.wasm
+
+/// Marca que o pacote vazio ainda compila. Sai quando a ilha exportar `bw_call`.
+pub fn ready() -> bool {
+    true
+}
+
+test "empty wasm compiles" {
+    assert ready()
+}

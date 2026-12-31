@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 0 em andamento, com as ferramentas e o `wasm-ld` instalados. **Próximo passo:** compilar `examples/crud`, na branch `feat/blood-fase0`.
+**Estado:** Fase 0 concluída. **Próximo passo:** Fase 1, na branch `feat/blood-fase1`. A Fase 2 só começa depois do gate da Fase 1.
 
 ## Como usar
 
@@ -50,7 +50,7 @@ git merge --no-ff feat/blood-fase0
 - [blood-web](https://github.com/anomalyco/blood-web), commit `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`, com Blood 0.0.28.
 - O blood-web se declara experimental e pode mudar ou sumir. O Blood é pré-alpha, sem compatibilidade entre versões. Só troque de versão entre fases.
 - A skill `rust-to-blood` ensina Rust para Blood. Aqui a origem é TypeScript, então ela serve para sintaxe e erros do compilador.
-- As APIs citadas foram lidas nos repositórios em 2026-12-31. Nada foi compilado ainda.
+- As APIs citadas foram lidas nos repositórios em 2026-12-31. O `examples/crud` desse commit compilou e abriu no navegador no mesmo dia.
 
 ## Regras do port
 
@@ -90,9 +90,9 @@ As ferramentas e o `wasm-ld` estão instalados nesta máquina.
 - [x] [blood-mcp](https://github.com/AndreaGriffiths11/blood-mcp) em `~/.local/bin`, configurado em `~/.cursor/mcp.json`
 - [x] [blood-lsp](https://github.com/malaow3/blood-lsp) 0.2.7 em `~/.cargo/bin`, com a extensão `conikeec.blood`
 - [x] [Skill rust-to-blood](https://github.com/Shaf2665/blood-port-skill) em `~/.agents/skills` e `~/.claude/skills`; `scripts/verify.sh` passou com 35 testes Blood e 3 Rust
-- [ ] Compilar `examples/crud` do blood-web e abrir no navegador
-- [ ] Criar `blood/workspace.blood` e os pacotes vazios; `blood check` passa
-- [ ] Apontar o `blood-mcp` para `blood/`. A raiz atual é `${workspaceFolder}`, a raiz do repositório, e o `blood_check` verifica o projeto que está na raiz do servidor
+- [x] Compilar `examples/crud` do blood-web e abrir no navegador. No commit fixado: `blood check`, `blood lint`, 396 testes nativos, `crud.wasm` com 0 imports e `bw_call`, `bun js/test.mjs`. No navegador a ilha hidratou, listou 3 tarefas, abriu o detalhe, fez login e criou a tarefa 4
+- [x] Criar `blood/workspace.blood` e os pacotes vazios; `blood check`, `blood lint` e `blood test --engine native` passam (5 testes)
+- [x] Apontar o `blood-mcp` para `blood/`. `${workspaceFolder}` não foi expandido nesta sessão; a raiz agora é o caminho absoluto de `blood/` em `.cursor/mcp.json` e em `~/.cursor/mcp.json`. Um servidor novo respondeu `blood check: ok` e os 5 testes
 
 **Pronto quando:** o exemplo abre no navegador e o workspace vazio compila.
 
@@ -289,3 +289,4 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
 - **2026-12-31:** plano criado. Nenhum código portado.
 - **2026-12-31:** ferramentas Blood instaladas globalmente. Definido que cada fase sai da `blood` e volta para ela.
 - **2026-12-31:** `lld` instalado; `wasm-ld` 23.1.7 disponível.
+- **2026-12-31:** Fase 0 fechada. `examples/crud` compilou (211211 bytes) e funcionou em `http://127.0.0.1:4177`. Workspace vazio em `blood/` com `archive.core`, `archive.contract`, `archive.ui`, `archive.wasm` e `archive.server`. O `blood-mcp` desta sessão caiu depois da troca de raiz; recarregar o servidor no Cursor antes da Fase 1. `npm test` continua com 213 testes. A Fase 2 continua bloqueada até as provas da Fase 1.

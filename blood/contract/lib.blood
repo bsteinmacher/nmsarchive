@@ -1,0 +1,10 @@
+namespace archive.contract
+
+/// Marca que o pacote vazio ainda compila. Sai quando o contrato RPC for portado.
+pub fn ready() -> bool {
+    true
+}
+
+test "empty contract compiles" {
+    assert ready()
+}
