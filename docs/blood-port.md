@@ -1,0 +1,262 @@
+# Port para Blood e blood-web
+
+Checklist para portar o NMS Archive aos poucos, na branch `blood`. O app Next.js continua sendo o oficial até a troca da Fase 5.
+
+**Estado:** nada começado. **Próximo passo:** Fase 0.
+
+## Como usar
+
+- Siga as fases em ordem. Dentro de uma fase, a ordem da lista já respeita as dependências.
+- Marque um item só quando ele compilar e os testes dele passarem.
+- Ao parar, atualize **Estado** e **Próximo passo** acima e anote o que descobriu no [diário](#diário).
+- O código novo fica em `blood/`. Não altere `src/` durante o port.
+
+Rótulos:
+
+| Rótulo | Significado |
+|---|---|
+| Direto | Há equivalente em Blood ou no blood-web |
+| Adaptar | Há equivalente, mas o mecanismo muda |
+| Refazer | Não há equivalente pronto |
+
+## Alvo
+
+- [blood-web](https://github.com/anomalyco/blood-web), commit `6c5bf35a295272aa863b7b6f11ff21ebdbd56eaa`, com Blood 0.0.28.
+- O blood-web se declara experimental e pode mudar ou sumir. O Blood é pré-alpha, sem compatibilidade entre versões. Só troque de versão entre fases.
+- A skill `rust-to-blood` ensina Rust para Blood. Aqui a origem é TypeScript, então ela serve para sintaxe e erros do compilador.
+- As APIs citadas foram lidas nos repositórios em 2026-12-31. Nada foi compilado ainda.
+
+## Regras do port
+
+1. **Uma única ilha SPA.** O save aberto vive em memória e se perderia numa recarga. O servidor devolve o mesmo HTML em toda rota.
+2. **O `.hg` é lido no navegador.** O POST leva só o item arquivado. A rota local da pasta do jogo continua como é hoje.
+3. **O estado da ilha guarda o save como bytes.** Ele precisa ser `web.Wire`, e não encontrei essa implementação para `std.json.Value`.
+4. **Um só JS próprio, `public/page.js`:** aviso ao sair com alteração (`beforeunload`) e conversão de imagem para WebP com perda. O encoder WebP do Blood é só sem perda.
+5. **O visual não muda.** Tailwind pelo CLI standalone, com classes literais nos arquivos `.blood`.
+6. **`.nmsitem` continua na versão 1** e o schema do SQLite não muda.
+
+### Proteção dos dados
+
+- Use cópias: banco em `blood/data/`, saves de `.others/`. Não abra `data/nmsarchive.db` nem a pasta da Steam durante o port.
+- `blood/data/` já é ignorado pelo git, pela regra `data/`. Guarde as cópias só ali.
+- `sql.sqlite.Open` muda o banco para WAL. Não abra o mesmo arquivo nos dois apps ao mesmo tempo.
+
+### Estrutura
+
+```
+blood/
+  workspace.blood      toolchain 0.0.28
+  core/                archive.core: funções puras, caps []
+  contract/            tipos e Endpoints RPC
+  ui/                  componentes, estado, rotas e textos
+  wasm/                exporta bw_call
+  server/              HTTP, SQLite e pasta do jogo
+  public/              app.css, fontes e page.js
+  tests/golden/        saídas de referência geradas pelo TypeScript
+```
+
+## Fase 0: ferramentas
+
+Em 2026-12-31, nenhuma ferramenta Blood foi encontrada nesta máquina, e faltava o `wasm-ld`.
+
+- [ ] Instalar o `wasm-ld`: `sudo pacman -S lld`
+- [ ] Instalar o Blood pelo [guia oficial](https://github.com/anomalyco/blood#get-started) e confirmar que `blood --version` mostra 0.0.28
+- [ ] Instalar o 0.0.20, usado para construir o `blood-mcp`
+- [ ] Instalar o [blood-mcp](https://github.com/AndreaGriffiths11/blood-mcp), rodar o demo e criar `.cursor/mcp.json`. A raiz do servidor deve ser `blood/`, com o 0.0.28 no `PATH` dele
+- [ ] Instalar o [blood-lsp](https://github.com/malaow3/blood-lsp)
+- [ ] Instalar a [skill rust-to-blood](https://github.com/Shaf2665/blood-port-skill) no projeto e rodar `BLOOD_TOOLCHAIN=local scripts/verify.sh`. O README dela declara teste no 0.0.26
+- [ ] Compilar `examples/crud` do blood-web e abrir no navegador
+- [ ] Criar `blood/workspace.blood` e os pacotes vazios; `blood check` passa
+
+**Pronto quando:** o exemplo abre no navegador e o workspace vazio compila.
+
+## Fase 1: provas
+
+Quatro protótipos pequenos para descobrir cedo se o port é viável.
+
+- [ ] **Save:** abrir e regravar `save2.hg` em WASM, mantendo o JSON equivalente, o texto dos números e os 940 bytes acima de 0x7F
+- [ ] **Desempenho:** abrir em até 2 s, editar em até 500 ms, usar até 512 MB no navegador
+- [ ] **Banco:** ler uma cópia de `nmsarchive.db`, gravar um item e reabrir a cópia no app Next
+- [ ] **Interface:** diálogo sobre diálogo, ícone SVG criado após o carregamento, arraste entre slots e arquivo solto num input
+- [ ] Anotar os resultados no diário e decidir se continua
+
+| Falhou | O que fazer |
+|---|---|
+| Save ou banco | Parar o port |
+| Desempenho | Processar num Worker próprio em JS que carrega o mesmo WASM |
+| Interface | Refazer só a peça afetada |
+
+O que já foi medido em `save2.hg`: 6,9 MB de JSON em 14 blocos e 323 mil números. O `JSON.parse` atual muda o texto de cerca de 89 mil deles (`1.0` vira `1`). O `std.json.Value` guarda o texto exato.
+
+## Fase 2: núcleo
+
+Destino: `blood/core/`. Porte cada arquivo junto com o teste dele.
+
+### Leitura e gravação
+
+- [ ] Script que gera as saídas de referência com o código TypeScript. Saída de save real não entra no git
+- [ ] `nms/value.ts` (Direto)
+- [ ] `nms/detect.ts` e `nms/lz4-blocks.ts` (Direto): `pkg/lz4` com `compress_block` e `decompress_block`. Só o header de 16 bytes é escrito à mão. Nunca `compress_frame`
+- [ ] `nms/json.ts` (Adaptar): Latin-1 para UTF-8, parse, e o inverso na gravação. Acima de U+00FF sai como `\uXXXX`
+- [ ] `nms/mapping.ts` (Direto): preservar ordem e chaves desconhecidas
+- [ ] `nms/player.ts` e `nms/galaxies.ts` (Direto)
+- [ ] `nms/parse.ts` e `nms/write.ts` (Direto)
+- [ ] `sha256.ts` (Direto): `std.crypto`
+
+### Categorias (`nms/extract/`)
+
+- [ ] `types.ts`, `names.ts`, `array.ts`, `inventory-layout.ts`
+- [ ] `ship-type.ts`, `multitool-type.ts`, `freighter-type.ts`
+- [ ] `ships.ts`
+- [ ] `multitools.ts`
+- [ ] `companions.ts` e `companion-battle.ts`
+- [ ] `exosuit.ts`
+- [ ] `freighters.ts`
+- [ ] `frigates.ts`
+- [ ] `squadron.ts`
+- [ ] `bases.ts`
+- [ ] `wonders.ts`
+- [ ] `index.ts` e `nms/reorder.ts`
+- [ ] `apply-depth.ts`: por último e com todos os testes. É a maior concentração de regras
+
+### Regras do arquivo (`src/lib/`)
+
+- [ ] `types/nms.ts` e `types/archive.ts`
+- [ ] `validations.ts` (Adaptar): Zod vira `@derive(std.Json)` com validação explícita
+- [ ] `nmsitem.ts` e `archive-export.ts`
+- [ ] `nmsitem-zip.ts` (Direto): `pkg/zip`
+- [ ] `auto-tags.ts`
+- [ ] `archive-match.ts`, `archive-filters.ts`, `type-groups.ts`
+- [ ] `list-columns.ts`, `item-nav.ts`, `apply-preview.ts`
+- [ ] `archive-url.ts`, `archive-view.ts`, `operation-labels.ts`
+- [ ] `nms/save-files.ts`
+
+**Pronto quando:** os casos de `tests/nms`, `tests/lib` e `src/types` passam em Blood, ou a exclusão está explicada no diário.
+
+## Fase 3: servidor
+
+Destino: `blood/contract/` e `blood/server/`.
+
+- [ ] Contrato (Adaptar): as 21 procedures tRPC viram `web.Endpoint`, com os mesmos nomes. Substitui `trpc/router.ts`, `trpc/trpc.ts`, `routers/` (incluindo `logs.ts`) e `lib/trpc.ts`
+- [ ] Servidor em `127.0.0.1`, com limite de corpo de 64 MB para o save e 80 MB para restauração. O padrão é 1 MiB
+- [ ] `paths.ts` (Direto): caminhos de dados e variáveis de ambiente
+- [ ] `health.ts` e a rota de saúde
+- [ ] `db.ts` e migrations (Adaptar): banco existente recebe só marca de versão; banco novo roda o mesmo SQL
+- [ ] `archive-service.ts` e `operations.ts` (Adaptar): conferir antes como o Prisma gravou datas e JSON
+- [ ] `sqlite-errors.ts`
+- [ ] `backup.ts` (Adaptar): `Sqlite.export_bytes()`. Restaurar exige fechar o banco, trocar o arquivo e reabrir
+- [ ] `game-folder.ts` (Adaptar): manter zenity, checagem de host, conflito por data, backup e troca atômica
+- [ ] `screenshots.ts` (Adaptar): WebP como corpo binário, porque não achei parser multipart no `pkg/http`. Manter magic bytes e nome UUID
+- [ ] `mapping-node.ts` (Adaptar): download por `http.Client`; se falhar, aceitar `mapping.json` local
+- [ ] Redirects de `/deepspace` e `/spacestation`, também em `/archive`
+
+**Pronto quando:** os casos de `tests/server` passam em Blood.
+
+## Fase 4: interface
+
+Compare cada tela com a atual antes de seguir para a próxima.
+
+### 4a. Base (`components/ui`)
+
+- [ ] CSS: Tailwind standalone, tokens de `globals.css`, fontes Geist locais e `favicon.ico`
+- [ ] `utils.ts` (Adaptar): só os auxiliares ainda usados
+- [ ] Gerador de `messages.blood` a partir de `messages/pt-BR/*.json`. Os JSON continuam sendo a fonte
+- [ ] `i18n/format.tsx` e `game-terms.ts`: formato pt-BR próprio, fuso de São Paulo. `request.ts` e `locales.ts` viram constantes do idioma
+- [ ] `icons.blood`: só os SVGs do Lucide em uso, com a licença no `NOTICE`
+- [ ] `button`, `card`, `input`, `textarea`, `label`, `separator`, `table`, `skeleton` (Direto)
+- [ ] `dialog` (Adaptar): `web.ui.Dialog.draw_slots`, com cabeçalho e rodapé fixos
+- [ ] `sheet` (Adaptar): `<dialog>` posicionado na lateral
+- [ ] `dropdown-menu` (Refazer): `web.ui.Popover` com setas, Home, End e `role="menu"`
+- [ ] `tooltip` (Refazer): CSS em hover e foco, com `aria-describedby`
+- [ ] `sonner` (Adaptar): `web.ui.ToastQueue`
+- [ ] `sidebar` (Refazer): só os subcomponentes usados; cookie lido no servidor. `use-mobile.ts` vira media query no CSS
+- [ ] `public/page.js`
+
+### 4b. Estado e layout
+
+- [ ] Rotas e página inicial da ilha: `Subs.route`, `Cmds.navigate`
+- [ ] `save-session.ts` (Adaptar): sem IndexedDB. Hoje a sessão é apagada em todo início
+- [ ] `save-location.ts` (Adaptar): só o caminho pela rota local
+- [ ] `session-activity.ts` (Adaptar)
+- [ ] `layout.tsx` e `app-shell`
+- [ ] `app-sidebar`
+- [ ] `activity-rail`
+- [ ] `collapsible-card`
+- [ ] `theme-provider` e `theme-toggle` (Adaptar): `data-theme` no `<html>` e nova variante `dark` no CSS
+
+### 4c. Arquivo (`components/items`)
+
+- [ ] `item-tags`, `card-open-target`, `seed-line`, `list-view-toggle`
+- [ ] `item-grid` e `item-table`
+- [ ] `tag-input` (Refazer): o `Combobox` escolhe um valor só. Escrever chips, vírgula, ponto e vírgula e Backspace
+- [ ] `archive-filters`
+- [ ] `archive-home-page`, `archive-home`, `grouped-archive-home`
+- [ ] `screenshot-field` e `screenshot-client.ts` (Adaptar): `page.js` converte e a ilha envia
+- [ ] `companion-rank-field` e `multitool-type-field`
+- [ ] `confirm-delete-dialog` e `version-mismatch-dialog`
+- [ ] `item-detail-dialog`
+- [ ] `export-menu` e `archive-item-actions`
+
+### 4d. Save aberto
+
+- [ ] `upload-dropzone` (Adaptar): `<input type="file">` visível na área toda. Ilhas ainda não recebem `drop` ([issue #119](https://github.com/anomalyco/blood-web/issues/119))
+- [ ] `save-location-panel`
+- [ ] `save-dashboard` e `save-context-switch`
+- [ ] `currencies-dialog`
+- [ ] `category-view`, `save-category-panel` e `save-slot-grid` (Refazer o arraste): o `Sortable` insere e desloca, mas aqui a regra é **trocar dois índices**. Usar os eventos de ponteiro, sem teclado
+- [ ] `save-item-detail-dialog`: anterior e próximo também nas setas
+- [ ] `archive-item-dialog`
+- [ ] `apply-to-save-dialog` e `import-model-dialog`: só depois de `apply-depth` completo
+- [ ] `save-in-place` e `save-actions-menu`
+
+### 4e. Configurações
+
+- [ ] `settings/page.tsx`: backup, restauração, mapping e histórico
+- [ ] `tags-panel`
+- [ ] `locale-select`
+
+**Pronto quando:** abrir, arquivar, aplicar, reordenar, gravar e restaurar funcionam, com teclado, nos dois temas e no celular.
+
+## Fase 5: troca
+
+- [ ] Docker com o binário e os assets, usuário 1000, `127.0.0.1` e healthcheck
+- [ ] Guardar uma cópia do banco e dos saves
+- [ ] Carregar no jogo um save gravado pelo port
+- [ ] Usar o port no dia a dia por um tempo, com o app Next ainda disponível
+- [ ] Atualizar `docs/`, `README.md` e `.cursor/rules/`
+- [ ] Decidir a remoção do app Next
+
+## Não portar
+
+| Arquivo | Motivo |
+|---|---|
+| `ui/tabs`, `ship-panel`, `ship-detail-dialog`, `archive-ship-dialog` | Nenhum uso |
+| `providers`, `save-session-hydrator` | `App.on_mount` faz a carga inicial |
+| `nms/client.ts`, `worker.ts`, `worker-protocol.ts` | O blood-web não tem Web Worker de navegador. Voltam se a prova de desempenho falhar |
+| `nms/fs-access.ts` | A pasta escolhida pelo navegador nunca é ligada. Só `fsErrorMessage` é usada; levar o tratamento de erro para a interface |
+
+Também ficam fora: a lista "Ainda não no código" de [decisions.md](./decisions.md), novos idiomas, mudanças visuais, Fase 6 e Colossal Archive.
+
+## Verificação
+
+Em `blood/`, ao fim de cada item:
+
+```sh
+blood check --all-errors
+blood lint
+blood test --engine native
+```
+
+Na raiz, para confirmar que o app atual continua inteiro. Em 2026-12-31 eram 213 testes passando:
+
+```sh
+npm test
+```
+
+Compare saves com o TypeScript por **equivalência de JSON**, não byte a byte. O TypeScript reescreve números e o compressor LZ4 é outro.
+
+## Diário
+
+Registre data, o que foi feito, o que travou e o que mudou no plano.
+
+- **2026-12-31:** plano criado. Nenhum código portado.

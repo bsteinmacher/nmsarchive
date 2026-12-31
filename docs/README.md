@@ -12,6 +12,7 @@ Comece por aqui. Código e testes vencem estas páginas. Regras do agente ficam 
 | O que já foi decidido | [decisions.md](./decisions.md) |
 | O que já foi feito e o que fica de fora | [roadmap.md](./roadmap.md) |
 | O que pode quebrar num patch | [risks.md](./risks.md) |
+| O port para Blood, em andamento | [blood-port.md](./blood-port.md) |
 
 ## Funcionalidades
 
