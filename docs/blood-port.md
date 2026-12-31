@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 4d concluída. **Próximo passo:** Fase 4e na branch `feat/blood-fase4e`, criada a partir da `blood` depois do merge da 4d.
+**Estado:** Fase 4 concluída. **Próximo passo:** Fase 5 na branch `feat/blood-fase5`, criada a partir da `blood` depois do merge da 4e.
 
 ## Como usar
 
@@ -237,9 +237,9 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ### 4e. Configurações
 
-- [ ] `settings/page.tsx`: backup, restauração, mapping e histórico
-- [ ] `tags-panel`
-- [ ] `locale-select`
+- [x] `settings/page.tsx`: backup, restauração, mapping e histórico
+- [x] `tags-panel`
+- [x] `locale-select`
 
 **Pronto quando:** abrir, arquivar, aplicar, reordenar, gravar e restaurar funcionam, com teclado, nos dois temas e no celular.
 
@@ -337,3 +337,7 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - Os saves em `.others/` não trazem `ExpeditionContext`. O interruptor Principal/Expedição some nesse caso; o teste cobre o desenho.
   - A cópia do banco ainda não tem os WebP em `blood/data/screenshots/`. Na prévia as fotos da grade do save quebram, como na 4c.
   - `blood/public/save2.hg` serviu só para carregar o save na prévia e foi apagado.
+- **2026-12-31:** Fase 4e fechada na branch `feat/blood-fase4e`. Settings em `blood/ui/`: idioma, pasta do jogo, tags, backup, restauração, mapping e histórico. `page.js` grava o cookie `locale` a partir de `data-nms-locale`, porque o Blood não escreve cookie. Restaurar envia os bytes SQLite crus para `settings.restoreUpload` e recarrega. Prévia em `http://127.0.0.1:4181` com RPC mock na cópia `blood/data/nmsarchive.db` (107 tags), porque `blood run archive.server.main` continua recusado. O Next não foi aberto. Comparação visual: cards fechados na ordem atual, idioma com `pt-BR`, tags com busca e edição, backup vazio e toast, mapping `7.15.2.1`, histórico, tema claro e celular. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 208 testes. `npm test`: 213.
+  - O catálogo continua só `pt-BR`. Trocar o idioma atualiza o estado e o cookie; não há outro texto para recarregar.
+  - A prévia lista tags e o histórico da cópia, mas não grava backup real nem muta tags. Criar, renomear e apagar tag ficam no código da ilha e nos testes de desenho.
+  - `priv` vale no namespace inteiro: helpers de toast da Settings precisaram de prefixo `settings_`.

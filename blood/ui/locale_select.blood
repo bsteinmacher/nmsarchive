@@ -1,0 +1,50 @@
+/// Seletor de idioma em Settings. Hoje o catálogo é só pt-BR.
+namespace archive.ui
+
+pub fn draw_locale_select<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    expanded: bool,
+    locale: str,
+    pending: bool,
+    on_toggle: M,
+    on_locale: (move str) -> M,
+) {
+    draw_collapsible_card(
+        mut v,
+        "settings-locale",
+        message("settings.localeLabel"),
+        "",
+        message("settings.localeExpand"),
+        message("settings.localeCollapse"),
+        expanded,
+        on_toggle,
+        "grid max-w-xs gap-1.5",
+        { v =>
+            draw_label(mut v, "") { v =>
+                v.attr("for", "app-locale")
+                v.text(message("settings.localeLabel"))
+            }
+            draw_select(mut v, "app-locale", "app-locale", locale.clone(), pending, "", on_locale) { v =>
+                draw_option(mut v, DEFAULT_LOCALE, locale_label(DEFAULT_LOCALE))
+            }
+        },
+    )
+}
+
+test "seletor de idioma fechado so mostra o cabecalho" {
+    let html = web.render_html { v =>
+        draw_locale_select(mut v, false, "pt-BR", false, (), { move _s => () })
+    }
+    assert html.contains("Idioma")
+    assert html.contains("Abrir idioma")
+    assert !html.contains("Português (Brasil)")
+}
+
+test "seletor de idioma aberto lista pt-BR" {
+    let html = web.render_html { v =>
+        draw_locale_select(mut v, true, "pt-BR", false, (), { move _s => () })
+    }
+    assert html.contains("id=\"app-locale\"")
+    assert html.contains("Português (Brasil)")
+    assert html.contains("Recolher idioma")
+}

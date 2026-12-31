@@ -1,0 +1,470 @@
+/// Página de Settings: backup, restauração, mapping e histórico.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct BackupRowUi {
+    pub file_name: str = ""
+    pub size: i64 = 0i64
+    pub mtime: str = ""
+}
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct LogRowUi {
+    pub id: str = ""
+    pub action: str = ""
+    pub subject: str = ""
+    pub created_at: i64 = 0i64
+}
+
+priv fn format_one_decimal(value: f64) -> str {
+    let scaled = (value * 10.0 + 0.5).to_i64()
+    let whole = scaled / 10i64
+    let frac = scaled % 10i64
+    "$whole.$frac"
+}
+
+pub fn format_bytes(size: i64) -> str {
+    if size < 1024i64 { return "$size B" }
+    if size < 1048576i64 { return "${format_one_decimal(size.to_f64() / 1024.0)} KiB" }
+    "${format_one_decimal(size.to_f64() / 1048576.0)} MiB"
+}
+
+pub fn format_backup_when(mtime: str) -> str {
+    let parsed = try std.time.parse_rfc3339(mtime)
+    if parsed is .Ok(stamp) {
+        return format_short_datetime(stamp.ns / 1000000i64)
+    }
+    mtime.clone()
+}
+
+pub fn operation_label(action: str) -> str {
+    archive.core.format_operation_label(action, { key =>
+        let found = message("settings.operations.$key")
+        if found == "settings.operations.$key" { .None } else { .Some(found) }
+    })
+}
+
+pub fn log_row_subject(row: archive.contract.LogOut) -> str {
+    let name: Option<str> = if row.item is .Some(item) { .Some(item.name.clone()) } else { .None }
+    let detail = row.detail ?? archive.core.json_null()
+    archive.core.log_subject(name, detail) ?? "—"
+}
+
+pub fn backups_from_settings(out: archive.contract.SettingsOut) -> Vec<BackupRowUi> {
+    let rows = Vec.new<BackupRowUi>()
+    for info in out.backups {
+        rows.push(BackupRowUi { file_name: info.file_name.clone(), size: info.size, mtime: info.mtime.clone() })
+    }
+    rows
+}
+
+pub fn logs_from_contract(rows: Vec<archive.contract.LogOut>) -> Vec<LogRowUi> {
+    let out = Vec.new<LogRowUi>()
+    for row in rows {
+        out.push(LogRowUi {
+            id: row.id.clone(),
+            action: row.action.clone(),
+            subject: log_row_subject(row),
+            created_at: row.created_at,
+        })
+    }
+    out
+}
+
+priv fn draw_backup_body<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    backups: Vec<BackupRowUi>,
+    backup_pending: bool,
+    restore_pending: bool,
+    restore_busy: bool,
+    on_backup: M,
+    on_restore_file: M,
+    on_restore: (move str) -> M,
+) {
+    v.div(class: "flex flex-wrap gap-2") { v =>
+        draw_button(mut v, "backup-now", .Default, .Default, "", backup_pending, on_backup.clone()) { v =>
+            if backup_pending { v.text(message("settings.copying")) } else { v.text(message("settings.backupNow")) }
+        }
+        v.div(class: "relative") { v =>
+            draw_button(mut v, "restore-db", .Outline, .Default, "", restore_pending || restore_busy, on_restore_file.clone()) { v =>
+                v.text(message("settings.restoreDb"))
+            }
+            v.el("input", key: "restore-db-file", class: "absolute inset-0 cursor-pointer opacity-0", disabled: restore_pending || restore_busy) { v =>
+                v.attr("type", "file")
+                v.attr("accept", ".db,application/octet-stream")
+                v.attr("data-nms-restore", "true")
+                v.attr("aria-label", message("settings.restoreDb"))
+                v.on(web.CHANGE) { _ev => .Some(on_restore_file.clone()) }
+            }
+        }
+    }
+    if backups.len() == 0u64 {
+        v.p(class: "text-sm text-muted-foreground") { v => v.text(message("settings.noBackups")) }
+        return
+    }
+    let restores = Vec.new<M>()
+    for row in backups {
+        restores.push(on_restore(row.file_name.clone()))
+    }
+    draw_table(mut v, "") { v =>
+        draw_table_header(mut v, "") { v =>
+            draw_table_row(mut v, "") { v =>
+                draw_table_head(mut v, "") { v => v.text(message("settings.file")) }
+                draw_table_head(mut v, "") { v => v.text(message("settings.size")) }
+                draw_table_head(mut v, "") { v => v.text(message("settings.when")) }
+                draw_table_head(mut v, "text-right") { v => v.text(message("common.action")) }
+            }
+        }
+        draw_table_body(mut v, "") { v =>
+            for i in 0..backups.len() {
+                let row = backups[i].clone()
+                let name = row.file_name.clone()
+                let restore_msg = restores[i].clone()
+                draw_table_row(mut v, "") { v =>
+                    draw_table_cell(mut v, "font-mono text-xs") { v => v.text(name.clone()) }
+                    draw_table_cell(mut v, "") { v => v.text(format_bytes(row.size)) }
+                    draw_table_cell(mut v, "") { v => v.text(format_backup_when(row.mtime)) }
+                    draw_table_cell(mut v, "text-right") { v =>
+                        let restore_key = "restore-$name"
+                        draw_button(mut v, restore_key, .Outline, .Sm, "", restore_pending, restore_msg.clone()) { v =>
+                            v.text(message("settings.restore"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_mapping_body<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    mapping_version: Option<str>,
+    settings_loaded: bool,
+    mapping_pending: bool,
+    on_update_mapping: M,
+) {
+    let version = if settings_loaded {
+        mapping_version ?? message("settings.mappingLoading")
+    } else {
+        message("settings.mappingLoading")
+    }
+    v.p(class: "text-sm text-muted-foreground") { v =>
+        v.text(fill_named(message("settings.mappingVersion"), "version", version))
+    }
+    draw_button(mut v, "update-mapping", .Outline, .Default, "", mapping_pending, on_update_mapping.clone()) { v =>
+        if mapping_pending { v.text(message("settings.downloading")) } else { v.text(message("settings.updateMapping")) }
+    }
+}
+
+priv fn draw_log_body<M: std.Storable>(
+    mut v: web.View<M>,
+    logs: Vec<LogRowUi>,
+    logs_loading: bool,
+) {
+    if logs_loading {
+        v.p(class: "text-sm text-muted-foreground") { v => v.text(message("common.loading")) }
+        return
+    }
+    if logs.len() == 0u64 {
+        v.p(class: "text-sm text-muted-foreground") { v => v.text(message("settings.noOperations")) }
+        return
+    }
+    draw_table(mut v, "") { v =>
+        draw_table_header(mut v, "") { v =>
+            draw_table_row(mut v, "") { v =>
+                draw_table_head(mut v, "") { v => v.text(message("common.action")) }
+                draw_table_head(mut v, "") { v => v.text(message("settings.item")) }
+                draw_table_head(mut v, "") { v => v.text(message("settings.when")) }
+            }
+        }
+        draw_table_body(mut v, "") { v =>
+            for row in logs {
+                let action = operation_label(row.action)
+                let subject = row.subject.clone()
+                let when = format_short_datetime(row.created_at)
+                draw_table_row(mut v, "") { v =>
+                    draw_table_cell(mut v, "") { v => v.text(action.clone()) }
+                    draw_table_cell(mut v, "max-w-[16rem] truncate") { v => v.text(subject.clone()) }
+                    draw_table_cell(mut v, "") { v => v.text(when.clone()) }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_settings_page<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    loc: SaveLocation,
+    locale_open: bool,
+    locale: str,
+    locale_pending: bool,
+    folder_open: bool,
+    custom_path: str,
+    picking: bool,
+    tags_open: bool,
+    backup_open: bool,
+    mapping_open: bool,
+    log_open: bool,
+    tag_draft: str,
+    tag_query: str,
+    tag_rows: Vec<TagManageRow>,
+    tags_loading: bool,
+    create_pending: bool,
+    update_pending: bool,
+    editing_id: str,
+    edit_label: str,
+    backups: Vec<BackupRowUi>,
+    mapping_version: Option<str>,
+    settings_loaded: bool,
+    logs: Vec<LogRowUi>,
+    logs_loading: bool,
+    backup_pending: bool,
+    restore_pending: bool,
+    restore_busy: bool,
+    mapping_pending: bool,
+    on_locale_toggle: M,
+    on_locale: (move str) -> M,
+    on_folder_toggle: M,
+    on_pick_folder: M,
+    on_path: (move str) -> M,
+    on_use_path: M,
+    on_clear_folder: M,
+    on_tags_toggle: M,
+    on_tag_draft: (move str) -> M,
+    on_tag_query: (move str) -> M,
+    on_create_tag: M,
+    on_edit_label: (move str) -> M,
+    on_start_edit: (move str) -> M,
+    on_cancel_edit: M,
+    on_save_edit: M,
+    on_ask_delete: (move str) -> M,
+    on_backup_toggle: M,
+    on_mapping_toggle: M,
+    on_log_toggle: M,
+    on_backup: M,
+    on_restore_file: M,
+    on_restore: (move str) -> M,
+    on_update_mapping: M,
+) {
+    v.div(class: "mx-auto flex w-full max-w-4xl flex-col gap-6") { v =>
+        v.div { v =>
+            v.h1(class: "font-heading text-2xl font-medium tracking-tight") { v =>
+                v.text(message("settings.title"))
+            }
+        }
+        draw_locale_select(mut v, locale_open, locale, locale_pending, on_locale_toggle, on_locale)
+        draw_save_folder_settings(
+            mut v,
+            loc,
+            folder_open,
+            custom_path,
+            picking,
+            on_folder_toggle,
+            on_pick_folder,
+            on_path,
+            on_use_path,
+            on_clear_folder,
+        )
+        draw_tags_panel(
+            mut v,
+            tags_open,
+            tag_draft,
+            tag_query,
+            tag_rows,
+            tags_loading,
+            create_pending,
+            update_pending,
+            editing_id,
+            edit_label,
+            on_tags_toggle,
+            on_tag_draft,
+            on_tag_query,
+            on_create_tag,
+            on_edit_label,
+            on_start_edit,
+            on_cancel_edit,
+            on_save_edit,
+            on_ask_delete,
+        )
+        draw_collapsible_card(
+            mut v,
+            "settings-backup",
+            message("settings.backupTitle"),
+            "",
+            message("settings.backupExpand"),
+            message("settings.backupCollapse"),
+            backup_open,
+            on_backup_toggle,
+            "grid gap-4",
+            { v => draw_backup_body(mut v, backups.clone(), backup_pending, restore_pending, restore_busy, on_backup.clone(), on_restore_file.clone(), on_restore) },
+        )
+        draw_collapsible_card(
+            mut v,
+            "settings-mapping",
+            message("settings.mappingTitle"),
+            "",
+            message("settings.mappingExpand"),
+            message("settings.mappingCollapse"),
+            mapping_open,
+            on_mapping_toggle,
+            "flex flex-wrap items-center gap-3",
+            { v => draw_mapping_body(mut v, mapping_version.clone(), settings_loaded, mapping_pending, on_update_mapping.clone()) },
+        )
+        draw_collapsible_card(
+            mut v,
+            "settings-log",
+            message("settings.logTitle"),
+            "",
+            message("settings.logExpand"),
+            message("settings.logCollapse"),
+            log_open,
+            on_log_toggle,
+            "",
+            { v => draw_log_body(mut v, logs.clone(), logs_loading) },
+        )
+    }
+}
+
+test "format bytes usa B KiB e MiB" {
+    assert format_bytes(512i64) == "512 B"
+    assert format_bytes(1536i64) == "1.5 KiB"
+    assert format_bytes(1572864i64) == "1.5 MiB"
+}
+
+test "rotulo de operacao traduz e cai no codigo" {
+    assert operation_label("archive") == "Arquivou"
+    assert operation_label("custom_op") == "custom_op"
+}
+
+test "settings fechado mostra os cards de backup mapping e historico" {
+    let html = web.render_html { v =>
+        draw_settings_page(
+            mut v,
+            SaveLocation {},
+            false,
+            "pt-BR",
+            false,
+            false,
+            "",
+            false,
+            false,
+            false,
+            false,
+            false,
+            "",
+            "",
+            [],
+            false,
+            false,
+            false,
+            "",
+            "",
+            [],
+            .None,
+            false,
+            [],
+            true,
+            false,
+            false,
+            false,
+            false,
+            (),
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+            (),
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+            (),
+            (),
+            (),
+            (),
+            { move _s => () },
+            (),
+        )
+    }
+    assert html.contains("Settings")
+    assert html.contains("Idioma")
+    assert html.contains("Pasta do jogo")
+    assert html.contains("Tags")
+    assert html.contains("Backup do arquivo pessoal")
+    assert html.contains("Compatibilidade com o jogo")
+    assert html.contains("Histórico")
+    assert html.contains("Abrir backup do arquivo pessoal")
+    assert !html.contains("Fazer backup agora")
+}
+
+test "backup aberto lista o arquivo e o vazio do historico" {
+    let html = web.render_html { v =>
+        draw_settings_page(
+            mut v,
+            SaveLocation { hydrated: true },
+            false,
+            "pt-BR",
+            false,
+            false,
+            "",
+            false,
+            false,
+            true,
+            true,
+            true,
+            "",
+            "",
+            [],
+            false,
+            false,
+            false,
+            "",
+            "",
+            [BackupRowUi { file_name: "nmsarchive-20261231-120000.db", size: 2048i64, mtime: "2026-12-31T19:54:00Z" }],
+            .Some("5.0.0"),
+            true,
+            [],
+            false,
+            false,
+            false,
+            false,
+            false,
+            (),
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+            (),
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+            (),
+            (),
+            (),
+            (),
+            (),
+            { move _s => () },
+            (),
+        )
+    }
+    assert html.contains("Fazer backup agora")
+    assert html.contains("Restaurar backup…")
+    assert html.contains("nmsarchive-20261231-120000.db")
+    assert html.contains("2.0 KiB")
+    assert html.contains("Versão 5.0.0")
+    assert html.contains("Nenhuma operação registrada.")
+}

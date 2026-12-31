@@ -1,0 +1,315 @@
+/// Painel de tags em Settings: criar, buscar, renomear e apagar.
+namespace archive.ui
+
+@derive(Eq, Show, Default, web.Wire)
+pub struct TagManageRow {
+    pub id: str = ""
+    pub slug: str = ""
+    pub label: str = ""
+    pub item_count: i64 = 0i64
+}
+
+priv const TAG_INPUT_CLASS: str = "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
+
+pub fn tags_from_rows(rows: Vec<archive.contract.TagRowOut>) -> Vec<TagManageRow> {
+    let out = Vec.new<TagManageRow>()
+    for row in rows {
+        out.push(TagManageRow { id: row.id.clone(), slug: row.slug.clone(), label: row.label.clone(), item_count: row.item_count })
+    }
+    out
+}
+
+pub fn filter_tag_rows(rows: Vec<TagManageRow>, query: str) -> Vec<TagManageRow> {
+    let needle = std.text.ascii_lower_str(query.trim())
+    if needle.is_empty() { return rows.clone() }
+    let out = Vec.new<TagManageRow>()
+    for row in rows {
+        if std.text.ascii_lower_str(row.label).contains(needle) { out.push(row.clone()) }
+    }
+    out
+}
+
+pub fn delete_tag_description(row: TagManageRow) -> str {
+    if row.item_count > 0i64 {
+        let raw = fill_named(message("settings.deleteTagUsed"), "label", row.label)
+        let branch = if row.item_count == 1i64 { "1 item" } else { "${row.item_count} itens" }
+        let start = raw.find("{count, plural") ?? 0u64
+        if start == 0u64 && !raw.contains("{count, plural") {
+            return fill_named(raw, "count", "${row.item_count}")
+        }
+        let prefix = raw[0u64..start].clone()
+        prefix.push(branch)
+        prefix.push(".")
+        return prefix
+    }
+    fill_named(message("settings.deleteTagUnused"), "label", row.label)
+}
+
+priv fn draw_tag_text_input<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    key: str,
+    id: str,
+    value: str,
+    placeholder: str,
+    search: bool,
+    aria: str,
+    send: (move str) -> M,
+    on_enter: Option<M>,
+    on_escape: Option<M>,
+) {
+    v.el("input", key: key, class: TAG_INPUT_CLASS) { v =>
+        v.attr("data-slot", "input")
+        v.attr("id", id)
+        if search { v.attr("type", "search") } else { v.attr("type", "text") }
+        v.attr("maxlength", "40")
+        v.attr("autocomplete", "off")
+        if !placeholder.is_empty() { v.attr("placeholder", placeholder) }
+        if !aria.is_empty() { v.attr("aria-label", aria) }
+        v.value(value)
+        v.on(web.INPUT) { ev =>
+            if ev.composing { .None } else { .Some(send(ev.value.clone())) }
+        }
+        v.on(web.KEY_DOWN) { ev =>
+            if ev.key == "Enter" {
+                if on_enter is .Some(msg) { return .Some(msg.clone()) }
+            }
+            if ev.key == "Escape" {
+                if on_escape is .Some(msg) { return .Some(msg.clone()) }
+            }
+            .None
+        }
+    }
+}
+
+priv fn draw_tags_table<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    rows: Vec<TagManageRow>,
+    editing_id: str,
+    edit_label: str,
+    update_pending: bool,
+    on_edit_label: (move str) -> M,
+    on_start_edit: (move str) -> M,
+    on_cancel_edit: M,
+    on_save_edit: M,
+    on_ask_delete: (move str) -> M,
+) {
+    let edits = Vec.new<M>()
+    let deletes = Vec.new<M>()
+    for row in rows {
+        edits.push(on_start_edit(row.id.clone()))
+        deletes.push(on_ask_delete(row.id.clone()))
+    }
+    draw_table(mut v, "") { v =>
+        draw_table_header(mut v, "") { v =>
+            draw_table_row(mut v, "") { v =>
+                draw_table_head(mut v, "") { v => v.text(message("settings.tag")) }
+                draw_table_head(mut v, "") { v => v.text(message("settings.items")) }
+                draw_table_head(mut v, "text-right") { v => v.text(message("common.actions")) }
+            }
+        }
+        draw_table_body(mut v, "") { v =>
+            for i in 0..rows.len() {
+                let row = rows[i].clone()
+                let editing = editing_id == row.id
+                let edit_msg = edits[i].clone()
+                let delete_msg = deletes[i].clone()
+                draw_table_row(mut v, "") { v =>
+                    draw_table_cell(mut v, "") { v =>
+                        if editing {
+                            let aria = fill_named(message("settings.renameTag"), "label", row.label)
+                            draw_tag_text_input(mut v, "settings-tag-edit", "settings-tag-edit", edit_label.clone(), "", false, aria, on_edit_label, .Some(on_save_edit.clone()), .Some(on_cancel_edit.clone()))
+                        } else {
+                            v.text(row.label.clone())
+                        }
+                    }
+                    draw_table_cell(mut v, "") { v => v.text("${row.item_count}") }
+                    draw_table_cell(mut v, "text-right") { v =>
+                        v.div(class: "flex justify-end gap-1") { v =>
+                            if editing {
+                                draw_button(mut v, "tag-cancel-edit", .Outline, .Sm, "", update_pending, on_cancel_edit.clone()) { v =>
+                                    v.text(message("common.cancel"))
+                                }
+                                draw_button(mut v, "tag-save-edit", .Default, .Sm, "", update_pending || edit_label.trim().is_empty(), on_save_edit.clone()) { v =>
+                                    if update_pending { v.text(message("common.saving")) } else { v.text(message("common.save")) }
+                                }
+                            } else {
+                                let edit_key = "tag-edit-${row.id}"
+                                let delete_key = "tag-delete-${row.id}"
+                                draw_button(mut v, edit_key, .Ghost, .IconSm, "", false, edit_msg.clone()) { v =>
+                                    v.attr("aria-label", fill_named(message("common.editNamed"), "label", row.label))
+                                    icon_pencil(mut v)
+                                }
+                                draw_button(mut v, delete_key, .Ghost, .IconSm, "", false, delete_msg.clone()) { v =>
+                                    v.attr("aria-label", fill_named(message("common.deleteNamed"), "label", row.label))
+                                    icon_trash(mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_tags_panel<M: std.Storable + std.Clone>(
+    mut v: web.View<M>,
+    expanded: bool,
+    draft: str,
+    query: str,
+    rows: Vec<TagManageRow>,
+    loading: bool,
+    create_pending: bool,
+    update_pending: bool,
+    editing_id: str,
+    edit_label: str,
+    on_toggle: M,
+    on_draft: (move str) -> M,
+    on_query: (move str) -> M,
+    on_create: M,
+    on_edit_label: (move str) -> M,
+    on_start_edit: (move str) -> M,
+    on_cancel_edit: M,
+    on_save_edit: M,
+    on_ask_delete: (move str) -> M,
+) {
+    let filtered = filter_tag_rows(rows.clone(), query)
+    draw_collapsible_card(
+        mut v,
+        "settings-tags",
+        message("settings.tagsTitle"),
+        message("settings.tagsDescription"),
+        message("settings.tagsExpand"),
+        message("settings.tagsCollapse"),
+        expanded,
+        on_toggle,
+        "grid gap-4",
+        { v =>
+            v.div(class: "grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end") { v =>
+                v.div(class: "grid gap-1.5") { v =>
+                    draw_label(mut v, "") { v =>
+                        v.attr("for", "settings-tag-new")
+                        v.text(message("settings.newTag"))
+                    }
+                    draw_tag_text_input(mut v, "settings-tag-new", "settings-tag-new", draft.clone(), message("settings.tagPlaceholder"), false, "", on_draft, .Some(on_create.clone()), .None)
+                }
+                draw_button(mut v, "tag-create", .Default, .Default, "", create_pending || draft.trim().is_empty(), on_create.clone()) { v =>
+                    if create_pending { v.text(message("common.creating")) } else { v.text(message("common.create")) }
+                }
+            }
+            v.div(class: "grid gap-1.5") { v =>
+                draw_label(mut v, "") { v =>
+                    v.attr("for", "settings-tag-q")
+                    v.text(message("common.search"))
+                }
+                draw_tag_text_input(mut v, "settings-tag-q", "settings-tag-q", query.clone(), message("settings.searchPlaceholder"), true, "", on_query, .None, .None)
+            }
+            if loading {
+                v.p(class: "text-sm text-muted-foreground") { v => v.text(message("settings.loadingTags")) }
+            } else if filtered.len() == 0u64 {
+                v.p(class: "text-sm text-muted-foreground") { v =>
+                    if rows.len() > 0u64 { v.text(message("settings.noTagsFilter")) } else { v.text(message("settings.noTags")) }
+                }
+            } else {
+                draw_tags_table(mut v, filtered, editing_id.clone(), edit_label.clone(), update_pending, on_edit_label, on_start_edit, on_cancel_edit.clone(), on_save_edit.clone(), on_ask_delete)
+            }
+        },
+    )
+}
+
+pub fn draw_delete_tag_dialog<M: std.Storable + std.Clone>(
+    dialog: web.ui.Dialog,
+    mut v: web.View<M>,
+    row: Option<TagManageRow>,
+    pending: bool,
+    send: (move web.ui.Dialog.Event) -> M,
+    on_cancel: M,
+    on_confirm: M,
+) {
+    if row is .None { return }
+    let .Some(tag) = row else { return }
+    let description = delete_tag_description(tag)
+    let _ = draw_dialog(
+        dialog,
+        mut v,
+        "delete-tag",
+        send,
+        message("settings.deleteTagTitle"),
+        description,
+        "sm:max-w-md",
+        true,
+        "Fechar",
+        on_cancel.clone(),
+        { _v => () },
+        { v =>
+            v.p(class: "text-sm text-muted-foreground") { v => v.text(message("settings.deleteTagBody")) }
+        },
+        { v =>
+            draw_dialog_footer(mut v, "") { v =>
+                draw_button(mut v, "tag-delete-cancel", .Outline, .Default, "", pending, on_cancel.clone()) { v =>
+                    v.text(message("common.cancel"))
+                }
+                draw_button(mut v, "tag-delete-confirm", .Destructive, .Default, "", pending, on_confirm.clone()) { v =>
+                    if pending { v.text(message("common.deleting")) } else { v.text(message("settings.deleteTagConfirm")) }
+                }
+            }
+        },
+    )
+}
+
+test "filtro de tags ignora maiusculas" {
+    let rows = Vec.new<TagManageRow>()
+    rows.push(TagManageRow { id: "1", slug: "toxic", label: "Toxic", item_count: 2i64 })
+    rows.push(TagManageRow { id: "2", slug: "ice", label: "Ice", item_count: 1i64 })
+    let hit = filter_tag_rows(rows, "tox")
+    assert hit.len() == 1u64
+    assert hit[0u64].label == "Toxic"
+}
+
+test "texto de exclusao distingue tag usada e livre" {
+    let used = TagManageRow { id: "1", slug: "toxic", label: "Toxic", item_count: 2i64 }
+    assert delete_tag_description(used) == "A tag Toxic sai de 2 itens."
+    let one = TagManageRow { id: "1", slug: "toxic", label: "Toxic", item_count: 1i64 }
+    assert delete_tag_description(one) == "A tag Toxic sai de 1 item."
+    let unused = TagManageRow { id: "2", slug: "ice", label: "Ice", item_count: 0i64 }
+    assert delete_tag_description(unused) == "A tag Ice não está em nenhum item."
+}
+
+test "painel de tags fechado so mostra o cabecalho" {
+    let html = web.render_html { v =>
+        draw_tags_panel(mut v, false, "", "", [], false, false, false, "", "", (), { move _s => () }, { move _s => () }, (), { move _s => () }, { move _s => () }, (), (), { move _s => () })
+    }
+    assert html.contains("Tags")
+    assert html.contains("Abrir tags")
+    assert !html.contains("Nova tag")
+}
+
+test "painel de tags aberto lista criar e buscar" {
+    let html = web.render_html { v =>
+        draw_tags_panel(
+            mut v,
+            true,
+            "",
+            "",
+            [TagManageRow { id: "1", slug: "toxic", label: "Toxic", item_count: 3i64 }],
+            false,
+            false,
+            false,
+            "",
+            "",
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            { move _s => () },
+            { move _s => () },
+            (),
+            (),
+            { move _s => () },
+        )
+    }
+    assert html.contains("Nova tag")
+    assert html.contains("Toxic")
+    assert html.contains("Excluir tira a tag de todos os itens.")
+    assert html.contains("Criar")
+}
