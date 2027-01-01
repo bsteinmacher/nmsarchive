@@ -1,0 +1,74 @@
+namespace archive.rewrite
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 3u64 {
+        std.sys.Stdio.eprintln("uso: archive.rewrite SAVE.hg mapping.json SAIDA.hg")
+        return 2u8
+    }
+    let save_path = args[0].clone()
+    let mapping_path = args[1].clone()
+    let dest = args[2].clone()
+    let save_bytes = std.sys.Fs.read(save_path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("não leu o save")
+            return 1u8
+        }
+    }
+    let mapping_bytes = std.sys.Fs.read(mapping_path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("não leu o mapping")
+            return 1u8
+        }
+    }
+    let mapping_text = std.text.from_utf8_lossy(mapping_bytes)
+    let mapping_json = std.json.Value.parse(mapping_text) catch {
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("mapping inválido")
+            return 1u8
+        }
+    }
+    let mapping = archive.core.parse_mapping_file(mapping_json) catch {
+        archive.core.MappingError.Invalid | archive.core.MappingError.NoArray | archive.core.MappingError.Entry | archive.core.MappingError.EntryKeys => {
+            std.sys.Stdio.eprintln("mapping incompleto")
+            return 1u8
+        }
+    }
+    let parsed = archive.core.parse_hg(save_bytes, mapping) catch {
+        e => {
+            std.sys.Stdio.eprintln("parse falhou: $e")
+            return 1u8
+        }
+    }
+    let written = archive.core.write_hg(parsed.json, mapping) catch {
+        e => {
+            std.sys.Stdio.eprintln("gravação falhou: $e")
+            return 1u8
+        }
+    }
+    std.sys.Fs.write(dest, written) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("não gravou a saída")
+            return 1u8
+        }
+    }
+    let again = archive.core.parse_hg(written, mapping) catch {
+        e => {
+            std.sys.Stdio.eprintln("releitura falhou: $e")
+            return 1u8
+        }
+    }
+    if again.summary.game_version != parsed.summary.game_version || again.ships.len() != parsed.ships.len() {
+        std.sys.Stdio.eprintln("a releitura mudou o save")
+        return 1u8
+    }
+    let line = "wrote=${written.len()} ships=${again.ships.len()} version=${again.summary.game_version}\n"
+    std.sys.Stdio.write_out(line) catch {
+        std.sys.IoError { .. } => return 1u8
+    }
+    0u8
+}
+
+test "rewrite package compiles" {
+    assert true
+}

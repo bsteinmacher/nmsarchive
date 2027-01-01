@@ -2,7 +2,7 @@
 
 Checklist para portar o NMS Archive aos poucos. A `blood` é a branch principal do port até ele ficar pronto. O app Next.js continua sendo o oficial até a troca da Fase 5.
 
-**Estado:** Fase 4 concluída. **Próximo passo:** Fase 5 na branch `feat/blood-fase5`, criada a partir da `blood` depois do merge da 4e.
+**Estado:** Fase 5 em andamento na `blood`. Docker, cópias e o save regravado estão prontos. **Próximo passo:** você carrega `blood/data/saves/save2-blood.hg` no jogo e usa o port no dia a dia, com o app Next ainda disponível.
 
 ## Como usar
 
@@ -245,8 +245,8 @@ Compare cada tela com a atual antes de seguir para a próxima.
 
 ## Fase 5: troca
 
-- [ ] Docker com o binário e os assets, usuário 1000, `127.0.0.1` e healthcheck
-- [ ] Guardar uma cópia do banco e dos saves
+- [x] Docker com o binário e os assets, usuário 1000, `127.0.0.1` e healthcheck
+- [x] Guardar uma cópia do banco e dos saves
 - [ ] Carregar no jogo um save gravado pelo port
 - [ ] Usar o port no dia a dia por um tempo, com o app Next ainda disponível
 - [ ] Atualizar `docs/`, `README.md` e `.cursor/rules/`
@@ -341,3 +341,8 @@ Registre data, o que foi feito, o que travou e o que mudou no plano.
   - O catálogo continua só `pt-BR`. Trocar o idioma atualiza o estado e o cookie; não há outro texto para recarregar.
   - A prévia lista tags e o histórico da cópia, mas não grava backup real nem muta tags. Criar, renomear e apagar tag ficam no código da ilha e nos testes de desenho.
   - `priv` vale no namespace inteiro: helpers de toast da Settings precisaram de prefixo `settings_`.
+- **2026-12-31:** Fase 5 começou na branch `feat/blood-fase5`. O binário do servidor passou a compilar: `http.Client.Host` trazia `PoolTasks`, e com o pool ligado `http.serve_with` recusava o `App` (`worker_violation` em `http.compile_app`). O `main` agora usa `std.sys.Host`, `http.DnsLookup` e `http.ClientFetch`, sem pool. Docker em `blood/Dockerfile` e `blood/docker-compose.yml`: Debian Trixie, Blood 0.0.28, usuário 1000, host `127.0.0.1:3000`, healthcheck em `/api/health`. Dentro do container o processo escuta `0.0.0.0` para o publish do Docker; no host continua só loopback. A imagem não vê a pasta da Steam. Cópias em `blood/data/`: banco (106 itens), 111 screenshots, mapping e os saves de `.others/`. O banco original ficou em `journal_mode=delete` e com o mesmo SHA-256. `save2.hg` regravado pelo port em `blood/data/saves/save2-blood.hg`, JSON equivalente ao original. Falta carregar esse arquivo no jogo. O uso no dia a dia, a atualização de docs, a remoção do Next e o merge na `main` ficam para depois desse teste. `NMSITEM_SCHEMA_VERSION` continua 1. `src/` intacto. `blood check --all-errors`, `blood lint` (só advice) e `blood test --engine native`: 210 testes. `npm test`: 213.
+  - Compose do port: `cd blood && DOCKER_UID=$(id -u) DOCKER_GID=$(id -g) docker compose up --build`. Volume `./data` aponta para `blood/data/`, não para `data/`.
+  - Sem BuildKit nesta máquina o `docker compose build` cai no builder clássico e mesmo assim conclui.
+  - O tarball do Blood 0.0.28 traz o binário na raiz, não em `bin/`.
+- **2026-12-31:** `feat/blood-fase5` entra na `blood` com merge `--no-ff`. O port está no ponto do seu teste: carregar `blood/data/saves/save2-blood.hg` no jogo e usar o app no dia a dia. O Next continua oficial e disponível. A imagem Docker não vê a pasta da Steam; gravar no save do jogo pede o processo nesta máquina. Docs, remoção do Next e merge da `blood` na `main` esperam esse teste.

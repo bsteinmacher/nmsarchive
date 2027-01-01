@@ -1,11 +1,36 @@
 namespace archive.server
 
+/// `http.Client.Host` traz `PoolTasks`. Com o pool ligado, `http.serve_with` recusa o
+/// `App` porque o handler alcança SQLite e arquivos. O download do mapping usa
+/// `ClientFetch`, sem pool. `HOST=0.0.0.0` só no container; o padrão continua loopback.
+pub fn bind_addr(host: str) -> u32 {
+    if host == "0.0.0.0" { http.ANY_ADDR } else { http.LOOPBACK }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
-    provide { http.Client.Host, tls.Unaudited, App.Archive } {
+    provide {
+        std.sys.Host,
+        tls.Unaudited,
+        http.DnsLookup,
+        http.ClientFetch(http.ClientFetchConfig {}),
+        App.Archive,
+    } {
         let port_raw = std.sys.Env.var("PORT") ?? "3000"
         let port = std.num.parse_u64(port_raw) ?? 3000u64
-        std.sys.Stdio.eprintln("http://127.0.0.1:$port")
-        http.serve_with(port.to_u16(), http.ServeOptions { config: http.Config { max_body: DEFAULT_MAX_BODY } }, { _ => .Continue })?
+        let host = std.sys.Env.var("HOST") ?? "127.0.0.1"
+        let addr = bind_addr(host)
+        std.sys.Stdio.eprintln("http://$host:$port")
+        http.serve_with(
+            port.to_u16(),
+            http.ServeOptions { addr: addr, config: http.Config { max_body: DEFAULT_MAX_BODY } },
+            { _ => .Continue },
+        )?
         0u8
     }
+}
+
+test "bind padrão é loopback e 0.0.0.0 abre o container" {
+    assert bind_addr("127.0.0.1") == http.LOOPBACK
+    assert bind_addr("0.0.0.0") == http.ANY_ADDR
+    assert bind_addr("") == http.LOOPBACK
 }
