@@ -164,6 +164,11 @@
   html {
     @apply font-sans;
     text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  html[data-theme="dark"],
+  html.dark {
+    color-scheme: dark;
   }
   @supports (-moz-appearance: none) {
     html {
@@ -305,6 +310,12 @@ dialog.nms-sheet:not([open]) {
   }
   .bw-popover-root > .bw-popover[data-side="bottom"][data-align="start"] {
     position-area: bottom span-right;
+  }
+  .bw-popover-root > .bw-popover[data-side="bottom"][data-align="end"] {
+    position-area: bottom span-left;
+  }
+  .bw-popover-root > .bw-popover[data-side="top"][data-align="end"] {
+    position-area: top span-left;
   }
 }
 

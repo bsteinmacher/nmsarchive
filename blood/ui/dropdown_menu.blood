@@ -77,7 +77,19 @@ pub fn draw_dropdown_menu<M: std.Storable>(
     items: [str],
     extra: str,
 ) -> web.Id {
-    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, false, [])
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, false, false, [])
+}
+
+pub fn draw_dropdown_menu_end<M: std.Storable>(
+    d: DropdownMenu,
+    mut v: web.View<M>,
+    key: str,
+    send: (move DropdownMenu.Event) -> M,
+    trigger: (mut web.View<M>) -> (),
+    items: [str],
+    extra: str,
+) -> web.Id {
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, false, true, [])
 }
 
 pub fn draw_dropdown_menu_top<M: std.Storable>(
@@ -89,7 +101,7 @@ pub fn draw_dropdown_menu_top<M: std.Storable>(
     items: [str],
     extra: str,
 ) -> web.Id {
-    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, [])
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, false, [])
 }
 
 pub fn draw_dropdown_menu_top_disabled<M: std.Storable>(
@@ -102,7 +114,7 @@ pub fn draw_dropdown_menu_top_disabled<M: std.Storable>(
     disabled: [bool],
     extra: str,
 ) -> web.Id {
-    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, disabled)
+    draw_dropdown_menu_side(d, mut v, key, send, trigger, items, extra, true, false, disabled)
 }
 
 priv fn menu_item_disabled(disabled: [bool], i: u64) -> bool {
@@ -119,12 +131,13 @@ priv fn draw_dropdown_menu_side<M: std.Storable>(
     items: [str],
     extra: str,
     top: bool,
+    align_end: bool,
     disabled: [bool],
 ) -> web.Id {
     let options = web.ui.Popover.Options {
         mode: .Auto,
         side: if top { .Top } else { .Bottom },
-        align: .Start,
+        align: if align_end { .End } else { .Start },
         haspopup: .Some(.Menu),
         trigger: .Native,
         class: cn([MENU_CLASS, extra.clone()]),
@@ -142,7 +155,7 @@ priv fn draw_dropdown_menu_side<M: std.Storable>(
             v.attr("popover", "auto")
             if pop.open { v.attr("data-state", "open") } else { v.attr("data-state", "closed") }
             if top { v.attr("data-side", "top") } else { v.attr("data-side", "bottom") }
-            v.attr("data-align", "start")
+            if align_end { v.attr("data-align", "end") } else { v.attr("data-align", "start") }
             v.on(web.TOGGLE) { ev =>
                 .Some(send(.Pop(.Toggle { open: ev.open, id: panel_id })))
             }
@@ -187,6 +200,7 @@ test "dropdown menu uses role menu and items" {
     assert html.contains("role=\"menu\"")
     assert html.contains("role=\"menuitem\"")
     assert html.contains("Arquivar")
+    assert html.contains("data-align=\"start\"")
 }
 
 test "dropdown keys wrap and choose" {

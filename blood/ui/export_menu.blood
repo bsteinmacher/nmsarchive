@@ -25,7 +25,9 @@ pub fn draw_export_menu<M: std.Storable>(
 ) -> web.Id {
     let first = if variant == "save" { message("common.personalArchive") } else { message("common.applyToSave") }
     let second = message("common.downloadNmsitem")
-    draw_dropdown_menu(d, mut v, key, send, { v =>
+    let trigger_class = button_class(.Outline, .Sm, "")
+    draw_dropdown_menu_end(d, mut v, key, send, { v =>
+        v.class(trigger_class.clone())
         v.attr("data-slot", "button")
         if disabled { v.attr("disabled", "true") }
         v.text(message("common.actions"))
@@ -41,6 +43,8 @@ test "menu de export do arquivo oferece aplicar e baixar" {
     assert html.contains("Ações")
     assert html.contains("Aplicar no save")
     assert html.contains("Baixar .nmsitem")
+    assert html.contains("border-border")
+    assert html.contains("data-align=\"end\"")
     assert export_menu_choice("archive", 0u64) == ExportMenuChoice.Apply
     assert export_menu_choice("save", 0u64) == ExportMenuChoice.Archive
     assert export_menu_choice("archive", 1u64) == ExportMenuChoice.Download
