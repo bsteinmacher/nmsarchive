@@ -262,4 +262,6 @@ test "detalhe fechado ainda desenha o dialog" {
     }
     assert html.contains("Item arquivado")
     assert html.contains("Abrir um save")
+    assert html.contains("sm:max-w-3xl")
+    assert !html.contains("sm:max-w-sm")
 }
