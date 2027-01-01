@@ -11,6 +11,7 @@ Workspace {
         "spike-wasm",
         "spike-db",
         "spike-ui",
+        "rewrite",
     ]
     grants: [
         Grant { source: .Blood, via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }

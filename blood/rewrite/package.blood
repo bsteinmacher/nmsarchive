@@ -1,0 +1,10 @@
+/// Regrava um `.hg` com o parser do port, para o teste no jogo.
+Package {
+    name: "archive.rewrite"
+    version: "0.1.0"
+    entry: "archive.rewrite.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "archive.core" }
+    ]
+}

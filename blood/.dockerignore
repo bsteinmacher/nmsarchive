@@ -1,0 +1,7 @@
+data/
+target/
+.blood/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.hg
