@@ -153,6 +153,7 @@ pub fn draw_tag_input<M: std.Storable + std.Clone>(
     let at_max = value.len() >= archive.core.TAGS_MAX
     let input_id = id.clone()
     v.div(key: key, class: "relative w-full min-w-0") { v =>
+        v.on(web.FOCUS_OUT) { _ev => .Some(send(.Close)) }
         v.div(class: "flex min-h-8 w-full min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-2.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30") { v =>
             if disabled { v.class("pointer-events-none opacity-50") }
             v.el("input", key: "draft", class: "order-2 h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground", disabled: disabled || at_max) { v =>
@@ -190,6 +191,8 @@ pub fn draw_tag_input<M: std.Storable + std.Clone>(
         if show_list {
             v.el("ul", class: "absolute top-full left-0 z-20 mt-1 max-h-48 w-full overflow-auto rounded-lg bg-popover p-1 text-sm shadow-md ring-1 ring-foreground/10") { v =>
                 v.attr("role", "listbox")
+                // Sem isto o clique na lista tira o foco do campo e o FOCUS_OUT fecha antes do Pick.
+                v.on(web.POINTER_DOWN, web.Listen { prevent: true }) { _ev => .None }
                 for i in 0..suggestions.len() {
                     let tag = suggestions[i].clone()
                     let active = i == state.active
@@ -198,6 +201,7 @@ pub fn draw_tag_input<M: std.Storable + std.Clone>(
                         v.attr("role", "option")
                         if active { v.attr("aria-selected", "true") } else { v.attr("aria-selected", "false") }
                         v.on_hover(send(.Hover(i)), send(.Hover(i)))
+                        v.on(web.POINTER_DOWN, web.Listen { prevent: true }) { _ev => .Some(send(.Pick(tag.label.clone()))) }
                         v.on_click(send(.Pick(tag.label.clone())))
                         v.span { v => v.text(tag.label.clone()) }
                         v.span(class: "ms-2 text-xs text-muted-foreground") { v => v.text(tag.slug.clone()) }
@@ -226,6 +230,14 @@ test "virgula e backspace no campo de tags" {
     let empty = TagInputState {}
     let removed = empty.step(.Key("Backspace"), ["Ship"], [])
     assert removed == .Some(TagInputEvent.Remove(0u64))
+}
+
+test "fechar lista de tags" {
+    let s = TagInputState { draft: "ex", open: true, active: 0u64 }
+    let closed = s.step(.Close, [], [])
+    assert closed == .None
+    assert !s.open
+    assert s.draft == "ex"
 }
 
 test "campo de tags desenha chips e combobox" {
