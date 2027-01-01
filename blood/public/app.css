@@ -1556,6 +1556,13 @@
       }
     }
   }
+  .hover\:text-destructive {
+    &:hover {
+      @media (hover: hover) {
+        color: var(--destructive);
+      }
+    }
+  }
   .hover\:text-sidebar-accent-foreground {
     &:hover {
       @media (hover: hover) {
@@ -2694,7 +2701,12 @@ dialog.nms-dialog:not([open]), dialog.nms-sheet:not([open]) {
 }
 @layer components {
   dialog.nms-dialog {
-    margin: auto;
+    /* O UA do dialog:modal prende inset: 0. Com top/left 50% isso
+       deixa bottom/right em 0; margin:auto vira negativo quando o
+       diálogo é alto e o topo sai da tela. */
+    right: auto;
+    bottom: auto;
+    margin: 0;
     border: 0;
   }
   dialog.nms-dialog::backdrop {

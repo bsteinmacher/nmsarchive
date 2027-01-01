@@ -100,7 +100,7 @@ pub fn draw_save_item_detail_dialog<M: std.Storable + std.Clone>(
         { v =>
             draw_dialog_footer(mut v, "sm:justify-between") { v =>
                 if can_clear {
-                    draw_button(mut v, "slot-delete", .Ghost, .Default, "", false, on_ask_delete.clone()) { v =>
+                    draw_button(mut v, "slot-delete", .Ghost, .Default, "text-destructive hover:text-destructive", false, on_ask_delete.clone()) { v =>
                         v.text(message("common.delete"))
                     }
                 } else {
@@ -173,6 +173,9 @@ test "detalhe do slot mostra nome, seed e arquivar" {
     assert html.contains("Arquivar")
     assert html.contains("Item anterior")
     assert html.contains("Próximo item")
+    assert html.contains("sm:justify-between")
+    assert !html.contains("sm:justify-end")
+    assert html.contains("text-destructive")
 }
 
 test "exosuit nao oferece excluir o slot" {

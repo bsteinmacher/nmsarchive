@@ -83,8 +83,18 @@ pub fn draw_dialog_body<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M
     }
 }
 
+/// O `cn` do port não faz merge do Tailwind. Se o extra já traz `sm:justify-*`,
+/// o padrão `sm:justify-end` ficaria no CSS depois e o Excluir não iria à esquerda.
+priv fn dialog_footer_class(extra: str) -> str {
+    let base = "-mx-4 -mb-4 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row"
+    if extra.contains("sm:justify-") {
+        return cn([base, extra.clone()])
+    }
+    cn([base, "sm:justify-end", extra.clone()])
+}
+
 pub fn draw_dialog_footer<M>(mut v: web.View<M>, extra: str, body: (mut web.View<M>) -> ()) {
-    let class = cn(["-mx-4 -mb-4 flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end", extra.clone()])
+    let class = dialog_footer_class(extra)
     v.div(class: class) { v =>
         v.attr("data-slot", "dialog-footer")
         body(mut v)
@@ -135,6 +145,7 @@ test "dialog slots keep header body footer" {
     assert html.contains("data-slot=\"dialog-header\"")
     assert html.contains("data-slot=\"dialog-body\"")
     assert html.contains("data-slot=\"dialog-footer\"")
+    assert html.contains("sm:justify-end")
     assert html.contains("miolo")
     assert html.contains("Fechar")
     assert html.contains("sm:max-w-lg")

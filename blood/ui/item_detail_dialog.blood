@@ -189,7 +189,7 @@ pub fn draw_item_detail_dialog<M: std.Storable + std.Clone>(
                         }
                     }
                 } else {
-                    draw_button(mut v, "delete-item", .Ghost, .Default, "", detail.is_none(), on_delete.clone()) { v =>
+                    draw_button(mut v, "delete-item", .Ghost, .Default, "text-destructive hover:text-destructive", detail.is_none(), on_delete.clone()) { v =>
                         v.text(message("common.delete"))
                     }
                     v.div(class: "flex flex-wrap justify-end gap-2") { v =>
@@ -264,4 +264,7 @@ test "detalhe fechado ainda desenha o dialog" {
     assert html.contains("Abrir um save")
     assert html.contains("sm:max-w-3xl")
     assert !html.contains("sm:max-w-sm")
+    assert html.contains("sm:justify-between")
+    assert !html.contains("sm:justify-end")
+    assert html.contains("text-destructive")
 }
