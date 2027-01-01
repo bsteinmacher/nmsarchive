@@ -1,6 +1,17 @@
 namespace archive.ui
 
-priv const DIALOG_CLASS: str = "nms-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+priv const DIALOG_CLASS: str = "nms-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+
+priv const DIALOG_SIZE: str = "sm:max-w-sm"
+
+/// O `cn` do port não faz merge do Tailwind. Se o extra já traz `sm:max-w-*`,
+/// o padrão `sm:max-w-sm` ficaria no CSS depois e o diálogo continuaria estreito.
+priv fn dialog_class(extra: str) -> str {
+    if extra.contains("sm:max-w-") {
+        return cn([DIALOG_CLASS, extra.clone()])
+    }
+    cn([DIALOG_CLASS, DIALOG_SIZE, extra.clone()])
+}
 
 pub fn draw_dialog<M: std.Storable + std.Clone>(
     d: web.ui.Dialog,
@@ -17,7 +28,7 @@ pub fn draw_dialog<M: std.Storable + std.Clone>(
     body: (mut web.View<M>) -> (),
     footer: (mut web.View<M>) -> (),
 ) -> web.Id {
-    let class = cn([DIALOG_CLASS, extra.clone()])
+    let class = dialog_class(extra)
     d.draw_slots(
         mut v,
         key,
@@ -126,4 +137,29 @@ test "dialog slots keep header body footer" {
     assert html.contains("data-slot=\"dialog-footer\"")
     assert html.contains("miolo")
     assert html.contains("Fechar")
+    assert html.contains("sm:max-w-lg")
+    assert !html.contains("sm:max-w-sm")
+}
+
+test "dialog keeps default width when extra has no size" {
+    let html = web.render_html { v =>
+        let d = web.ui.Dialog.new()
+        let _ = draw_dialog(
+            d,
+            mut v,
+            "demo",
+            { move _ev => () },
+            "Arquivar",
+            "",
+            "",
+            true,
+            "Fechar",
+            (),
+            { _v => () },
+            { v => v.text("miolo") },
+            { v => v.text("Salvar") },
+        )
+        ()
+    }
+    assert html.contains("sm:max-w-sm")
 }
