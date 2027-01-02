@@ -1,8 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import commonMessages from "../../messages/pt-BR/common.json";
-import saveMessages from "../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import { del as idbDel, get as idbGet, set as idbSet } from "idb-keyval";
 import { encodeHgClient, parseHgClient } from "@/lib/nms/client";
 import { detect } from "@/lib/nms/detect";
@@ -130,7 +129,7 @@ export function getMappedJson(): unknown | null {
 async function fetchMapping(): Promise<MappingFile> {
   const res = await fetch("/api/mapping", { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(saveMessages.mappingFetch);
+    throw new Error(errorKey("mappingFetch"));
   }
   return parseMappingFile(await res.json());
 }
@@ -156,13 +155,13 @@ function assertSaveFile(file: File) {
   const name = file.name.toLowerCase();
   if (name.startsWith("mf_")) {
     throw new Error(
-      commonMessages.mfSave,
+      errorKey("mfSave"),
     );
   }
 }
 
 function persistJson() {
-  if (mappedJson == null) throw new Error(commonMessages.noSaveOpen);
+  if (mappedJson == null) throw new Error(errorKey("noSaveOpen"));
   return idbSet(IDB_JSON, mappedJson);
 }
 
@@ -259,7 +258,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
       });
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Falha ao ler o save.";
+        err instanceof Error ? err.message : errorKey("failReadSave");
       set({ status: get().summary ? "ready" : "error", error: message });
       throw err;
     }
@@ -303,10 +302,10 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
 
   importItem: async (item, options) => {
     if (mappedJson == null || !mappingFile) {
-      throw new Error(commonMessages.noSaveOpen);
+      throw new Error(errorKey("noSaveOpen"));
     }
     if (!isCategory(item.category)) {
-      throw new Error(commonMessages.unknownCategory);
+      throw new Error(errorKey("unknownCategory"));
     }
     const context = get().saveContext;
     const result = applyCategoryItem(
@@ -324,7 +323,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
     set(applyParsed(mappedJson, context, { dirty: true }));
     pushSessionActivity("change", {
       ...sessionNames(get()),
-      label: `Aplicou ${item.name}`,
+      label: errorKey("appliedNamed", { name: item.name }),
     });
     return result.index;
   },
@@ -332,7 +331,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
   importShip: async (item, options) => get().importItem(item, options),
 
   clearSlot: async (category, index) => {
-    if (mappedJson == null) throw new Error(commonMessages.noSaveOpen);
+    if (mappedJson == null) throw new Error(errorKey("noSaveOpen"));
     const context = get().saveContext;
     const result = clearCategorySlot(mappedJson, category, index, context);
     if (!result.ok) throw new Error(result.error);
@@ -342,7 +341,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
     set(applyParsed(mappedJson, context, { dirty: true }));
     pushSessionActivity("change", {
       ...sessionNames(get()),
-      label: `Esvaziou o slot ${index + 1}`,
+      label: errorKey("clearedSlot", { slot: index + 1 }),
     });
   },
 
@@ -350,7 +349,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
     const { items, summary } = get();
     const slot = items[category].find((s) => s.index === index);
     if (!slot || slot.empty || slot.readonly || !summary) {
-      throw new Error(commonMessages.itemNotFound);
+      throw new Error(errorKey("itemNotFound"));
     }
     return buildNmsItem({
       category,
@@ -366,7 +365,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
 
   exportAllShips: () => {
     const { ships, summary } = get();
-    if (!summary) throw new Error(commonMessages.noSaveOpen);
+    if (!summary) throw new Error(errorKey("noSaveOpen"));
     return ships
       .filter((ship) => !ship.empty)
       .map((ship) =>
@@ -382,11 +381,11 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
   },
 
   reorderSlots: async (category, from, to) => {
-    if (mappedJson == null) throw new Error(commonMessages.noSaveOpen);
+    if (mappedJson == null) throw new Error(errorKey("noSaveOpen"));
     if (from === to) return;
     const adapter = getAdapter(category);
     if (!adapter.reorder) {
-      throw new Error(commonMessages.noReorder);
+      throw new Error(errorKey("noReorder"));
     }
     const context = get().saveContext;
     const result = reorderCategorySlots(mappedJson, category, from, to, context);
@@ -397,14 +396,14 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
     set(applyParsed(mappedJson, context, { dirty: true }));
     pushSessionActivity("change", {
       ...sessionNames(get()),
-      label: "Reordenou",
+      label: errorKey("reordered"),
     });
   },
 
   reorderShips: async (from, to) => get().reorderSlots("ship", from, to),
 
   updateCurrencies: async (coins) => {
-    if (mappedJson == null) throw new Error(commonMessages.noSaveOpen);
+    if (mappedJson == null) throw new Error(errorKey("noSaveOpen"));
     const context = get().saveContext;
     const result = setPlayerCurrencies(mappedJson, coins, context);
     if (!result.ok) throw new Error(result.error);
@@ -414,7 +413,7 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
     set(applyParsed(mappedJson, context, { dirty: true }));
     pushSessionActivity("change", {
       ...sessionNames(get()),
-      label: "Editou moedas",
+      label: errorKey("editedCurrencies"),
     });
   },
 
@@ -447,13 +446,13 @@ export const useSaveSession = create<SaveSessionState>((set, get) => ({
 
   downloadRewritten: async () => {
     if (mappedJson == null || !mappingFile) {
-      throw new Error(commonMessages.noSaveOpen);
+      throw new Error(errorKey("noSaveOpen"));
     }
     return encodeHgClient(mappedJson, mappingFile);
   },
 
   downloadOriginal: () => {
-    if (!originalBytes) throw new Error(commonMessages.originalBytes);
+    if (!originalBytes) throw new Error(errorKey("originalBytes"));
     return originalBytes;
   },
 

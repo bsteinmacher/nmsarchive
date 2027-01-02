@@ -10,7 +10,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { gameTermLabel } from "@/i18n/game-terms";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useItemName, useSlotLabel } from "@/i18n/use-slot-label";
 import { slotCardTags } from "@/lib/auto-tags";
 import { type AdapterColumn, type ExtractedSlot } from "@/lib/nms/extract";
 import type { Category } from "@/types/nms";
@@ -24,7 +25,7 @@ function dash(value: string) {
 
 export function columnValue(item: ExtractedSlot, col: AdapterColumn): string {
   if (col.id === "className") return item.className;
-  if (col.id === "itemType") return gameTermLabel(item.itemType);
+  if (col.id === "itemType") return item.itemType;
   if (col.id === "seed") return item.seed;
   return item.extra[col.id] ?? "";
 }
@@ -106,6 +107,9 @@ export function SaveSlotGrid({
 }) {
   const t = useTranslations("common");
   const save = useTranslations("save");
+  const errorText = useErrorText();
+  const slotLabel = useSlotLabel();
+  const itemName = useItemName();
   const emptyCopy = emptyMessage ?? save(`missing.${category}`);
 
   if (items.length === 0) {
@@ -124,7 +128,7 @@ export function SaveSlotGrid({
   const grid = (
     <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((item) => {
-            const slot = item.slotLabel ?? String(item.index + 1);
+            const slot = slotLabel(item.slotLabel, item.index);
             const isOver = over === item.index && dragging !== item.index;
             const thumb = screenshotUrl(item);
             const tags = item.empty ? [] : slotCardTags(item);
@@ -218,14 +222,14 @@ export function SaveSlotGrid({
                         !item.empty && "text-foreground",
                       )}
                     >
-                      {item.name}
+                      {itemName(item)}
                     </p>
                     <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                       {save("slotLine", { slot })}
                     </p>
                     {item.warning ? (
                       <p className="mt-1 text-xs font-normal text-muted-foreground">
-                        {item.warning}
+                        {errorText(item.warning)}
                       </p>
                     ) : null}
                     {tags.length > 0 ? (

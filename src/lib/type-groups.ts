@@ -33,6 +33,10 @@ const GROUP_LABEL: Record<TypeGroupId, string> = {
   exosuit: "Exosuit",
 };
 
+export function typeGroupSourceLabel(id: TypeGroupId): string {
+  return GROUP_LABEL[id];
+}
+
 export function typeGroupForCategory(category: string): TypeGroupId | null {
   if (category === "deepspace" || category === "spacestation") return "base";
   if ((TYPE_GROUP_ORDER as readonly string[]).includes(category)) {

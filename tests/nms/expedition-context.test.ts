@@ -97,10 +97,10 @@ describe("expedition context", () => {
     });
     expect(listShips(json).map((slot) => slot.name)).toEqual([
       "Main Ship",
-      "Slot 2 vazio",
+      "Slot 2 empty",
     ]);
     expect(listShips(json, "expedition").map((slot) => slot.name)).toEqual([
-      "Slot 1 vazio",
+      "Slot 1 empty",
       "Expo Ship",
     ]);
   });

@@ -1,4 +1,4 @@
-import saveMessages from "../../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import { detect } from "./detect";
 import { listShips } from "./extract/ships";
 import {
@@ -31,7 +31,7 @@ export type ParseResult = {
 export function parseHg(bytes: Uint8Array, mapping: MappingFile): ParseResult {
   const kind = detect(bytes);
   if (kind === "unknown") {
-    throw new Error(saveMessages.unrecognizedHg);
+    throw new Error(errorKey("unrecognizedHg"));
   }
 
   let jsonBytes: Uint8Array;
@@ -50,7 +50,7 @@ export function parseHg(bytes: Uint8Array, mapping: MappingFile): ParseResult {
   const json = deobfuscate(raw, index, unknownKeys);
   if (!isReadableSave(json)) {
     throw new Error(
-      saveMessages.obfuscatedSave,
+      errorKey("obfuscatedSave"),
     );
   }
 

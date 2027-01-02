@@ -1,24 +1,23 @@
 import { getRequestConfig } from "next-intl/server";
-import { cookies } from "next/headers";
-import { defaultLocale, hasLocale, localeCookie, type Locale } from "@/i18n/locales";
-
-async function loadMessages(locale: Locale) {
-  switch (locale) {
-    case "pt-BR":
-      return {
-        common: (await import("../../messages/pt-BR/common.json")).default,
-        nav: (await import("../../messages/pt-BR/nav.json")).default,
-        archive: (await import("../../messages/pt-BR/archive.json")).default,
-        save: (await import("../../messages/pt-BR/save.json")).default,
-        settings: (await import("../../messages/pt-BR/settings.json")).default,
-      };
-  }
-}
+import { cookies, headers } from "next/headers";
+import { loadMessages } from "@/i18n/messages";
+import {
+  hasLocale,
+  localeCookie,
+  localeFromAcceptLanguage,
+  type Locale,
+} from "@/i18n/locales";
 
 export default getRequestConfig(async () => {
   const store = await cookies();
   const requested = store.get(localeCookie)?.value;
-  const locale = requested && hasLocale(requested) ? requested : defaultLocale;
+  let locale: Locale;
+  if (requested && hasLocale(requested)) {
+    locale = requested;
+  } else {
+    const headerStore = await headers();
+    locale = localeFromAcceptLanguage(headerStore.get("accept-language"));
+  }
   return {
     locale,
     messages: await loadMessages(locale),

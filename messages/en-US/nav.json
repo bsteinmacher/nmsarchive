@@ -1,0 +1,42 @@
+{
+  "archiveGroup": "Personal Archive",
+  "openSaveGroup": "Open save",
+  "dashboard": "Dashboard",
+  "settings": "Settings",
+  "header": "Personal Archive",
+  "categories": {
+    "ship": {
+      "label": "Ships"
+    },
+    "multitool": {
+      "label": "Multi-tools"
+    },
+    "freighter": {
+      "label": "Freighters"
+    },
+    "frigate": {
+      "label": "Frigates"
+    },
+    "squadron": {
+      "label": "Squadron"
+    },
+    "companion": {
+      "label": "Companions"
+    },
+    "wonder": {
+      "label": "Wonders"
+    },
+    "exosuit": {
+      "label": "Exosuit"
+    },
+    "base": {
+      "label": "Bases"
+    },
+    "deepspace": {
+      "label": "Deep space bases"
+    },
+    "spacestation": {
+      "label": "Space stations"
+    }
+  }
+}

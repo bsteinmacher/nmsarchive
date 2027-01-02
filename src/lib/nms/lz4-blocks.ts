@@ -1,3 +1,4 @@
+import { errorKey } from "@/i18n/errors";
 /** Formato de bloco LZ4 dos saves NMS (magic 0xFEEDA1E5). Spec pública, implementação própria. */
 
 export const MAGIC = 0xfeeda1e5;
@@ -46,7 +47,7 @@ function readExtraLength(src: Uint8Array, s: number): { value: number; next: num
   let value = 0;
   while (true) {
     if (s >= src.length) {
-      throw new Error("LZ4: fim inesperado na extra-length");
+      throw new Error(errorKey("lz4ExtraLength"));
     }
     const n = src[s++];
     value += n;
@@ -69,7 +70,7 @@ export function decompressBlock(src: Uint8Array, dst: Uint8Array): number {
       s = extra.next;
     }
     if (s + litLen > slen || d + litLen > dlen) {
-      throw new Error("LZ4: overflow de literais");
+      throw new Error(errorKey("lz4LiteralOverflow"));
     }
     if (litLen > 0) {
       dst.set(src.subarray(s, s + litLen), d);
@@ -80,12 +81,12 @@ export function decompressBlock(src: Uint8Array, dst: Uint8Array): number {
     if (s >= slen) break;
 
     if (s + 2 > slen) {
-      throw new Error("LZ4: fim inesperado no offset");
+      throw new Error(errorKey("lz4OffsetEnd"));
     }
     const offset = src[s] | (src[s + 1] << 8);
     s += 2;
     if (offset === 0 || offset > d) {
-      throw new Error(`LZ4: offset inválido (${offset})`);
+      throw new Error(errorKey("lz4OffsetInvalid", { offset }));
     }
 
     let matchLen = (token & 15) + MINMATCH;
@@ -95,7 +96,7 @@ export function decompressBlock(src: Uint8Array, dst: Uint8Array): number {
       s = extra.next;
     }
     if (d + matchLen > dlen) {
-      throw new Error("LZ4: overflow de match");
+      throw new Error(errorKey("lz4MatchOverflow"));
     }
     const matchPos = d - offset;
     for (let i = 0; i < matchLen; i++) {
@@ -225,19 +226,19 @@ export function readHgBlocks(buf: Uint8Array): HgBlockInfo[] {
     const magic = view.getUint32(offset, true);
     if (magic !== MAGIC) {
       if (isAllZero(buf.subarray(offset))) break;
-      throw new Error(`bloco LZ4 inválido no offset ${offset}`);
+      throw new Error(errorKey("lz4BlockInvalid", { offset }));
     }
     const compressedSize = view.getUint32(offset + 4, true);
     const uncompressedSize = view.getUint32(offset + 8, true);
     const reserved = view.getUint32(offset + 12, true);
     if (reserved !== 0) {
-      throw new Error(`campo reservado ≠ 0 no offset ${offset}`);
+      throw new Error(errorKey("lz4Reserved", { offset }));
     }
     if (uncompressedSize > MAX_CHUNK) {
-      throw new Error(`uncompressedSize ${uncompressedSize} > ${MAX_CHUNK}`);
+      throw new Error(errorKey("lz4Uncompressed", { size: uncompressedSize, max: MAX_CHUNK }));
     }
     if (offset + HEADER + compressedSize > buf.length) {
-      throw new Error("bloco LZ4 truncado");
+      throw new Error(errorKey("lz4Truncated"));
     }
     blocks.push({
       compressedSize,
@@ -247,7 +248,7 @@ export function readHgBlocks(buf: Uint8Array): HgBlockInfo[] {
     offset += HEADER + compressedSize;
   }
   if (blocks.length === 0) {
-    throw new Error("nenhum bloco LZ4 encontrado");
+    throw new Error(errorKey("lz4NoBlocks"));
   }
   return blocks;
 }
@@ -269,7 +270,7 @@ export function decodeHgDetailed(buf: Uint8Array): DecodeHgResult {
     );
     if (written !== block.uncompressedSize) {
       throw new Error(
-        `LZ4: tamanho descomprimido ${written} ≠ ${block.uncompressedSize}`,
+        errorKey("lz4SizeMismatch", { written, expected: block.uncompressedSize }),
       );
     }
     dst += block.uncompressedSize;
@@ -283,7 +284,7 @@ export function decodeHg(buf: Uint8Array): Uint8Array {
 
 export function encodeHg(jsonBytes: Uint8Array): Uint8Array {
   if (jsonBytes.length === 0) {
-    throw new Error("JSON vazio");
+    throw new Error(errorKey("jsonEmpty"));
   }
   const chunks: Uint8Array[] = [];
   let total = 0;

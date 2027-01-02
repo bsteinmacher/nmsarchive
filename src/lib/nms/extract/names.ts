@@ -36,5 +36,5 @@ export function biomeLabel(value: unknown): string {
 }
 
 export function emptySlotLabel(index: number): string {
-  return `Slot ${index + 1} vazio`;
+  return `Slot ${index + 1} empty`;
 }

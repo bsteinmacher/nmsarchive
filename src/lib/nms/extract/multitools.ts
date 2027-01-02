@@ -31,6 +31,7 @@ import type {
   InsertResult,
   WriteResult,
 } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 export function isEmptyMultitoolSlot(slot: unknown): boolean {
   const rec = asRecord(slot);
@@ -93,7 +94,7 @@ export function listMultitools(
 }
 
 const EMPTY_MT =
-  "Não há slot vazio de multi-tool.";
+  errorKey("noEmptyMultitool");
 
 const EMPTY_WEAPON_SEED: [boolean, string] = [false, "0x0"];
 
@@ -153,13 +154,13 @@ export function applyMultitool(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const tools = asArray(cloned.player.Multitools);
   if (!tools) {
-    return { ok: false, error: "Nenhuma multi-ferramenta neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "Multitools" }) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= tools.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   const source = asRecord(payload);
-  if (!source) return { ok: false, error: "Este item não pode ser aplicado." };
+  if (!source) return { ok: false, error: errorKey("payloadMultitoolInvalid") };
   tools[index] = isEmptyMultitoolSlot(tools[index])
     ? stripSpecGrids(structuredClone(source), MULTITOOL_MERGE)
     : depth === "model" && parts
@@ -230,5 +231,5 @@ export const multitoolsAdapter: CategoryAdapter = {
   },
   seedFromPayload: multitoolSeedFromPayload,
   missingMessage:
-    "Nenhuma multi-ferramenta neste save.",
+    errorKey("arrayMissing", { arrayKey: "Multitools" }),
 };

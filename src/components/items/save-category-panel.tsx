@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useCategoryCopy, useColumnHeader } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useGameTerm } from "@/i18n/use-game-term";
+import { useItemName, useSlotLabel } from "@/i18n/use-slot-label";
 import Link from "next/link";
 import { GripVertical } from "lucide-react";
 import { toast } from "sonner";
@@ -92,6 +95,10 @@ function SlotTable({
   const common = useTranslations("common");
   const save = useTranslations("save");
   const header = useColumnHeader();
+  const gameTerm = useGameTerm();
+  const errorText = useErrorText();
+  const slotLabel = useSlotLabel();
+  const itemName = useItemName();
   const emptyCopy = emptyMessage ?? save(`missing.${category}`);
 
   if (items.length === 0) {
@@ -144,7 +151,7 @@ function SlotTable({
           </TableHeader>
           <TableBody>
             {items.map((item) => {
-              const slot = item.slotLabel ?? String(item.index + 1);
+              const slot = slotLabel(item.slotLabel, item.index);
               const isOver = over === item.index && dragging !== item.index;
               return (
                 <TableRow
@@ -218,16 +225,20 @@ function SlotTable({
                       !item.empty && "font-medium",
                     )}
                   >
-                    <span className="break-words">{item.name}</span>
+                    <span className="break-words">{itemName(item)}</span>
                     {item.warning ? (
                       <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                        {item.warning}
+                        {errorText(item.warning)}
                       </span>
                     ) : null}
                   </TableCell>
                   {visibleColumns.map((col) => (
                     <TableCell key={col.id} className="whitespace-nowrap">
-                      {dash(columnValue(item, col))}
+                      {dash(
+                        col.id === "itemType" || col.id === "race"
+                          ? gameTerm(columnValue(item, col))
+                          : columnValue(item, col),
+                      )}
                     </TableCell>
                   ))}
                   <TableCell className="text-right">
@@ -288,6 +299,7 @@ export function SaveCategoryPanel({
   const t = useTranslations("save");
   const common = useTranslations("common");
   const categories = useCategoryCopy();
+  const errorText = useErrorText();
   const adapter = getAdapter(category);
   const reorderable = isReorderableCategory(category);
   const primary = items.filter((item) => {
@@ -336,7 +348,7 @@ export function SaveCategoryPanel({
       await reorderSlots(cat, from, to);
       setLiveMessage(common("slotMoved", { from: from + 1, to: to + 1 }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failReorder"));
+      toast.error(errorText(err, common("failReorder")));
     }
   }
 
@@ -345,7 +357,7 @@ export function SaveCategoryPanel({
       downloadNmsItemFile(exportItem(item.category, item.index));
       toast.success(common("exportedNmsitem"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failExport"));
+      toast.error(errorText(err, common("failExport")));
     }
   }
 

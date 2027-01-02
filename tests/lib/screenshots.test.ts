@@ -23,7 +23,7 @@ describe("screenshots", () => {
     expect(() => assertStoredWebp(MINI_WEBP)).not.toThrow();
     expect(() =>
       assertStoredWebp(new TextEncoder().encode("<svg></svg>")),
-    ).toThrow(/SVG|WebP/);
+    ).toThrow(/noSvg|sendWebp/);
   });
 
   it("só aceita basename UUID.webp", () => {

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
-import { gameTermLabel } from "@/i18n/game-terms";
+import { useGameTerm } from "@/i18n/use-game-term";
 import { isMultitoolType, MULTITOOL_TYPES } from "@/lib/nms/multitool-type";
 import { cn } from "cn";
 
@@ -24,6 +24,7 @@ export function MultitoolTypeField({
   disabled?: boolean;
 }) {
   const t = useTranslations("archive");
+  const gameTerm = useGameTerm();
   const extra = value && !isMultitoolType(value) ? value : null;
 
   return (
@@ -39,10 +40,10 @@ export function MultitoolTypeField({
         <option value="">{t("chooseType")}</option>
         {MULTITOOL_TYPES.map((type) => (
           <option key={type} value={type}>
-            {gameTermLabel(type)}
+            {gameTerm(type)}
           </option>
         ))}
-        {extra ? <option value={extra}>{gameTermLabel(extra)}</option> : null}
+        {extra ? <option value={extra}>{gameTerm(extra)}</option> : null}
       </select>
     </div>
   );

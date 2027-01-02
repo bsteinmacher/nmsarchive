@@ -1,0 +1,106 @@
+{
+  "shipType": {
+    "Fighter": "Fighter",
+    "Hauler": "Hauler",
+    "Explorer": "Explorer",
+    "Shuttle": "Shuttle",
+    "Exotic": "Exotic",
+    "Solar": "Solar",
+    "Living Ship": "Living Ship",
+    "Interceptor": "Interceptor",
+    "Corvette": "Corvette",
+    "Squid": "Squid"
+  },
+  "multitoolType": {
+    "Pistol": "Pistol",
+    "Rifle": "Rifle",
+    "Experimental": "Experimental",
+    "Alien": "Alien",
+    "Exotic / Royal": "Exotic / Royal",
+    "Sentinel": "Sentinel",
+    "Atlantid": "Atlantid",
+    "Voltaic Staff": "Voltaic Staff",
+    "Multi-tool": "Multi-tool"
+  },
+  "freighterType": {
+    "Pirate": "Pirate",
+    "Capital": "Capital",
+    "Freighter": "Freighter"
+  },
+  "frigateClass": {
+    "Combat": "Combat",
+    "Exploration": "Exploration",
+    "Mining": "Mining",
+    "Diplomacy": "Diplomacy",
+    "Support": "Support",
+    "Normandy": "Normandy",
+    "Leviathan": "Leviathan",
+    "Organic": "Organic",
+    "Pirate": "Pirate",
+    "Ghost": "Ghost",
+    "DeepSpace": "Leviathan",
+    "DeepSpaceCommon": "Organic",
+    "GhostShip": "Ghost"
+  },
+  "race": {
+    "Gek": "Gek",
+    "Korvax": "Korvax",
+    "Vy'keen": "Vy'keen",
+    "Traveller": "Traveller",
+    "Autophage": "Autophage"
+  },
+  "wonderType": {
+    "Creature": "Creature",
+    "Flora": "Flora",
+    "Mineral": "Mineral",
+    "Planet": "Planet",
+    "Treasure": "Treasure",
+    "Weird": "Weird"
+  },
+  "applyPart": {
+    "name": "Name",
+    "model": "Model",
+    "class": "Class",
+    "slots": "Slots",
+    "inventory": "Inventory",
+    "technologies": "Technologies",
+    "origin": "Origin system"
+  },
+  "companionStat": {
+    "atk": "Atk",
+    "agi": "Agi",
+    "hp": "HP"
+  },
+  "currency": {
+    "Units": "Units",
+    "Nanites": "Nanites",
+    "Quicksilver": "Quicksilver"
+  },
+  "galaxy": {},
+  "baseType": {
+    "Planet": "Planet",
+    "Ship": "Ship",
+    "Freighter": "Freighter",
+    "Deep Space": "Deep Space",
+    "Space Station": "Space Station",
+    "Cargueira": "Freighter"
+  },
+  "pilotRank": {
+    "Rookie": "Rookie",
+    "Intermediate": "Intermediate",
+    "Veteran": "Veteran",
+    "Ace": "Ace"
+  },
+  "gameMode": {
+    "Unspecified": "Unspecified",
+    "Normal": "Normal",
+    "Creative": "Creative",
+    "Relaxed": "Relaxed",
+    "Survival": "Survival",
+    "Permadeath": "Permadeath",
+    "Seasonal": "Seasonal"
+  },
+  "exosuitType": {
+    "layout": "Layout"
+  }
+}

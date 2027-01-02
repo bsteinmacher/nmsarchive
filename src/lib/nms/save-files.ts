@@ -93,7 +93,7 @@ export function storageFromFolderName(name: string): SaveStorage {
 }
 
 export function saveKindLabel(kind: SaveKind): string {
-  return kind === "auto" ? "Automático" : "Do jogador";
+  return kind === "auto" ? "Automatic" : "Player";
 }
 
 export function formatBackupStamp(date: Date): string {

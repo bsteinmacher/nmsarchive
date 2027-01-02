@@ -70,7 +70,7 @@ describe("listSquadronPilots", () => {
     expect(items[1]?.extra.unlocked).toBe("true");
     expect(items[2]).toMatchObject({
       empty: true,
-      name: "Slot 3 vazio",
+      name: "Slot 3 empty",
       extra: { unlocked: "false" },
     });
     expect(items[0]?.readonly).toBeUndefined();

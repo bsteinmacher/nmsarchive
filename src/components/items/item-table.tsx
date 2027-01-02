@@ -7,7 +7,7 @@ import {
   sessionCategoryForArchived,
 } from "@/lib/archive-match";
 import { useCategoryCopy, useColumnHeader } from "@/i18n/format";
-import { gameTermLabel } from "@/i18n/game-terms";
+import { useGameTerm } from "@/i18n/use-game-term";
 import { type AdapterColumn } from "@/lib/nms/extract";
 import {
   archiveColumnValue,
@@ -42,6 +42,7 @@ export function ItemTable({
   const t = useTranslations("common");
   const header = useColumnHeader();
   const categories = useCategoryCopy();
+  const gameTerm = useGameTerm();
   const sessionItems = useSaveSession((s) => s.items);
   const saveReady = useSaveSession((s) => s.status === "ready");
   const columns = columnsProp ?? archiveDataColumns(category);
@@ -107,7 +108,7 @@ export function ItemTable({
                           : item.category;
                       })()
                     : (col.id === "itemType"
-                        ? gameTermLabel(archiveColumnValue(item, col))
+                        ? gameTerm(archiveColumnValue(item, col))
                         : archiveColumnValue(item, col)) || "—"}
                 </TableCell>
               ))}

@@ -1,4 +1,4 @@
-import commonMessages from "../../../messages/pt-BR/common.json";
+import { errorKey } from "@/i18n/errors";
 
 /**
  * Troca dois índices sem compactar nem mudar o length.
@@ -14,7 +14,7 @@ export function reorderSlots<T>(arr: T[], from: number, to: number): T[] {
     from >= arr.length ||
     to >= arr.length
   ) {
-    throw new Error(commonMessages.slotOutOfRange);
+    throw new Error(errorKey("slotOutOfRange"));
   }
   const next = arr.slice();
   const tmp = next[from]!;

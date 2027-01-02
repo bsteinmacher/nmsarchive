@@ -14,6 +14,7 @@ import {
 } from "./array";
 import { emptySlotLabel, nestedEnum } from "./names";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 /** O jogo pré-aloca quatro pilotos. O array não cresce. */
 export const SQUADRON_LIMIT = 4;
@@ -222,7 +223,7 @@ export function insertSquadron(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[PILOTS_KEY]);
   if (!arr) {
-    return { ok: false, error: "Nenhum piloto neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "SquadronPilots" }) };
   }
   const index = arr.findIndex(isEmptySquadronSlot);
   if (index < 0) return { ok: false, error: FULL_ERROR };
@@ -258,10 +259,10 @@ export function clearSquadron(
   if ("error" in cloned) return { ok: false, error: cloned.error };
   const arr = asArray(cloned.player[PILOTS_KEY]);
   if (!arr) {
-    return { ok: false, error: "Nenhum piloto neste save." };
+    return { ok: false, error: errorKey("arrayMissing", { arrayKey: "SquadronPilots" }) };
   }
   if (!Number.isInteger(index) || index < 0 || index >= arr.length) {
-    return { ok: false, error: "Slot fora da lista." };
+    return { ok: false, error: errorKey("slotIndexOutOfRange") };
   }
   const template = arr.find((slot, i) => i !== index && isEmptySquadronSlot(slot));
   arr[index] = structuredClone(template ?? blankPilot(arr[index]));
@@ -304,5 +305,5 @@ export const squadronAdapter: CategoryAdapter = {
     return squadronShipSeed(unpackSquadronPayload(payload).pilot);
   },
   missingMessage:
-    "Nenhum piloto neste save.",
+    errorKey("arrayMissing", { arrayKey: "SquadronPilots" }),
 };

@@ -75,7 +75,7 @@ describe("multitools adapter", () => {
       seed: "0xabcdef",
     });
     expect(items[1]?.empty).toBe(true);
-    expect(items[1]?.name).toBe("Slot 2 vazio");
+    expect(items[1]?.name).toBe("Slot 2 empty");
   });
 
   it("importa no primeiro vazio e recusa array cheio", () => {
@@ -305,7 +305,7 @@ describe("freighter / frigate / base / wonder", () => {
       name: "Omen",
       itemType: "Pirate",
       className: "S",
-      slotLabel: "Atual",
+      slotLabel: "Current",
       empty: false,
     });
     expect(items[1]?.empty).toBe(true);
@@ -456,7 +456,7 @@ describe("freighter / frigate / base / wonder", () => {
     });
     const refused = frigatesAdapter.insert(full, extra);
     expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.error).toMatch(/30 fragatas/);
+    if (!refused.ok) expect(refused.error).toMatch(/frigateLimit/);
   });
 
   it("lista bases com aviso quando Objects é grande", () => {
@@ -473,7 +473,7 @@ describe("freighter / frigate / base / wonder", () => {
       }),
     );
     expect(items[0]?.itemType).toBe("Planet");
-    expect(items[0]?.warning).toMatch(/grande/);
+    expect(items[0]?.warning).toMatch(/baseLarge/);
     expect(items[0]?.extra.objects).toBe("70");
   });
 
@@ -563,7 +563,7 @@ describe("freighter / frigate / base / wonder", () => {
     expect(stations[0]?.index).toBe(3);
     expect(stations[0]?.slotLabel).toBe("1");
     expect(stations[0]?.category).toBe("spacestation");
-    expect(stations[0]?.warning).toMatch(/grande/);
+    expect(stations[0]?.warning).toMatch(/baseLarge/);
   });
 
   it("Deep Space dá append e não reutiliza slot vazio de planeta", () => {
@@ -607,7 +607,7 @@ describe("freighter / frigate / base / wonder", () => {
       Objects: [{ ObjectID: "y" }],
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/20/);
+    if (!result.ok) expect(result.error).toMatch(/stationLimit|20/);
   });
 
   it("Space Station reutiliza vazio do próprio tipo e respeita o cap", () => {

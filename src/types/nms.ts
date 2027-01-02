@@ -45,64 +45,64 @@ export const CATEGORY_META: Record<
     label: "Ships",
     href: "/ship",
     description:
-      "Slots do save aberto (vazios visíveis, arraste para reordenar) e Ships no arquivo.",
+      "Slots from the open save (empty ones visible, drag to reorder) and ships in the archive.",
   },
   multitool: {
     label: "Multi Tools",
     href: "/multitool",
-    description: "Multi Tools do save (com vazios) e do arquivo pessoal.",
+    description: "Multi-tools from the save (including empty slots) and from the personal archive.",
   },
   freighter: {
     label: "Freighters",
     href: "/freighter",
     description:
-      "Freighter atual e a base do interior.",
+      "Current freighter and the interior base.",
   },
   frigate: {
     label: "Frigates",
     href: "/frigate",
     description:
-      "Frota na ordem da lista do jogo: função, depois classe (S, A, B, C), depois nome. Até 30.",
+      "Fleet in the game list order: role, then class (S, A, B, C), then name. Up to 30.",
   },
   squadron: {
     label: "Squadron",
     href: "/squadron",
     description:
-      "Quatro pilotos. Arraste para reordenar. Arquivar leva o piloto, a nave e se o slot está liberado.",
+      "Four pilots. Drag to reorder. Archiving takes the pilot, the ship, and whether the slot is unlocked.",
   },
   companion: {
     label: "Companions",
     href: "/companion",
-    description: "Pets do save (com vazios) e do arquivo pessoal.",
+    description: "Pets from the save (including empty slots) and from the personal archive.",
   },
   wonder: {
     label: "Wonders",
     href: "/wonder",
-    description: "Personal Wonders escolhidas pelo jogador.",
+    description: "Personal wonders chosen by the player.",
   },
   exosuit: {
     label: "Exosuit",
     href: "/exosuit",
     description:
-      "Só slots liberados e posição das tecnologias — não o conteúdo de itens.",
+      "Only unlocked slots and technology positions — not item contents.",
   },
   base: {
     label: "Bases",
     href: "/base",
     description:
-      "Planet Bases, Deep Space e Space Stations. A base da Freighter fica em Freighters.",
+      "Planetary bases, deep space, and space stations. The freighter base is under Freighters.",
   },
   deepspace: {
     label: "Deep Space Bases",
     href: "/deepspace",
     description:
-      "Bases orbitais livres (COSMOS). Mesmo array das bases planetárias; não há limite separado no JSON.",
+      "Free orbital bases (COSMOS). Same array as planetary bases; there is no separate JSON limit.",
   },
   spacestation: {
     label: "Space Stations",
     href: "/spacestation",
     description:
-      "Estação espacial reivindicada (COSMOS). Até 20 por save; a 21ª é recusada na hora de aplicar.",
+      "Claimed space station (COSMOS). Up to 20 per save; the 21st is refused when applying.",
   },
 };
 

@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useIntegerFormat } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
+import { useGameTerm } from "@/i18n/use-game-term";
 import { Download, FileJson, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -90,6 +92,8 @@ export function SaveDashboard() {
   const settings = useTranslations("settings");
   const archive = useTranslations("archive");
   const formatInteger = useIntegerFormat();
+  const errorText = useErrorText();
+  const gameTerm = useGameTerm();
   const status = useSaveSession((s) => s.status);
   const summary = useSaveSession((s) => s.summary);
   const fileName = useSaveSession((s) => s.fileName);
@@ -154,7 +158,7 @@ export function SaveDashboard() {
       const index = await importItem(item);
       toast.success(common("importedSlot", { slot: index + 1 }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failImport"));
+      toast.error(errorText(err, common("failImport")));
     } finally {
       setPendingItem(null);
     }
@@ -166,7 +170,7 @@ export function SaveDashboard() {
     try {
       item = parseNmsItem(await file.text());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("invalidFile"));
+      toast.error(errorText(err, common("invalidFile")));
       return;
     }
     if (usesSlotPicker(item.category)) {
@@ -183,7 +187,7 @@ export function SaveDashboard() {
       const index = await importItem(item);
       toast.success(common("importedSlot", { slot: index + 1 }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : common("failImport"));
+      toast.error(errorText(err, common("failImport")));
     }
   }
 
@@ -211,7 +215,7 @@ export function SaveDashboard() {
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Stat label={t("galaxy")} value={summary.galaxyLabel} />
             <Stat label={t("playTime")} value={formatPlayTime(summary.playTimeSec)} />
-            <Stat label={t("mode")} value={summary.gameModeLabel} />
+            <Stat label={t("mode")} value={gameTerm(summary.gameModeLabel)} />
             <div className="col-span-full grid gap-3 sm:grid-cols-3">
               <CurrencyStat
                 label={t("units")}
@@ -251,9 +255,7 @@ export function SaveDashboard() {
                   }
                   downloadNmsItemZip("ships.nmsitem.zip", items);
                 } catch (err) {
-                  toast.error(
-                    err instanceof Error ? err.message : common("failExport"),
-                  );
+                  toast.error(errorText(err, common("failExport")));
                 }
               }}
             >
@@ -332,11 +334,7 @@ export function SaveDashboard() {
                       utils.settings.mappingAvailability.invalidate(),
                     ]);
                   } catch (err) {
-                    toast.error(
-                      err instanceof Error
-                        ? err.message
-                        : settings("mappingFailed"),
-                    );
+                    toast.error(errorText(err, settings("mappingFailed")));
                   }
                 })();
               }}
@@ -362,7 +360,7 @@ export function SaveDashboard() {
       >
         <UploadDropzone />
         {error ? (
-          <p className="text-sm text-destructive">{error}</p>
+          <p className="text-sm text-destructive">{errorText(error)}</p>
         ) : null}
         {status === "ready" && summary ? (
           <DropdownMenu>
@@ -382,11 +380,7 @@ export function SaveDashboard() {
                       );
                       downloadBytes(name, bytes);
                     } catch (err) {
-                      toast.error(
-                        err instanceof Error
-                          ? err.message
-                          : common("failRecompress"),
-                      );
+                      toast.error(errorText(err, common("failRecompress")));
                     }
                   })();
                 }}
@@ -398,9 +392,7 @@ export function SaveDashboard() {
                   try {
                     downloadBytes(fileName ?? "save.hg", downloadOriginal());
                   } catch (err) {
-                    toast.error(
-                      err instanceof Error ? err.message : common("noOriginal"),
-                    );
+                    toast.error(errorText(err, common("noOriginal")));
                   }
                 }}
               >

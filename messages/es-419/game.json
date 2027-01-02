@@ -1,0 +1,106 @@
+{
+  "shipType": {
+    "Fighter": "Caza",
+    "Hauler": "Carguero",
+    "Explorer": "Exploradora",
+    "Shuttle": "Lanzadera",
+    "Exotic": "Exótica",
+    "Solar": "Solar",
+    "Living Ship": "Nave viva",
+    "Interceptor": "Interceptora",
+    "Corvette": "Corbeta",
+    "Squid": "Calamar"
+  },
+  "multitoolType": {
+    "Pistol": "Pistola",
+    "Rifle": "Rifle",
+    "Experimental": "Experimental",
+    "Alien": "Alienígena",
+    "Exotic / Royal": "Exótica / Real",
+    "Sentinel": "Centinela",
+    "Atlantid": "Atlántida",
+    "Voltaic Staff": "Bastón voltaico",
+    "Multi-tool": "Multi-herramienta"
+  },
+  "freighterType": {
+    "Pirate": "Pirata",
+    "Capital": "Capital",
+    "Freighter": "Carguero"
+  },
+  "frigateClass": {
+    "Combat": "Combate",
+    "Exploration": "Exploración",
+    "Mining": "Minería",
+    "Diplomacy": "Diplomacia",
+    "Support": "Apoyo",
+    "Normandy": "Normandía",
+    "Leviathan": "Leviatán",
+    "Organic": "Orgánica",
+    "Pirate": "Pirata",
+    "Ghost": "Fantasma",
+    "DeepSpace": "Leviatán",
+    "DeepSpaceCommon": "Orgánica",
+    "GhostShip": "Fantasma"
+  },
+  "race": {
+    "Gek": "Gek",
+    "Korvax": "Korvax",
+    "Vy'keen": "Vy'keen",
+    "Traveller": "Viajero",
+    "Autophage": "Autófago"
+  },
+  "wonderType": {
+    "Creature": "Criatura",
+    "Flora": "Flora",
+    "Mineral": "Mineral",
+    "Planet": "Planeta",
+    "Treasure": "Tesoro",
+    "Weird": "Extraño"
+  },
+  "applyPart": {
+    "name": "Nombre",
+    "model": "Modelo",
+    "class": "Clase",
+    "slots": "Espacios",
+    "inventory": "Inventario",
+    "technologies": "Tecnologías",
+    "origin": "Sistema de origen"
+  },
+  "companionStat": {
+    "atk": "Atk",
+    "agi": "Agi",
+    "hp": "HP"
+  },
+  "currency": {
+    "Units": "Unidades",
+    "Nanites": "Nanites",
+    "Quicksilver": "Mercurio"
+  },
+  "galaxy": {},
+  "baseType": {
+    "Planet": "Planeta",
+    "Ship": "Nave",
+    "Freighter": "Carguero",
+    "Deep Space": "Espacio profundo",
+    "Space Station": "Estación espacial",
+    "Cargueira": "Carguero"
+  },
+  "pilotRank": {
+    "Rookie": "Novato",
+    "Intermediate": "Intermedio",
+    "Veteran": "Veterano",
+    "Ace": "As"
+  },
+  "gameMode": {
+    "Unspecified": "Sin especificar",
+    "Normal": "Normal",
+    "Creative": "Creativo",
+    "Relaxed": "Relajado",
+    "Survival": "Supervivencia",
+    "Permadeath": "Muerte permanente",
+    "Seasonal": "Estacional"
+  },
+  "exosuitType": {
+    "layout": "Diseño"
+  }
+}

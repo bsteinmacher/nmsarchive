@@ -1,6 +1,5 @@
 import { z } from "zod";
-import archiveMessages from "../../messages/pt-BR/archive.json";
-import commonMessages from "../../messages/pt-BR/common.json";
+import { errorKey } from "@/i18n/errors";
 import { CATEGORIES, type Category } from "@/types/nms";
 import { getAdapter, seedFromPayload } from "@/lib/nms/extract";
 import { summarizePlayer } from "@/lib/nms/player";
@@ -57,11 +56,11 @@ export function parseNmsItem(text: string): NmsItemFile {
   try {
     json = JSON.parse(text);
   } catch {
-    throw new Error(commonMessages.nmsitemBadJson);
+    throw new Error(errorKey("nmsitemBadJson"));
   }
   const parsed = nmsItemSchema.safeParse(json);
   if (!parsed.success) {
-    throw new Error(commonMessages.nmsitemBadSchema);
+    throw new Error(errorKey("nmsitemBadSchema"));
   }
   return parsed.data;
 }
@@ -74,7 +73,7 @@ export function payloadSeedMismatch(item: NmsItemFile): string | null {
   const payloadSeed = seedFromPayload(item.category, item.payload);
   if (payloadSeed.toLowerCase() !== item.seed.toLowerCase()) {
     const adapter = getAdapter(item.category);
-    return `seed do envelope (${item.seed}) ≠ payload (${payloadSeed}) [${adapter.label}]`;
+    return errorKey("payloadSeedMismatch", { seed: item.seed, payload: payloadSeed, label: adapter.label });
   }
   return null;
 }
@@ -90,7 +89,7 @@ export function gameVersionMismatch(
 ): string | null {
   const version = summarizePlayer(saveJson).gameVersion;
   if (item.gameVersion !== version) {
-    return archiveMessages.versionBody;
+    return errorKey("versionDiffers", { item: item.gameVersion, save: version });
   }
   return null;
 }

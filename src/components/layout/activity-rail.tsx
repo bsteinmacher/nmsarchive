@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useShortDateTime } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
 import { cn } from "cn";
 import { SaveActionsMenu } from "@/components/save/save-actions-menu";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,9 @@ function isLifecycle(kind: SessionActivityEvent["kind"]) {
 function SessionEntry({ event }: { event: SessionActivityEvent }) {
   const formatWhen = useShortDateTime();
   const activity = useTranslations("settings.activity");
-  const label = sessionActivityLabel(event, activity);
+  const errorText = useErrorText();
+  const raw = sessionActivityLabel(event, activity);
+  const label = event.kind === "change" ? errorText(raw) || raw : raw;
   if (isLifecycle(event.kind)) {
     return (
       <li className="grid gap-1.5 px-2 py-2">

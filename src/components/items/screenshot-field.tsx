@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useErrorText } from "@/i18n/use-error-text";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,7 @@ export function ScreenshotField({
   editable?: boolean;
 }) {
   const t = useTranslations("archive");
+  const errorText = useErrorText();
   const common = useTranslations("common");
   const inputId = useId();
   const errorId = useId();
@@ -35,9 +37,7 @@ export function ScreenshotField({
       const next = await uploadScreenshot(file);
       onPathChange(next);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : common("failScreenshot"),
-      );
+      setError(errorText(err, common("failScreenshot")));
     } finally {
       setPending(false);
     }
@@ -100,7 +100,7 @@ export function ScreenshotField({
       ) : null}
       {error ? (
         <p id={errorId} className="text-sm text-destructive">
-          {error}
+          {errorText(error)}
         </p>
       ) : null}
     </div>

@@ -27,6 +27,7 @@ import {
 } from "@/server/paths";
 import { withWritableSqlite } from "@/server/sqlite-errors";
 import { createTRPCRouter, publicProcedure } from "@/server/trpc/trpc";
+import { errorKey } from "@/i18n/errors";
 
 const MAX_RESTORE_BYTES = 80 * 1024 * 1024;
 
@@ -64,7 +65,7 @@ export const settingsRouter = createTRPCRouter({
       if (result.skipped) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
-          message: "Ainda não há banco para copiar.",
+          message: errorKey("noDatabaseToCopy"),
         });
       }
       await logOperation(prisma, {
@@ -95,7 +96,7 @@ export const settingsRouter = createTRPCRouter({
       if (input.bytes.byteLength > MAX_RESTORE_BYTES) {
         throw new TRPCError({
           code: "PAYLOAD_TOO_LARGE",
-          message: "Arquivo .db maior do que o limite (80 MB).",
+          message: errorKey("dbTooBig"),
         });
       }
       const restored = await restoreFromBytes({

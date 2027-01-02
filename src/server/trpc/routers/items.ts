@@ -27,6 +27,7 @@ import { logOperation } from "@/server/operations";
 import { prisma } from "@/server/db";
 import { withWritableSqlite } from "@/server/sqlite-errors";
 import { createTRPCRouter, publicProcedure } from "@/server/trpc/trpc";
+import { errorKey } from "@/i18n/errors";
 
 async function backupBeforeMutation() {
   const result = await backupDatabase({ prisma });
@@ -108,7 +109,7 @@ export const itemsRouter = createTRPCRouter({
       ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Informe título, descrição, tags, screenshot ou rank para atualizar.",
+          message: errorKey("updateFieldsRequired"),
         });
       }
       return withWritableSqlite(() => updateItem(prisma, input));

@@ -4,8 +4,8 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { CollapsibleCard } from "@/components/layout/collapsible-card";
-import { LocaleSelect } from "@/components/settings/locale-select";
 import { useShortDateTime } from "@/i18n/format";
+import { useErrorText } from "@/i18n/use-error-text";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -30,6 +30,7 @@ export default function SettingsPage() {
   const t = useTranslations("settings");
   const common = useTranslations("common");
   const formatWhen = useShortDateTime();
+  const errorText = useErrorText();
   const utils = trpc.useUtils();
   const settings = trpc.settings.get.useQuery();
   const logs = trpc.logs.list.useQuery({ limit: 40 });
@@ -55,8 +56,6 @@ export default function SettingsPage() {
         </h1>
       </div>
 
-      <LocaleSelect />
-
       <SaveFolderSettings />
 
       <TagsPanel />
@@ -79,9 +78,7 @@ export default function SettingsPage() {
                     );
                     await refreshAll();
                   } catch (err) {
-                    toast.error(
-                      err instanceof Error ? err.message : t("backupFailed"),
-                    );
+                    toast.error(errorText(err, t("backupFailed")));
                   }
                 })();
               }}
@@ -119,9 +116,7 @@ export default function SettingsPage() {
                     );
                     window.location.reload();
                   } catch (err) {
-                    toast.error(
-                      err instanceof Error ? err.message : t("restoreFailed"),
-                    );
+                    toast.error(errorText(err, t("restoreFailed")));
                   } finally {
                     setBusy(false);
                   }
@@ -163,11 +158,7 @@ export default function SettingsPage() {
                               );
                               window.location.reload();
                             } catch (err) {
-                              toast.error(
-                                err instanceof Error
-                                  ? err.message
-                                  : t("restoreFailed"),
-                              );
+                              toast.error(errorText(err, t("restoreFailed")));
                             }
                           })();
                         }}
@@ -210,11 +201,7 @@ export default function SettingsPage() {
                 );
                 await refreshAll();
               } catch (err) {
-                toast.error(
-                  err instanceof Error
-                    ? err.message
-                    : t("mappingFailed"),
-                );
+                toast.error(errorText(err, t("mappingFailed")));
               }
             })();
           }}

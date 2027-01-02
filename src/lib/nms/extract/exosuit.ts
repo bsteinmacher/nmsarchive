@@ -10,6 +10,7 @@ import {
   gridSizeLabel,
 } from "./inventory-layout";
 import type { CategoryAdapter, ExtractedSlot, InsertResult } from "./types";
+import { errorKey } from "@/i18n/errors";
 
 export type ExosuitLayoutPayload = {
   Inventory: Record<string, unknown>;
@@ -64,13 +65,13 @@ export function listExosuit(
     {
       category: "exosuit",
       index: 0,
-      name: "Layout do exotraje",
+      name: "Exosuit layout",
       seed: "0x0",
       className: "",
       itemType: "layout",
       filename: "",
       empty: false,
-      slotLabel: "Exotraje",
+      slotLabel: "Exosuit",
       extra: {
         slots: String(valid),
         tech: String(techCount),
@@ -88,7 +89,7 @@ export function insertExosuit(
   context: SaveContext = "main",
 ): InsertResult {
   if (!isLayoutPayload(payload)) {
-    return { ok: false, error: "Este item não pode ser aplicado." };
+    return { ok: false, error: errorKey("payloadExosuitInvalid") };
   }
   const cloned = clonePlayer(mappedJson, context);
   if ("error" in cloned) return { ok: false, error: cloned.error };
@@ -98,7 +99,7 @@ export function insertExosuit(
   if (!general || !tech) {
     return {
       ok: false,
-      error: "Este save não tem o layout do traje.",
+      error: errorKey("exosuitInventoryMissing"),
     };
   }
   applyLayoutGrid(general, payload.Inventory);
@@ -130,14 +131,14 @@ export const exosuitAdapter: CategoryAdapter<ExosuitLayoutPayload> = {
       },
     })[0];
     return {
-      name: listed?.name ?? "Layout do exotraje",
+      name: listed?.name ?? "Exosuit layout",
       seed: "0x0",
       extra: listed?.extra ?? {},
     };
   },
   seedFromPayload: () => "0x0",
   missingMessage:
-    "Este save não tem o layout do traje.",
+    errorKey("arrayMissing", { arrayKey: "Inventory" }),
 };
 
 export function exosuitHasSubstanceSlots(payload: unknown): boolean {

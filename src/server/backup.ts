@@ -9,7 +9,7 @@ import {
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "@prisma/client";
-import settingsMessages from "../../messages/pt-BR/settings.json";
+import { errorKey } from "@/i18n/errors";
 import { BACKUP_KEEP_DEFAULT, BACKUP_NAME_RE } from "@/lib/validations";
 import { BACKUPS_DIR, resolveDatabasePath } from "@/server/paths";
 
@@ -119,7 +119,7 @@ export async function backupDatabase(opts?: {
 export function assertBackupFileName(fileName: string): string {
   const base = path.basename(fileName);
   if (base !== fileName || !BACKUP_NAME_RE.test(base)) {
-    throw new Error(settingsMessages.backupNameInvalid);
+    throw new Error(errorKey("backupNameInvalid"));
   }
   return base;
 }
@@ -135,7 +135,7 @@ export async function restoreFromBackupFile(opts: {
   const fileName = assertBackupFileName(opts.fileName);
   const source = path.join(backupsDir, fileName);
   if (!existsSync(source)) {
-    throw new Error(settingsMessages.backupMissing);
+    throw new Error(errorKey("backupMissing"));
   }
   await backupDatabase({
     dbPath,
@@ -157,11 +157,11 @@ export async function restoreFromBytes(opts: {
   const dbPath = opts.dbPath ?? resolveDatabasePath();
   const backupsDir = opts.backupsDir ?? BACKUPS_DIR;
   if (opts.bytes.byteLength < 16) {
-    throw new Error(settingsMessages.dbTooSmall);
+    throw new Error(errorKey("dbTooSmall"));
   }
   const header = new TextDecoder("ascii").decode(opts.bytes.slice(0, 16));
   if (!header.startsWith("SQLite format 3")) {
-    throw new Error(settingsMessages.notSqlite);
+    throw new Error(errorKey("notSqlite"));
   }
   await backupDatabase({
     dbPath,

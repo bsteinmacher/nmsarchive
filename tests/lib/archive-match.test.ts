@@ -38,7 +38,7 @@ describe("matchingShips", () => {
 
   it("acha o mesmo seed+category e ignora vazio", () => {
     const ships = [
-      ship({ index: 0, seed: "0xabc", empty: true, name: "Slot 1 vazio" }),
+      ship({ index: 0, seed: "0xabc", empty: true, name: "Slot 1 empty" }),
       ship({ index: 1, seed: "0xABC" }),
       ship({ index: 2, seed: "0xdef" }),
     ];

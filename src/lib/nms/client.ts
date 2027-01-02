@@ -1,6 +1,7 @@
 import { parseHg, writeHg, type ParseResult } from "./parse";
 import type { MappingFile } from "./mapping";
 import type { WorkerJob, WorkerResponse } from "./worker-protocol";
+import { errorKey } from "@/i18n/errors";
 
 type Pending = {
   resolve: (value: ParseResult | ArrayBuffer) => void;
@@ -39,7 +40,7 @@ function getWorker(): Worker | null {
   };
   worker.onerror = () => {
     workerFailed = true;
-    rejectAll(new Error("Web Worker indisponível"));
+    rejectAll(new Error(errorKey("workerUnavailable")));
     worker?.terminate();
     worker = null;
   };

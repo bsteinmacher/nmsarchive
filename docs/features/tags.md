@@ -10,7 +10,7 @@ Automáticas primeiro, manuais depois, em pílulas. A segunda linha “Class A -
 
 A classe é `S Class`, inclusive `SSS Class`. O filtro em All e Companions oferece SSS, SS, S, A, B, C e Qualquer. Nas outras categorias, S, A, B, C. O valor filtrado é a letra.
 
-Tags de jogo ficam em inglês. A tela traduz o rótulo do tipo via `gameTermLabel`. A tag em si não passa por essa tradução.
+Tags de jogo ficam em inglês. A tela traduz o rótulo do tipo via `useGameTerm`. A tag em si não passa por essa tradução.
 
 ## Arquivos
 

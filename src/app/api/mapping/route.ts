@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import saveMessages from "../../../../messages/pt-BR/save.json";
+import { errorKey } from "@/i18n/errors";
 import { loadMappingCached } from "@/lib/nms/mapping-node";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export async function GET() {
     });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : saveMessages.mappingFetchFail;
+      err instanceof Error ? err.message : errorKey("mappingFetchFail");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

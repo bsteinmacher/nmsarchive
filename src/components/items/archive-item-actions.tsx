@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
+import { useErrorText } from "@/i18n/use-error-text";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { archivedToNmsItem } from "@/lib/archive-export";
@@ -22,6 +23,7 @@ export function ArchiveItemActions({
   onDetails: () => void;
 }) {
   const t = useTranslations("common");
+  const errorText = useErrorText();
   const router = useRouter();
   const utils = trpc.useUtils();
   const saveReady = useSaveSession((s) => s.status === "ready");
@@ -42,7 +44,7 @@ export function ArchiveItemActions({
       }
       setChoiceFile(file);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("failApply"));
+      toast.error(errorText(err, t("failApply")));
     }
   }
 
@@ -54,7 +56,7 @@ export function ArchiveItemActions({
       downloadNmsItemFile(file);
       toast.success(t("exportedNmsitem"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("failExport"));
+      toast.error(errorText(err, t("failExport")));
     }
   }
 
